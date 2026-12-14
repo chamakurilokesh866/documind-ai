@@ -1,0 +1,57 @@
+german,english,category,example_sentence,source_note
+Bewerbung,application,application,Ich sende meine Bewerbung heute ab.,synthetic sample
+Lebenslauf,CV / resume,application,Mein Lebenslauf ist zwei Seiten lang.,synthetic sample
+Anschreiben,cover letter,application,Das Anschreiben ist auf die Stelle zugeschnitten.,synthetic sample
+Stellenanzeige,job advertisement,application,Die Stellenanzeige sucht einen Werkstudenten.,synthetic sample
+Werkstudent,working student,work,Als Werkstudent arbeite ich 20 Stunden pro Woche.,synthetic sample
+Praktikum,internship,work,Das Praktikum dauert drei Monate.,synthetic sample
+Arbeitgeber,employer,work,Der Arbeitgeber fragt nach der Immatrikulationsbescheinigung.,synthetic sample
+Gehalt,salary,work,Das Gehalt wird monatlich ueberwiesen.,synthetic sample
+Stundenlohn,hourly wage,work,Der Stundenlohn steht im Vertrag.,synthetic sample
+Vertrag,contract,work,Bitte lesen Sie den Vertrag vor der Unterschrift.,synthetic sample
+Kuendigungsfrist,notice period,work,Die Kuendigungsfrist betraegt vier Wochen.,synthetic sample
+Vorstellungsgespraech,job interview,interview,Das Vorstellungsgespraech ist am Dienstag.,synthetic sample
+Teamarbeit,teamwork,skills,Teamarbeit ist in diesem Projekt wichtig.,synthetic sample
+Datenanalyse,data analysis,data,Datenanalyse hilft bei Entscheidungen.,synthetic sample
+Datenbank,database,data,Die Datenbank enthaelt Kundendaten.,synthetic sample
+Abfrage,query,data,Die SQL-Abfrage ist sehr schnell.,synthetic sample
+Kennzahl,key figure / KPI,data,Jede Kennzahl braucht eine Definition.,synthetic sample
+Bericht,report,data,Der Bericht erscheint jeden Montag.,synthetic sample
+Diagramm,chart / diagram,data,Das Diagramm zeigt den Umsatz.,synthetic sample
+Softwareentwicklung,software development,software,Softwareentwicklung braucht klare Anforderungen.,synthetic sample
+Schnittstelle,interface / API,software,Die Schnittstelle liefert JSON-Daten.,synthetic sample
+Fehlerbehebung,debugging / troubleshooting,software,Fehlerbehebung beginnt mit dem Log.,synthetic sample
+Versionierung,version control,software,Versionierung erfolgt mit Git.,synthetic sample
+Bereitstellung,deployment,software,Die Bereitstellung erfolgt am Freitag.,synthetic sample
+Anmeldung,address registration,admin,Die Anmeldung erfolgt beim Buergeramt.,synthetic sample
+Buergeramt,citizens' office,admin,Das Buergeramt vergibt Termine online.,synthetic sample
+Wohnungsgeberbestaetigung,landlord confirmation,admin,Die Wohnungsgeberbestaetigung kommt vom Vermieter.,synthetic sample
+Meldebescheinigung,registration certificate,admin,Die Meldebescheinigung brauchen Banken oft.,synthetic sample
+Steueridentifikationsnummer,tax identification number,admin,Die Steueridentifikationsnummer steht im Brief vom Finanzamt.,synthetic sample
+Krankenversicherung,health insurance,admin,Die Krankenversicherung ist fuer Studierende Pflicht.,synthetic sample
+Immatrikulationsbescheinigung,enrolment certificate,university,Die Immatrikulationsbescheinigung gibt es im Portal.,synthetic sample
+Semesterferien,semester break,university,In den Semesterferien arbeite ich Vollzeit.,synthetic sample
+Vorlesungszeit,lecture period,university,In der Vorlesungszeit arbeite ich 16 Stunden.,synthetic sample
+Hochschule,university / college,university,Die Hochschule ist in Berlin.,synthetic sample
+Studiengang,degree programme,university,Mein Studiengang ist Data Science.,synthetic sample
+Zeugnis,certificate / transcript,documents,Das Zeugnis liegt als PDF bei.,synthetic sample
+Notenuebersicht,transcript of records,documents,Die Notenuebersicht zeigt alle Module.,synthetic sample
+Praktikumszeugnis,internship certificate,documents,Das Praktikumszeugnis beschreibt meine Aufgaben.,synthetic sample
+Verfuegbarkeit,availability,application,Meine Verfuegbarkeit ist ab sofort.,synthetic sample
+Erfahrung,experience,application,Ich habe Erfahrung mit Python und SQL.,synthetic sample
+Faehigkeiten,skills,application,Meine Faehigkeiten stehen im Lebenslauf.,synthetic sample
+Projekt,project,work,Das Projekt ist seit Dezember live.,synthetic sample
+Aufgabe,task,work,Die Aufgabe ist bis Freitag fertig.,synthetic sample
+Besprechung,meeting,work,Die Besprechung dauert 30 Minuten.,synthetic sample
+Frist,deadline,work,Die Frist endet am Monatsende.,synthetic sample
+Teilzeit,part-time,work,Die Stelle ist in Teilzeit ausgeschrieben.,synthetic sample
+Vollzeit,full-time,work,In den Ferien ist Vollzeit moeglich.,synthetic sample
+Homeoffice,working from home,work,Homeoffice ist zwei Tage pro Woche moeglich.,synthetic sample
+Arbeitszeit,working hours,work,Die Arbeitszeit betraegt 20 Stunden pro Woche.,synthetic sample
+Ueberstunden,overtime,work,Ueberstunden werden ausgeglichen.,synthetic sample
+Einarbeitung,onboarding / training,work,Die Einarbeitung dauert zwei Wochen.,synthetic sample
+Ansprechpartner,contact person,work,Mein Ansprechpartner ist die Teamleitung.,synthetic sample
+Rueckmeldung,feedback / response,communication,Ich freue mich auf Ihre Rueckmeldung.,synthetic sample
+Anfrage,enquiry / request,communication,Vielen Dank fuer Ihre Anfrage.,synthetic sample
+Unterlagen,documents,documents,Die Unterlagen sind vollstaendig.,synthetic sample
+Nachweis,proof / evidence,documents,Der Nachweis liegt dem Antrag bei.,synthetic sample

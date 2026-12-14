@@ -1,0 +1,43 @@
+role,company_type,required_skills,german_level,hours_per_week,source_note
+Working Student Data Analyst,Berlin fintech startup,"Python, SQL, Power BI, Excel, data cleaning","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Working Student Data Analyst,Berlin SaaS startup,"Python, SQL, Power BI, Excel, data cleaning","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Working Student Data Analyst,Berlin mobility company,"Python, SQL, Power BI, Excel, data cleaning","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student Software Developer,Berlin health-tech startup,"TypeScript, React, Node.js, Git, REST APIs","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Working Student Software Developer,Berlin logistics company,"TypeScript, React, Node.js, Git, REST APIs","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student Software Developer,Berlin media company,"TypeScript, React, Node.js, Git, REST APIs","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Data Analytics Intern,Berlin e-commerce company,"Python, pandas, SQL, dashboards, statistics","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Data Analytics Intern,Berlin edtech startup,"Python, pandas, SQL, dashboards, statistics","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Data Analytics Intern,Berlin fintech startup,"Python, pandas, SQL, dashboards, statistics","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Full-Stack Developer Intern,Berlin SaaS startup,"Next.js, TypeScript, PostgreSQL, Supabase","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Full-Stack Developer Intern,Berlin mobility company,"Next.js, TypeScript, PostgreSQL, Supabase","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Full-Stack Developer Intern,Berlin health-tech startup,"Next.js, TypeScript, PostgreSQL, Supabase","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Working Student Business Intelligence,Berlin logistics company,"Power BI, DAX, SQL, Excel, KPI reporting","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Working Student Business Intelligence,Berlin media company,"Power BI, DAX, SQL, Excel, KPI reporting","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Working Student Business Intelligence,Berlin e-commerce company,"Power BI, DAX, SQL, Excel, KPI reporting","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+IT Working Student,Berlin edtech startup,"Windows support, ticketing, networks, documentation","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+IT Working Student,Berlin fintech startup,"Windows support, ticketing, networks, documentation","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+IT Working Student,Berlin SaaS startup,"Windows support, ticketing, networks, documentation","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Working Student Machine Learning,Berlin mobility company,"Python, scikit-learn, pandas, model evaluation","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student Machine Learning,Berlin health-tech startup,"Python, scikit-learn, pandas, model evaluation","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Working Student Machine Learning,Berlin logistics company,"Python, scikit-learn, pandas, model evaluation","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Frontend Developer Intern,Berlin media company,"React, TypeScript, CSS, accessibility","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Frontend Developer Intern,Berlin e-commerce company,"React, TypeScript, CSS, accessibility","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Frontend Developer Intern,Berlin edtech startup,"React, TypeScript, CSS, accessibility","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Backend Developer Intern,Berlin fintech startup,"Node.js, REST APIs, PostgreSQL, Docker","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Backend Developer Intern,Berlin SaaS startup,"Node.js, REST APIs, PostgreSQL, Docker","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Backend Developer Intern,Berlin mobility company,"Node.js, REST APIs, PostgreSQL, Docker","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student Data Engineering,Berlin health-tech startup,"Python, SQL, ETL, data quality, Git","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Working Student Data Engineering,Berlin logistics company,"Python, SQL, ETL, data quality, Git","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student Data Engineering,Berlin media company,"Python, SQL, ETL, data quality, Git","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+QA / Test Automation Intern,Berlin e-commerce company,"Python, automated tests, CI/CD, bug reports","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+QA / Test Automation Intern,Berlin edtech startup,"Python, automated tests, CI/CD, bug reports","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+QA / Test Automation Intern,Berlin fintech startup,"Python, automated tests, CI/CD, bug reports","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Working Student Product Analytics,Berlin SaaS startup,"SQL, A/B testing, dashboards, Excel","German B2, English fluent",12,synthetic sample posting - not a real vacancy
+Working Student Product Analytics,Berlin mobility company,"SQL, A/B testing, dashboards, Excel","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+Working Student Product Analytics,Berlin health-tech startup,"SQL, A/B testing, dashboards, Excel","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+DevOps Intern,Berlin logistics company,"Docker, CI/CD, Linux, monitoring","English fluent, German A2",16,synthetic sample posting - not a real vacancy
+DevOps Intern,Berlin media company,"Docker, CI/CD, Linux, monitoring","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+DevOps Intern,Berlin e-commerce company,"Docker, CI/CD, Linux, monitoring","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student AI Engineering,Berlin edtech startup,"Python, LLM APIs, RAG, prompt engineering, evaluation","English fluent, German B1",20,synthetic sample posting - not a real vacancy
+Working Student AI Engineering,Berlin fintech startup,"Python, LLM APIs, RAG, prompt engineering, evaluation","English fluent, German not required",20,synthetic sample posting - not a real vacancy
+Working Student AI Engineering,Berlin SaaS startup,"Python, LLM APIs, RAG, prompt engineering, evaluation","German B2, English fluent",12,synthetic sample posting - not a real vacancy

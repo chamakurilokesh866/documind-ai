@@ -1,0 +1,76 @@
+{
+  "_about": "Synthetic sample CV keyword mapping written for this project. Use as inspiration; only claim skills you actually have.",
+  "data analyst": [
+    "Python",
+    "SQL",
+    "Power BI",
+    "DAX",
+    "Excel",
+    "pandas",
+    "data cleaning",
+    "KPI dashboards",
+    "statistics",
+    "data visualization",
+    "A/B testing",
+    "stakeholder reporting"
+  ],
+  "software developer": [
+    "TypeScript",
+    "JavaScript",
+    "React",
+    "Next.js",
+    "Node.js",
+    "REST APIs",
+    "PostgreSQL",
+    "Git",
+    "Docker",
+    "CI/CD",
+    "unit testing",
+    "code reviews"
+  ],
+  "working student data": [
+    "Python",
+    "SQL",
+    "Power BI",
+    "Excel",
+    "data analysis",
+    "dashboards",
+    "documentation",
+    "German A1-B1",
+    "20 hours per week",
+    "enrolled student"
+  ],
+  "working student software": [
+    "TypeScript",
+    "React",
+    "Node.js",
+    "Git",
+    "REST APIs",
+    "debugging",
+    "teamwork",
+    "English fluent",
+    "20 hours per week",
+    "enrolled student"
+  ],
+  "machine learning intern": [
+    "Python",
+    "scikit-learn",
+    "pandas",
+    "NumPy",
+    "model evaluation",
+    "feature engineering",
+    "statistics",
+    "RAG",
+    "LLM APIs"
+  ],
+  "business intelligence": [
+    "Power BI",
+    "DAX",
+    "SQL",
+    "Excel",
+    "KPI reporting",
+    "data modelling",
+    "dashboards",
+    "stakeholder communication"
+  ]
+}
