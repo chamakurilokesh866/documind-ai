@@ -7,6 +7,8 @@
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 ![Dependencies](https://img.shields.io/badge/dependencies-none%20(stdlib%20only)-brightgreen)
 
+**Live demo:** https://documind-ai-h4cm.onrender.com (free tier — first load may take ~50s to wake)
+
 **A bilingual (English/German), offline-first RAG system that answers questions about working-student life in Berlin — with citations, measured retrieval quality, and the honesty to abstain when the documents don't contain the answer.**
 
 Built from scratch in pure Python (standard library only): no API keys, no vector database, no third-party packages needed to run, test or evaluate it.
