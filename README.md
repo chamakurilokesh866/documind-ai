@@ -27,7 +27,7 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **ChatGPT-like web app** — dark glass UI with sidebar, streaming answers (SSE), multi-turn history, markdown rendering, copy/regenerate, follow-up chips, new chat, conversation saved in your browser, and a retrieved-chunks debug view. Served by the standard library only (`python -m rag serve`).
 - **Upload your CV / PDF / documents** — drag & drop PDF, DOCX, TXT, MD, CSV or JSON (max 10 MB); text is extracted with pure-stdlib parsers (PDF FlateDecode/Tj/TJ/ToUnicode, DOCX zip+XML), chunked and indexed per session in memory only. CV quick actions: summarise, list skills, improve for Werkstudent roles, match against a pasted job description.
 - **OCR for scans & images** — scanned PDFs and images are OCRed *in your browser* with Tesseract.js (English + German, lazy-loaded from CDN only when needed; pdf.js renders scanned pages). Only the extracted text is uploaded.
-- **Bring your own AI key** — Settings panel with OpenAI / NVIDIA NIM / OpenRouter / custom OpenAI-compatible presets. The key is stored only in your browser, sent per request so the server can call your provider (streaming tokens), and never stored or logged on the server. No key = extractive, offline-capable answers.
+- **Server-configured AI** — the operator sets `NVIDIA_API_KEY` (or `OPENAI_API_KEY`) as a server environment variable, e.g. in the Render dashboard. No API key is ever asked for or stored in the browser, and client-supplied keys are ignored. No server key = extractive, offline-capable answers.
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
 - **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 4 sample datasets: 281 chunks total.
 
@@ -52,7 +52,7 @@ flowchart LR
         G --> H{Confidence<br/>above threshold?}
         H -- no --> I[Abstain:<br/>not in the documents]
         H -- yes --> J[Extractive answer<br/>with citations]
-        H -- yes, API key set --> K[LLM generation<br/>grounded prompt + citations]
+        H -- yes, server AI key set --> K[LLM generation<br/>grounded prompt + citations]
     end
     G --> L[Evaluation<br/>Recall@k · MRR · abstention]
     subgraph Interfaces
@@ -145,9 +145,10 @@ I don't have that in the documents I can search, so I won't guess. Try asking ab
 ### Optional LLM generation
 
 ```bash
-export OPENAI_API_KEY="..."            # never commit keys
-export OPENAI_BASE_URL="https://api.openai.com/v1"   # any OpenAI-compatible endpoint
-export OPENAI_MODEL="gpt-4o-mini"
+export NVIDIA_API_KEY=nvapi-...   # server-side only, never in the browser
+export NVIDIA_BASE_URL="https://integrate.api.nvidia.com/v1"
+export NVIDIA_MODEL="meta/llama-3.1-8b-instruct"
+# Or OpenAI instead: OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL
 python -m rag ask "How does machine learning work?"
 # Force the offline extractive path even with a key set:
 python -m rag ask "How does machine learning work?" --no-llm
@@ -161,8 +162,8 @@ python -m rag serve --port 8000
 ```
 
 Dark glass chat app (stdlib `http.server`, embedded HTML/CSS/JS in
-`rag/ui.py`): sidebar with upload zone, CV guidance actions, AI
-settings and built-in sources; streaming answers with typing
+`rag/ui.py`): sidebar with upload zone, CV guidance actions, a
+server-AI status line and built-in sources; streaming answers with typing
 indicator; markdown rendering (safe subset, built with `textContent`
 — never `innerHTML`); confidence meter; mode badge (Extractive / AI /
 Abstained); expandable citations; image gallery with attribution;
@@ -184,7 +185,7 @@ is written to disk, and sessions cannot see each other's documents.
 Citations name your uploaded filename. After uploading a CV, quick
 actions summarise it, list its skills, suggest Werkstudent
 improvements, or match it against a pasted job description (gaps
-included). These work extractively and get fluent with an AI key.
+included). These work extractively and get fluent when the server AI key is configured.
 
 Scanned PDFs (no extractable text) and images return a `needs_ocr`
 flag; the browser then runs Tesseract.js OCR (eng+deu, with progress)
@@ -193,20 +194,33 @@ uploads only the extracted text. If the CDN/OCR is unavailable, the UI
 says so and suggests pasting text instead. OCR quality depends on
 image quality; it is not perfect.
 
-### Bring your own AI key (BYOK)
+### AI key (server-side, Render env vars)
 
-Settings → pick OpenAI, NVIDIA NIM, OpenRouter or a custom
-OpenAI-compatible endpoint, paste your key, **Test connection**, and
-answers switch to AI mode with token streaming and the same grounded
-citation prompt. The key lives only in your browser's `localStorage`;
-it travels with each ask request so the server can call your
-provider, and the server never stores or logs it (request logging is
-disabled, error responses never echo it). Base URLs must be `https://`
-(`http://` only for localhost). If the provider fails, the answer
-falls back to extractive and says so. Server operators can instead
-set `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` as the
-default. Without any key the app is fully extractive and works
-offline except for OCR/image lookup.
+The AI key is configured **only on the server** — the browser never
+asks for, sends or stores a key, and any `llm`/`api_key` fields sent
+by a client are ignored. On Render: open the `documind-ai` service →
+**Environment** → add:
+
+| Variable | Value |
+| --- | --- |
+| `NVIDIA_API_KEY` | your NVIDIA API key (secret, dashboard only) |
+| `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` (default, optional) |
+| `NVIDIA_MODEL` | `meta/llama-3.1-8b-instruct` (default, optional) |
+
+`render.yaml` already declares these (`NVIDIA_API_KEY` with
+`sync: false`, so Render prompts the owner and the value never lands
+in git). Save, let the service redeploy, and the sidebar switches to
+**AI: server-configured**; answers stream from the model with the
+same grounded citation prompt. `GET /api/health` reports only
+`features.ai_configured: true/false` — never the key.
+
+Alternatives: `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`,
+or generic `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` for any
+OpenAI-compatible endpoint. Precedence: NVIDIA → OpenAI → generic.
+Base URLs must be `https://` (`http://` only for localhost). If the
+provider fails, the answer falls back to extractive and says so.
+Without any server key the app is fully extractive and works offline
+except for OCR/image lookup.
 
 ### Image retrieval
 
@@ -223,10 +237,9 @@ source search returns.
 | `GET /` | Chat web app (gzipped) |
 | `GET /api/health` | `{status, documents, chunks, sources, features}` |
 | `GET /api/sources?session_id=` | Corpus/dataset sources + your session uploads |
-| `POST /api/ask` | `{question, top_k, source, session_id, history, images, llm}` → answer, citations, confidence, mode, chunks, images |
+| `POST /api/ask` | `{question, top_k, source, session_id, history, images}` → answer, citations, confidence, mode, chunks, images (client `llm`/`api_key` fields are ignored) |
 | `POST /api/ask/stream` | Same body → SSE `meta` / `delta` / `done` events |
 | `POST /api/upload` | `{session_id, filename, content_base64}` or `{session_id, filename, text}` → indexed document or `{needs_ocr: true}` |
-| `POST /api/test-key` | `{llm: {base_url, model, api_key}}` → connection check (key never echoed) |
 | `DELETE /api/session?session_id=` | Clear your uploads from server memory |
 
 ```bash
@@ -362,11 +375,11 @@ documind-ai/
 │   ├── text.py        # umlaut folding, tokenisation, EN/DE synonym expansion
 │   ├── ingest.py      # document loading, heading parsing, sentence chunking
 │   ├── retrieval.py   # BM25 + TF-IDF, RRF, heading/phrase/definition boosts
-│   ├── answer.py      # confidence, abstention, cited extractive/AI answers, BYOK config
+│   ├── answer.py      # confidence, abstention, cited extractive/AI answers, server env AI config
 │   ├── uploads.py     # PDF/DOCX extraction, per-session in-memory index
 │   ├── images.py      # Wikimedia Commons / Openverse image retrieval
 │   ├── evaluate.py    # Recall@k, MRR, abstention metrics
-│   ├── ui.py          # embedded chat app (streaming, OCR, settings)
+│   ├── ui.py          # embedded chat app (streaming, OCR, AI status)
 │   ├── web.py         # stdlib web app + JSON/SSE API (python -m rag serve)
 │   └── cli.py         # ask / ingest / eval / datasets / serve
 ├── data/
@@ -375,7 +388,7 @@ documind-ai/
 │   ├── datasets/      # 4 synthetic sample datasets (CSV/JSONL/JSON)
 │   └── eval/          # 39 labelled evaluation questions
 ├── docs/ACCURACY.md   # confidence, abstention, fuzzy matching, limits
-├── tests/             # 74 unit tests (unittest, stdlib only)
+├── tests/             # 77 unit tests (unittest, stdlib only)
 ├── assets/banner.svg
 ├── streamlit_app.py   # optional demo UI
 ├── Dockerfile
@@ -405,7 +418,7 @@ swap or augment the sparse index with dense embeddings (sentence-transformers) a
 - [x] Multi-dataset ingestion (CSV/JSONL/JSON) with row-level citations
 - [x] Source filtering in CLI, API and UI
 - [x] CV/PDF/DOCX upload with per-session indexing + browser OCR
-- [x] Bring-your-own AI key (OpenAI/NVIDIA/OpenRouter/custom) with streaming
+- [x] Server-configured AI key via Render env vars (NVIDIA/OpenAI/generic) with streaming — never asked in the browser
 - [x] Image retrieval from Wikimedia Commons / Openverse with attribution
 - [x] World-knowledge corpus (14 documents) with honest eval metrics
 - [ ] Corpus hot-reload and per-document metadata filters (language, topic)

@@ -6,3 +6,13 @@ services:
     buildCommand: "python -m rag eval > /dev/null"
     startCommand: "python -m rag serve --host 0.0.0.0 --port $PORT"
     healthCheckPath: /api/health
+    envVars:
+      # AI key: set by the owner in the Render dashboard only.
+      # It is never asked for in the browser. sync: false means
+      # Render prompts for the value and never stores it in git.
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_BASE_URL
+        value: https://integrate.api.nvidia.com/v1
+      - key: NVIDIA_MODEL
+        value: meta/llama-3.1-8b-instruct
