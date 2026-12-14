@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests (standard library only, no installs)
+        run: python -m unittest discover -s tests -v
+      - name: Run retrieval evaluation
+        run: python -m rag eval
+      - name: Smoke-test the CLI (EN, DE, typo, dataset, abstention)
+        run: |
+          python -m rag datasets
+          python -m rag ask "How many hours per week can a Werkstudent work during the semester?"
+          python -m rag ask "Wie viele Stunden pro Woche darf ein Werkstudent arbeiten?"
+          python -m rag ask "How many hours can a werkstudnet work per week?"
+          python -m rag ask "What does Bewerbung mean in English?"
+          python -m rag ask "What is the capital of France?"
+      - name: Smoke-test the web UI + API
+        run: |
+          python -m rag serve --port 8765 &
+          sleep 2
+          curl -sf http://127.0.0.1:8765/api/health
+          curl -sf http://127.0.0.1:8765/api/sources > /dev/null
+          curl -sf -X POST http://127.0.0.1:8765/api/ask -H 'Content-Type: application/json' -d '{"question":"What does Bewerbung mean in English?"}'
+          kill %1
