@@ -7,19 +7,20 @@ when confidence is low instead of guessing.
 
 ## Measured results (shipped data)
 
-34 labelled questions (30 answerable EN/DE incl. typos, dataset and
-source-filter questions; 4 out-of-corpus), over 7 corpus documents +
-4 synthetic sample datasets (168 chunks), via `python -m rag eval`:
+39 labelled questions (35 answerable EN/DE incl. typos, dataset,
+world-knowledge and source-filter questions; 4 out-of-corpus), over
+14 corpus documents + 4 synthetic sample datasets (281 chunks), via
+`python -m rag eval`:
 
 | Metric | Result |
 | --- | --- |
-| Recall@1 | 1.000 |
+| Recall@1 | 0.971 |
 | Recall@3 | 1.000 |
-| MRR | 1.000 |
+| MRR | 0.986 |
 | Abstention accuracy (4 out-of-corpus) | 1.000 |
 | False abstentions | 0 |
 
-Caveat: small, author-labelled set over demo data. Perfect scores prove
+Caveat: small, author-labelled set over demo data. Near-perfect scores prove
 the pipeline is correct and well-tuned for this data — the harness is
 the deliverable. Add your own documents/datasets and questions and the
 same command re-measures quality immediately.
@@ -34,9 +35,11 @@ Confidence combines, over the top retrieved chunks:
 - **Retrieval strength** — top TF-IDF cosine score.
 
 Below the threshold (0.32) the system abstains with a clear
-"not in the documents" message. Out-of-corpus questions (capital of
-France, sourdough recipe, football, weather) abstain; in-corpus
-questions, including typo'd and German ones, answer.
+"not in the documents" message. Out-of-corpus questions (lottery
+numbers, sourdough recipe, football score, tomorrow's weather)
+abstain; in-corpus questions, including typo'd and German ones,
+answer. Questions explicitly scoped to the user's own uploads use a
+lower threshold, because the user pointed at their own document.
 
 ## Retrieval accuracy features
 
