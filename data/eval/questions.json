@@ -1,5 +1,5 @@
 {
-  "description": "Retrieval evaluation set over corpus + datasets. expected_source is the document/dataset that should be retrieved; null means out of corpus and the system must abstain. Includes EN/DE, typo, dataset and source-filter questions.",
+  "description": "Retrieval evaluation set over the world/Berlin corpus + datasets. expected_source is the document/dataset that should be retrieved; null means out of corpus and the system must abstain. Includes EN/DE, typo, dataset, world-knowledge and source-filter questions.",
   "questions": [
     {
       "expected_source": "werkstudent-basics.md",
@@ -62,32 +62,7 @@
       "question": "Welche Fragen sollte ich dem Arbeitgeber im Vorstellungsgespräch stellen?"
     },
     {
-      "expected_source": "roledost.md",
-      "language": "en",
-      "question": "How does Roledost match jobs and review applications before applying?"
-    },
-    {
-      "expected_source": "roledost.md",
-      "language": "de",
-      "question": "In wie vielen Sprachen und Ländern läuft Roledost?"
-    },
-    {
-      "expected_source": "iq-earners.md",
-      "language": "en",
-      "question": "What technology stack is IQ Earners built with?"
-    },
-    {
-      "expected_source": "iq-earners.md",
-      "language": "de",
-      "question": "Was ist IQ Earners für eine Quiz- und Probeprüfungsplattform?"
-    },
-    {
-      "expected_source": "helloooo.md",
-      "language": "en",
-      "question": "How does Helloooo anonymous video chat and group calls work with WebRTC?"
-    },
-    {
-      "expected_source": null,
+      "expected_source": "world-geography.md",
       "language": "en",
       "question": "What is the capital of France and when was the Eiffel Tower built?"
     },
@@ -132,18 +107,6 @@
       "expected_source": "cv_keywords.json"
     },
     {
-      "question": "In how many languages and countries is it available?",
-      "language": "en",
-      "expected_source": "roledost.md",
-      "source_filter": "roledost.md"
-    },
-    {
-      "question": "Which database and authentication service does it use?",
-      "language": "en",
-      "expected_source": "iq-earners.md",
-      "source_filter": "iq-earners.md"
-    },
-    {
       "question": "What documents and certificates should I attach to an application?",
       "language": "en",
       "expected_source": "applications-and-cv.md"
@@ -159,11 +122,6 @@
       "expected_source": "berlin-admin.md"
     },
     {
-      "question": "Was ist Helloooo und wie funktionieren Gruppenanrufe?",
-      "language": "de",
-      "expected_source": "helloooo.md"
-    },
-    {
       "question": "Who won the football World Cup final and what was the score?",
       "language": "en",
       "expected_source": null
@@ -171,6 +129,73 @@
     {
       "question": "Wie ist das Wetter morgen in Muenchen, wird es regnen?",
       "language": "de",
+      "expected_source": null
+    },
+    {
+      "question": "What is the capital of India and which river flows through Delhi?",
+      "language": "en",
+      "expected_source": "world-geography.md"
+    },
+    {
+      "question": "Which planet is known as the Red Planet and why does the Moon orbit Earth?",
+      "language": "en",
+      "expected_source": "science-and-space.md"
+    },
+    {
+      "question": "Wie entstand die Berliner Mauer und wann fiel sie 1989?",
+      "language": "de",
+      "expected_source": "history-highlights.md"
+    },
+    {
+      "question": "What is machine learning and how does a large language model work?",
+      "language": "en",
+      "expected_source": "technology-and-ai.md"
+    },
+    {
+      "question": "How does the human heart pump blood through the body?",
+      "language": "en",
+      "expected_source": "health-and-body.md"
+    },
+    {
+      "question": "What causes the greenhouse effect and climate change?",
+      "language": "en",
+      "expected_source": "environment-and-climate.md"
+    },
+    {
+      "question": "Wie funktioniert das Deutschlandticket und der Nahverkehr in Berlin?",
+      "language": "de",
+      "expected_source": "berlin-and-germany-life.md"
+    },
+    {
+      "question": "What is the difference between a Werkstudent job, an internship Praktikum and a mini-job?",
+      "language": "en",
+      "expected_source": "jobs-and-careers.md"
+    },
+    {
+      "question": "Was sind Steuerklassen und Sozialversicherung in Deutschland?",
+      "language": "de",
+      "expected_source": "money-and-taxes-germany.md"
+    },
+    {
+      "question": "How do German articles der die das and the four cases work?",
+      "language": "en",
+      "expected_source": "languages-of-the-world.md"
+    },
+    {
+      "question": "Which is the largest ocean on Earth and which is the longest river?",
+      "language": "en",
+      "expected_source": "world-geography.md",
+      "source_filter": "world-geography.md"
+    },
+    {
+      "question": "What is gravity and why do objects fall to Earth?",
+      "language": "en",
+      "expected_source": "science-and-space.md",
+      "source_filter": "science-and-space.md"
+    },
+    {
+      "question": "What are tomorrow's winning lottery numbers?",
+      "language": "en",
       "expected_source": null
     }
   ]
