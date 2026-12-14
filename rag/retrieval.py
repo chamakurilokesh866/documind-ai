@@ -204,15 +204,21 @@ class HybridRetriever:
         return phrases
 
     def search(
-        self, query: str, *, top_k: int = 5, source: str | None = None
+        self,
+        query: str,
+        *,
+        top_k: int = 5,
+        source: str | None = None,
+        allowed_sources: set[str] | None = None,
     ) -> list[SearchResult]:
         query_terms, corrections = self._query_terms(query)
         if not query_terms:
             return []
         allowed: set[int] | None = None
-        if source:
+        if source or allowed_sources is not None:
+            wanted = {source} if source else set(allowed_sources or set())
             allowed = {
-                i for i, chunk in enumerate(self.chunks) if chunk.source == source
+                i for i, chunk in enumerate(self.chunks) if chunk.source in wanted
             }
             if not allowed:
                 return []
@@ -267,6 +273,8 @@ class HybridRetriever:
                     score=fused_score * boost * phrase_boost * definition_boost * structured_boost * (
                         self.DATASET_PRIOR
                         if self.chunks[doc_index].metadata.get("kind") == "dataset"
+                        else 1.25  # the user's own uploads (CV etc.) first
+                        if self.chunks[doc_index].metadata.get("kind") == "upload"
                         else 1.0
                     ),
                     bm25_score=bm25_scores.get(doc_index, 0.0),

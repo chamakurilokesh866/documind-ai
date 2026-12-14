@@ -1,27 +1,73 @@
-"""Web UI + JSON API, standard library only (``http.server``).
+"""Web app + JSON API, standard library only (``http.server``).
 
-Run with ``python -m rag serve --port 8000``. The single-page chat UI is
-embedded below (no CDN, fonts or external scripts), so it works fully
-offline. All user/document text is rendered in the browser through
-``textContent`` — never ``innerHTML`` — so corpus content cannot inject
-markup into the page.
+Run with ``python -m rag serve --port 8000``. The single-page app UI
+is embedded in ``rag/ui.py`` (no build step, no external assets for
+the core UI; OCR libraries load lazily from a CDN only when a user
+uploads an image or scanned PDF). All user/document text is rendered
+in the browser through ``textContent`` — never ``innerHTML``.
+
+API:
+- ``GET  /``                     the app
+- ``GET  /api/health``           status, corpus size, feature flags
+- ``GET  /api/sources``          corpus/dataset sources (+ session uploads)
+- ``POST /api/ask``              {question, top_k, source, session_id, llm}
+- ``POST /api/upload``           {session_id, filename, content_base64 | text}
+- ``POST /api/test-key``         {llm: {base_url, model, api_key}}
+- ``DELETE /api/session``        ?session_id=... clears uploads
+- ``POST /api/session/clear``    {session_id}
+
+Uploads live only in server memory for the session (TTL + caps, see
+``rag/uploads.py``). A bring-your-own AI key is used for that single
+request's provider call and is never stored or logged.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import gzip
+import hashlib
 import html
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from .answer import answer_question
+from .answer import (
+    CONFIDENCE_THRESHOLD,
+    answer_question,
+    confidence_score,
+    env_llm_config,
+    extractive_answer,
+    format_citations,
+    stream_llm_text,
+    test_llm_connection,
+    validate_llm_config,
+)
+from .images import search_images, wants_images
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
+from .ui import INDEX_HTML
+from .uploads import (
+    IMAGE_SUFFIXES,
+    MAX_TEXT_CHARS,
+    MAX_UPLOAD_BYTES,
+    SessionStore,
+    UploadError,
+    extract_upload_text,
+    safe_filename,
+    valid_session_id,
+)
 
-MAX_BODY_BYTES = 64 * 1024
-MAX_QUESTION_CHARS = 1000
+MAX_ASK_BODY_BYTES = 128 * 1024
+# Base64 inflates by ~4/3; allow a 10 MB file plus JSON overhead.
+MAX_UPLOAD_BODY_BYTES = int(MAX_UPLOAD_BYTES * 1.4) + 64 * 1024
+MAX_QUESTION_CHARS = 2000
+UPLOADS_SOURCE = "__uploads__"
 
 
 def escape_html(text: str) -> str:
@@ -32,9 +78,18 @@ def escape_html(text: str) -> str:
 class RagWebApp:
     """Transport-independent API logic (unit-testable without sockets)."""
 
-    def __init__(self, retriever: HybridRetriever):
+    def __init__(
+        self,
+        retriever: HybridRetriever,
+        session_store: SessionStore | None = None,
+    ):
         self.retriever = retriever
         self._sources = sorted({c.source for c in retriever.chunks})
+        self.sessions = session_store or SessionStore(retriever.chunks)
+        # Small response cache: repeated questions (example chips,
+        # regenerate) answer instantly. Keyed without the API key.
+        self._cache: dict[str, tuple[float, dict]] = {}
+        self._cache_lock = threading.Lock()
 
     @classmethod
     def from_directories(
@@ -48,269 +103,494 @@ class RagWebApp:
             raise ValueError("No chunks produced from corpus/datasets")
         return cls(HybridRetriever(chunks))
 
+    # -- read endpoints ----------------------------------------------------
+
     def health(self) -> dict:
         return {
             "status": "ok",
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
             "sources": self._sources,
+            "features": {
+                "upload": True,
+                "ocr": "browser",
+                "byok_ai": True,
+                "server_ai_configured": env_llm_config() is not None,
+            },
         }
 
-    def sources(self) -> dict:
+    def sources(self, session_id: str | None = None) -> dict:
         counts = Counter(c.source for c in self.retriever.chunks)
         titles: dict[str, str] = {}
         kinds: dict[str, str] = {}
         for chunk in self.retriever.chunks:
             titles.setdefault(chunk.source, chunk.title)
             kinds.setdefault(chunk.source, str(chunk.metadata.get("kind", "corpus")))
-        return {
-            "sources": [
-                {
-                    "source": source,
-                    "title": titles[source],
-                    "kind": kinds[source],
-                    "chunks": counts[source],
-                }
-                for source in self._sources
-            ]
-        }
+        sources = [
+            {
+                "source": source,
+                "title": titles[source],
+                "kind": kinds[source],
+                "chunks": counts[source],
+            }
+            for source in self._sources
+        ]
+        uploads = self.sessions.documents_for(session_id)
+        return {"sources": sources, "uploads": uploads}
 
-    def ask(self, payload) -> tuple[int, dict]:
-        """Validate and answer one /api/ask payload. Returns (status, body)."""
+    # -- upload ------------------------------------------------------------
+
+    def upload(self, payload) -> tuple[int, dict]:
         if not isinstance(payload, dict):
             return 400, {"error": "Request body must be a JSON object."}
+        session_id = payload.get("session_id")
+        if not valid_session_id(session_id):
+            return 400, {"error": "Field 'session_id' must be 8-64 chars [A-Za-z0-9_-]."}
+        try:
+            filename = safe_filename(payload.get("filename"))
+        except UploadError as exc:
+            return 400, {"error": str(exc)}
+        suffix = Path(filename).suffix.lower()
+        text = payload.get("text")
+        if isinstance(text, str) and text.strip():
+            if len(text) > MAX_TEXT_CHARS:
+                return 400, {"error": "Text is too large (max 2M characters)."}
+            extracted = text.strip()
+        elif isinstance(payload.get("content_base64"), str):
+            try:
+                data = base64.b64decode(payload["content_base64"], validate=True)
+            except (binascii.Error, ValueError):
+                return 400, {"error": "Field 'content_base64' is not valid base64."}
+            if len(data) > MAX_UPLOAD_BYTES:
+                return 400, {"error": "File is too large (max 10 MB)."}
+            if suffix in IMAGE_SUFFIXES:
+                return 200, {
+                    "ok": False,
+                    "needs_ocr": True,
+                    "filename": filename,
+                    "message": (
+                        "Images are OCRed in your browser, not on the server. "
+                        "The app will extract the text locally and upload only the text."
+                    ),
+                }
+            try:
+                extracted = extract_upload_text(filename, data)
+            except UploadError as exc:
+                return 400, {"error": str(exc)}
+            if not extracted.strip():
+                return 200, {
+                    "ok": False,
+                    "needs_ocr": True,
+                    "filename": filename,
+                    "message": (
+                        "No extractable text found — this looks like a scanned "
+                        "PDF/image. OCR will run in your browser."
+                    ),
+                }
+        else:
+            return 400, {
+                "error": "Provide either 'content_base64' (file) or 'text' (pasted/OCR)."
+            }
+        try:
+            meta = self.sessions.add_document(session_id, filename, extracted)
+        except UploadError as exc:
+            return 400, {"error": str(exc)}
+        return 200, {
+            "ok": True,
+            "needs_ocr": False,
+            "document": meta,
+            "uploads": self.sessions.documents_for(session_id),
+            "message": (
+                f"Indexed {filename} ({meta['chunks']} chunks). It stays in "
+                "server memory for this session only and is not saved to disk."
+            ),
+        }
+
+    def clear_session(self, session_id) -> tuple[int, dict]:
+        if not valid_session_id(session_id):
+            return 400, {"error": "Field 'session_id' must be 8-64 chars [A-Za-z0-9_-]."}
+        cleared = self.sessions.clear(session_id)
+        return 200, {"ok": True, "cleared": cleared}
+
+    # -- AI key ------------------------------------------------------------
+
+    def test_key(self, payload) -> tuple[int, dict]:
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        config, error = validate_llm_config(payload.get("llm", payload))
+        if error:
+            return 400, {"ok": False, "error": error}
+        if config is None:
+            return 400, {"ok": False, "error": "Enter a provider, model and API key first."}
+        ok, message = test_llm_connection(config)
+        return 200, {"ok": ok, "message": message}
+
+    # -- ask ---------------------------------------------------------------
+
+    def _prepare(self, payload) -> tuple[dict | None, tuple[int, dict] | None]:
+        """Validate an ask payload once for /api/ask and /api/ask/stream."""
+        if not isinstance(payload, dict):
+            return None, (400, {"error": "Request body must be a JSON object."})
         question = payload.get("question")
         if not isinstance(question, str) or not question.strip():
-            return 400, {"error": "Field 'question' must be a non-empty string."}
+            return None, (400, {"error": "Field 'question' must be a non-empty string."})
         question = question.strip()
         if len(question) > MAX_QUESTION_CHARS:
-            return 400, {
+            return None, (400, {
                 "error": f"Question is too long (max {MAX_QUESTION_CHARS} characters)."
-            }
+            })
         top_k = payload.get("top_k", 5)
         if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 10:
-            return 400, {"error": "Field 'top_k' must be an integer between 1 and 10."}
+            return None, (400, {"error": "Field 'top_k' must be an integer between 1 and 10."})
+        session_id = payload.get("session_id")
+        if session_id is not None and not valid_session_id(session_id):
+            return None, (400, {"error": "Field 'session_id' must be 8-64 chars [A-Za-z0-9_-]."})
+        llm_config, llm_error = validate_llm_config(payload.get("llm"))
+        if llm_error:
+            return None, (400, {"error": llm_error})
+
+        history = payload.get("history") or []
+        if not isinstance(history, list) or len(history) > 12:
+            return None, (400, {"error": "Field 'history' must be a list of at most 12 turns."})
+        clean_history = []
+        for turn in history:
+            if isinstance(turn, dict) and turn.get("role") in ("user", "assistant"):
+                content = str(turn.get("content") or "")[:2000]
+                if content.strip():
+                    clean_history.append({"role": turn["role"], "content": content})
+
+        uploads = self.sessions.documents_for(session_id)
+        upload_sources = {d["source"] for d in uploads}
+        retriever = self.sessions.retriever_for(session_id) or self.retriever
+
         source = payload.get("source") or None
-        if source is not None and source not in self._sources:
-            return 400, {
-                "error": f"Unknown source '{source}'. See GET /api/sources."
-            }
-        answer = answer_question(
-            self.retriever, question, top_k=top_k, use_llm=True, source=source
+        allowed_sources: set[str] | None = None
+        threshold = CONFIDENCE_THRESHOLD
+        if source == UPLOADS_SOURCE:
+            if not upload_sources:
+                return None, (400, {"error": "No uploaded documents in this session yet."})
+            allowed_sources = upload_sources
+            source = None
+            threshold = 0.05  # user explicitly asked about their own docs
+        elif source is not None:
+            if source not in self._sources and source not in upload_sources:
+                return None, (400, {
+                    "error": f"Unknown source '{source}'. See GET /api/sources."
+                })
+            if source in upload_sources:
+                threshold = 0.05
+
+        # Follow-up handling: short/pronoun questions inherit the last
+        # user turn's terms for retrieval ("and in German?", "tell me more").
+        retrieval_query = question
+        last_user = next(
+            (t["content"] for t in reversed(clean_history) if t["role"] == "user"),
+            None,
         )
-        data = answer.to_dict()
-        # The UI renders citations separately, so the answer field omits
-        # the trailing "Sources:" block; answer_full keeps everything.
-        body = data["answer"].split("\n\nSources:")[0].strip()
-        return 200, {
+        followup_markers = {"it", "that", "this", "them", "more", "davon", "dazu", "und"}
+        words = {w.strip("?.!,").lower() for w in question.split()}
+        if last_user and (len(words) <= 8 or words & followup_markers):
+            retrieval_query = f"{last_user} {question}"
+
+        want_images = payload.get("images")
+        if not isinstance(want_images, bool):
+            want_images = wants_images(question)
+
+        return {
             "question": question,
+            "top_k": top_k,
+            "session_id": session_id,
+            "llm_config": llm_config,
+            "history": clean_history,
+            "uploads": uploads,
+            "retriever": retriever,
+            "source": source,
+            "allowed_sources": allowed_sources,
+            "threshold": threshold,
+            "retrieval_query": retrieval_query,
+            "want_images": want_images,
+        }, None
+
+    def _cache_key(self, prep: dict) -> str:
+        llm = prep["llm_config"]
+        raw = json.dumps({
+            "q": prep["question"].lower(),
+            "rq": prep["retrieval_query"].lower(),
+            "top_k": prep["top_k"],
+            "source": prep["source"],
+            "allowed": sorted(prep["allowed_sources"] or []),
+            "uploads": [(d["source"], d["chunks"], d["characters"]) for d in prep["uploads"]],
+            "session": prep["session_id"] if prep["uploads"] else None,
+            "model": llm.model if llm else None,
+            "base": llm.base_url if llm else None,
+            "images": prep["want_images"],
+        }, sort_keys=True)
+        return hashlib.sha1(raw.encode()).hexdigest()
+
+    def _body_from_answer(self, prep: dict, answer, images: list) -> dict:
+        data = answer.to_dict()
+        body = data["answer"].split("\n\nSources:")[0].strip()
+        return {
+            "question": prep["question"],
             "answer": body,
             "answer_full": data["answer"],
             "citations": data["citations"],
             "confidence": data["confidence"],
             "abstained": data["abstained"],
             "mode": data["mode"],
+            "llm_error": data["llm_error"],
             "chunks": data["retrieved"],
+            "uploads": prep["uploads"],
+            "images": images,
         }
 
+    def ask(self, payload) -> tuple[int, dict]:
+        """Validate and answer one /api/ask payload. Returns (status, body)."""
+        prep, error = self._prepare(payload)
+        if error:
+            return error
+        cache_key = self._cache_key(prep)
+        with self._cache_lock:
+            hit = self._cache.get(cache_key)
+            if hit and time.time() - hit[0] < 600:
+                return 200, json.loads(json.dumps(hit[1]))
+        # Image retrieval runs in parallel and can never block the answer.
+        executor = ThreadPoolExecutor(max_workers=1)
+        image_future = (
+            executor.submit(search_images, prep["question"], limit=4, timeout=3.0)
+            if prep["want_images"] else None
+        )
+        answer = answer_question(
+            prep["retriever"],
+            prep["question"],
+            top_k=prep["top_k"],
+            use_llm=True,
+            source=prep["source"],
+            allowed_sources=prep["allowed_sources"],
+            llm_config=prep["llm_config"],
+            confidence_threshold=prep["threshold"],
+            retrieval_query=prep["retrieval_query"],
+        )
+        images: list = []
+        if image_future is not None:
+            try:
+                images = image_future.result(timeout=3.6)
+            except Exception:
+                images = []
+        executor.shutdown(wait=False)
+        body = self._body_from_answer(prep, answer, images)
+        if prep["llm_config"] is None and not body.get("llm_error"):
+            with self._cache_lock:
+                if len(self._cache) > 128:
+                    self._cache.clear()
+                self._cache[cache_key] = (time.time(), json.loads(json.dumps(body)))
+        return 200, body
 
-INDEX_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DocuMind AI</title>
-<style>
-  :root{--navy:#071a38;--navy2:#0b2a5b;--blue:#0759f5;--teal:#2ddcbe;--ink:#10233f;--muted:#5b6b82;--line:#dbe4f0;--bg:#eef3fa;--card:#fff}
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-  header{background:linear-gradient(120deg,var(--navy),var(--navy2) 55%,#0a4d8f);color:#fff;padding:28px 20px 22px}
-  .wrap{max-width:880px;margin:0 auto}
-  h1{margin:0 0 6px;font-size:clamp(24px,4vw,36px);letter-spacing:.2px}
-  .sub{color:#bcd6f7;margin:0 0 16px;font-size:15px}
-  .accent{width:64px;height:6px;border-radius:3px;background:var(--teal);margin-bottom:14px}
-  .chips{display:flex;flex-wrap:wrap;gap:8px}
-  .chip{border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;padding:7px 13px;cursor:pointer;font-size:13px}
-  .chip:hover{background:rgba(255,255,255,.2)}
-  main{padding:20px}
-  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
-  label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em}
-  select{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:14px;max-width:260px}
-  .toggle{display:flex;gap:7px;align-items:center;font-size:14px;padding-bottom:8px}
-  #chat{display:flex;flex-direction:column;gap:14px;min-height:180px}
-  .msg{border-radius:16px;padding:14px 16px;line-height:1.55;white-space:pre-wrap;word-wrap:break-word}
-  .user{align-self:flex-end;background:var(--blue);color:#fff;max-width:82%}
-  .bot{align-self:flex-start;background:var(--card);border:1px solid var(--line);max-width:94%;width:100%}
-  .meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px;font-size:12px;color:var(--muted)}
-  .badge{border-radius:999px;padding:3px 10px;font-weight:700;background:#e3fbf4;color:#067a63}
-  .badge.abstained{background:#fdecec;color:#a33}
-  .badge.llm{background:#e7efff;color:#0747c4}
-  .meter{flex:1;min-width:130px;height:9px;background:#e6edf7;border-radius:99px;overflow:hidden}
-  .meter>div{height:100%;background:linear-gradient(90deg,var(--blue),var(--teal));border-radius:99px;transition:width .4s}
-  details{margin-top:10px;border-top:1px dashed var(--line);padding-top:9px}
-  summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--navy2)}
-  .src,.chunk{font-size:13px;color:var(--muted);margin:7px 0}
-  .chunk{background:#f6f9fd;border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink)}
-  form{display:flex;gap:10px;margin-top:16px}
-  #q{flex:1;padding:14px 16px;border:1px solid var(--line);border-radius:14px;font-size:16px;background:#fff}
-  button.ask{background:var(--blue);color:#fff;border:0;border-radius:14px;padding:0 26px;font-size:16px;font-weight:700;cursor:pointer}
-  button.ask:disabled{opacity:.55;cursor:wait}
-  .hint{font-size:12px;color:var(--muted);margin-top:9px}
-  .loading{color:var(--muted);font-style:italic}
-  @media(max-width:640px){.user{max-width:94%}form{flex-direction:column}button.ask{padding:14px}select{max-width:100%}}
-</style>
-</head>
-<body>
-<header><div class="wrap">
-  <div class="accent"></div>
-  <h1>DocuMind AI</h1>
-  <p class="sub">Ask in English or German. Answers are grounded in the documents &amp; datasets, with citations — and it abstains instead of guessing.</p>
-  <div class="chips" id="chips"></div>
-</div></header>
-<main><div class="wrap">
-  <div class="controls">
-    <div><label for="source">Source filter</label><select id="source"><option value="">All sources</option></select></div>
-    <div><label for="topk">Top-k chunks</label><select id="topk"><option>3</option><option selected>5</option><option>8</option></select></div>
-    <label class="toggle"><input type="checkbox" id="debug"> Show retrieved chunks</label>
-  </div>
-  <div id="chat" aria-live="polite"></div>
-  <form id="form">
-    <input id="q" type="text" placeholder="Ask about Werkstudent rules, Anmeldung, CVs, Roledost…" autocomplete="off" maxlength="1000">
-    <button class="ask" id="ask" type="submit">Ask</button>
-  </form>
-  <p class="hint">Enter to send · Runs fully offline · Sample/demo documents, not legal advice</p>
-</div></main>
-<script>
-const EXAMPLES=[
- "How many hours per week can a Werkstudent work during the semester?",
- "Wie viele Stunden pro Woche darf ein Werkstudent in der Vorlesungszeit arbeiten?",
- "How do I do the Anmeldung in Berlin?",
- "What does Bewerbung mean in English?",
- "How does Roledost review applications?",
- "Welche Skills braucht ein Working Student Data Analyst?"
-];
-const chat=document.getElementById('chat'),q=document.getElementById('q'),
-form=document.getElementById('form'),askBtn=document.getElementById('ask');
-function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
-const chips=document.getElementById('chips');
-EXAMPLES.forEach(t=>{const b=el('button','chip',t);b.type='button';b.onclick=()=>{q.value=t;form.requestSubmit();};chips.appendChild(b);});
-fetch('/api/sources').then(r=>r.json()).then(d=>{
-  const sel=document.getElementById('source');
-  d.sources.forEach(s=>{const o=el('option','',s.source+' ('+s.kind+', '+s.chunks+')');o.value=s.source;sel.appendChild(o);});
-}).catch(()=>{});
-function addUser(t){chat.appendChild(el('div','msg user',t));window.scrollTo(0,document.body.scrollHeight);}
-function addBot(data){
-  const box=el('div','msg bot');
-  box.appendChild(el('div','',data.answer));
-  const meta=el('div','meta');
-  const badge=el('span','badge'+(data.abstained?' abstained':data.mode==='llm'?' llm':''),
-    data.abstained?'abstained':data.mode);
-  meta.appendChild(badge);
-  const pct=Math.round((data.confidence||0)*100);
-  meta.appendChild(el('span','','Confidence '+pct+'%'));
-  const meter=el('div','meter'),fill=el('div');fill.style.width=pct+'%';meter.appendChild(fill);meta.appendChild(meter);
-  box.appendChild(meta);
-  if(data.citations&&data.citations.length){
-    const det=el('details');det.open=true;
-    det.appendChild(el('summary','','Sources ('+data.citations.length+')'));
-    data.citations.forEach(c=>{
-      let label='['+c.number+'] '+c.source+(c.heading?' — '+c.heading:'');
-      if(c.row_id!==null&&c.row_id!==undefined)label+=' (row '+c.row_id+')';
-      det.appendChild(el('div','src',label));
-    });
-    box.appendChild(det);
-  }
-  if(document.getElementById('debug').checked&&data.chunks&&data.chunks.length){
-    const det=el('details');
-    det.appendChild(el('summary','','Retrieved chunks ('+data.chunks.length+')'));
-    data.chunks.forEach((c,i)=>{
-      const d=el('div','chunk');
-      d.appendChild(el('strong','','#'+(i+1)+' '+c.source+' — '+c.heading+' · score '+c.score));
-      d.appendChild(el('div','',c.text));
-      d.appendChild(el('div','src','matched: '+(c.matched_terms||[]).join(', ')));
-      det.appendChild(d);
-    });
-    box.appendChild(det);
-  }
-  chat.appendChild(box);window.scrollTo(0,document.body.scrollHeight);
-}
-form.addEventListener('submit',async e=>{
-  e.preventDefault();
-  const question=q.value.trim();if(!question)return;
-  addUser(question);q.value='';askBtn.disabled=true;askBtn.textContent='Thinking…';
-  const loading=el('div','msg bot loading','Retrieving documents…');chat.appendChild(loading);
-  try{
-    const res=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({question:question,top_k:parseInt(document.getElementById('topk').value,10),
-        source:document.getElementById('source').value||null})});
-    const data=await res.json();
-    loading.remove();
-    if(!res.ok)addBot({answer:data.error||'Something went wrong.',confidence:0,abstained:true,mode:'error',citations:[],chunks:[]});
-    else addBot(data);
-  }catch(err){
-    loading.remove();
-    addBot({answer:'Could not reach the local server. Is it still running?',confidence:0,abstained:true,mode:'error',citations:[],chunks:[]});
-  }finally{askBtn.disabled=false;askBtn.textContent='Ask';q.focus();}
-});
-q.focus();
-</script>
-</body>
-</html>
-"""
+    def ask_stream(self, payload):
+        """Yield SSE event dicts: delta* then done (or error).
+
+        Extractive answers stream sentence by sentence; AI mode
+        streams provider tokens when available and falls back to
+        extractive streaming on any provider error.
+        """
+        prep, error = self._prepare(payload)
+        if error:
+            yield {"event": "error", "data": error[1]}
+            return
+        executor = ThreadPoolExecutor(max_workers=1)
+        image_future = (
+            executor.submit(search_images, prep["question"], limit=4, timeout=3.0)
+            if prep["want_images"] else None
+        )
+        retriever = prep["retriever"]
+        results = retriever.search(
+            prep["retrieval_query"], top_k=prep["top_k"],
+            source=prep["source"], allowed_sources=prep["allowed_sources"],
+        )
+        confidence = confidence_score(prep["retrieval_query"], results)
+        yield {"event": "meta", "data": {"confidence": round(confidence, 4)}}
+        answer = None
+        if not results or confidence < prep["threshold"]:
+            from .answer import ABSTAIN_MESSAGE, Answer
+            answer = Answer(
+                question=prep["question"], text=ABSTAIN_MESSAGE,
+                confidence=confidence, abstained=True, results=results,
+            )
+            yield {"event": "delta", "data": {"text": ABSTAIN_MESSAGE}}
+        else:
+            config = prep["llm_config"] or env_llm_config()
+            streamed = ""
+            if config is not None:
+                try:
+                    for piece in stream_llm_text(prep["question"], results, config):
+                        streamed += piece
+                        yield {"event": "delta", "data": {"text": piece}}
+                except Exception:
+                    streamed = ""
+            if streamed.strip():
+                from .answer import Answer, Citation
+                citations = [
+                    Citation(
+                        i, r.chunk.source, r.chunk.heading, r.chunk.chunk_id,
+                        dataset=str(r.chunk.metadata.get("dataset", "")),
+                        row_id=r.chunk.metadata.get("row_id"),
+                    )
+                    for i, r in enumerate(results[:4], start=1)
+                ]
+                answer = Answer(
+                    question=prep["question"],
+                    text=streamed.strip() + "\n\n" + format_citations(citations),
+                    confidence=confidence, abstained=False,
+                    citations=citations, results=results, mode="llm",
+                )
+            else:
+                answer = extractive_answer(prep["question"], results, confidence)
+                if config is not None:
+                    answer.llm_error = (
+                        "AI provider request failed, so this answer is extractive. "
+                        "Check your AI settings (key, model, base URL)."
+                    )
+                body_text = answer.text.split("\n\nSources:")[0].strip()
+                # Stream sentence by sentence for a ChatGPT-like feel.
+                from .ingest import split_sentences
+                sentences = split_sentences(body_text) or [body_text]
+                for i, sentence in enumerate(sentences):
+                    yield {"event": "delta",
+                           "data": {"text": ("" if i == 0 else " ") + sentence}}
+        images: list = []
+        if image_future is not None:
+            try:
+                images = image_future.result(timeout=3.6)
+            except Exception:
+                images = []
+        executor.shutdown(wait=False)
+        yield {"event": "done", "data": self._body_from_answer(prep, answer, images)}
+
+
+_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "worker-src 'self' blob: https://cdn.jsdelivr.net; "
+    "connect-src 'self' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: blob:; "
+    "style-src 'unsafe-inline'; "
+    "base-uri 'none'; form-action 'self'"
+)
 
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "BerlinWerkstudentRAG/1.1"
+        server_version = "DocuMindAI/2.0"
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
-            pass  # keep the console clean; errors still return JSON
+            # Keep the console clean and, importantly, never log request
+            # bodies or headers: BYOK API keys travel in /api/ask bodies.
+            pass
 
         def _send_json(self, status: int, payload: dict) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
+        def _read_json(self, max_bytes: int):
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0 or length > max_bytes:
+                return None, (400, {"error": "Invalid or oversized request body."})
+            raw = self.rfile.read(length)
+            try:
+                return json.loads(raw.decode("utf-8")), None
+            except (ValueError, UnicodeDecodeError):
+                return None, (400, {"error": "Request body must be valid JSON."})
+
         def do_GET(self):  # noqa: N802 - stdlib handler API
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
             if path in ("/", "/index.html"):
                 body = INDEX_HTML.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                    body = gzip.compress(body, compresslevel=6)
+                    self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Security-Policy", _CSP)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
                 self.end_headers()
                 self.wfile.write(body)
             elif path == "/api/health":
                 self._send_json(200, app.health())
             elif path == "/api/sources":
-                self._send_json(200, app.sources())
+                session_id = parse_qs(parsed.query).get("session_id", [None])[0]
+                if session_id is not None and not valid_session_id(session_id):
+                    self._send_json(400, {"error": "Invalid session_id."})
+                    return
+                self._send_json(200, app.sources(session_id))
             else:
                 self._send_json(404, {"error": f"Not found: {path}"})
 
+        def do_DELETE(self):  # noqa: N802 - stdlib handler API
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/session":
+                session_id = parse_qs(parsed.query).get("session_id", [None])[0]
+                status, body = app.clear_session(session_id)
+                self._send_json(status, body)
+            else:
+                self._send_json(404, {"error": f"Not found: {parsed.path}"})
+
         def do_POST(self):  # noqa: N802 - stdlib handler API
             path = urlparse(self.path).path
-            if path != "/api/ask":
+            routes = {
+                "/api/ask": (MAX_ASK_BODY_BYTES, app.ask),
+                "/api/upload": (MAX_UPLOAD_BODY_BYTES, app.upload),
+                "/api/test-key": (MAX_ASK_BODY_BYTES, app.test_key),
+                "/api/session/clear": (
+                    MAX_ASK_BODY_BYTES,
+                    lambda payload: app.clear_session(
+                        payload.get("session_id") if isinstance(payload, dict) else None
+                    ),
+                ),
+            }
+            if path == "/api/ask/stream":
+                payload, error = self._read_json(MAX_ASK_BODY_BYTES)
+                if error:
+                    self._send_json(*error)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    for event in app.ask_stream(payload):
+                        chunk = (
+                            f"event: {event['event']}\n"
+                            f"data: {json.dumps(event['data'], ensure_ascii=False)}\n\n"
+                        )
+                        self.wfile.write(chunk.encode("utf-8"))
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            if path not in routes:
                 self._send_json(404, {"error": f"Not found: {path}"})
                 return
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = 0
-            if length <= 0 or length > MAX_BODY_BYTES:
-                self._send_json(400, {"error": "Invalid or oversized request body."})
-                return
-            raw = self.rfile.read(length)
-            try:
-                payload = json.loads(raw.decode("utf-8"))
-            except (ValueError, UnicodeDecodeError):
-                self._send_json(400, {"error": "Request body must be valid JSON."})
+            max_bytes, handler = routes[path]
+            payload, error = self._read_json(max_bytes)
+            if error:
+                self._send_json(*error)
                 return
             try:
-                status, body = app.ask(payload)
-            except Exception:  # never leak stack traces to the client
-                status, body = 500, {"error": "Internal error while answering."}
+                status, body = handler(payload)
+            except Exception:  # never leak stack traces (or keys) to the client
+                status, body = 500, {"error": "Internal error. Please try again."}
             self._send_json(status, body)
 
     return Handler
