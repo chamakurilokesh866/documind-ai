@@ -58,7 +58,7 @@ class TestIngest(unittest.TestCase):
         self.assertGreaterEqual(len(documents), 6)
         sources = {d.source for d in documents}
         self.assertIn("werkstudent-basics.md", sources)
-        self.assertIn("roledost.md", sources)
+        self.assertIn("world-geography.md", sources)
 
     def test_chunking_keeps_heading_metadata(self):
         chunks = ingest(CORPUS)
@@ -131,10 +131,10 @@ class TestRetrieval(unittest.TestCase):
         self.assertIn("health insurance", results[0].chunk.heading.lower())
 
     def test_search_returns_scores_and_matched_terms(self):
-        results = self.retriever.search("Roledost done-for-you applications human review", top_k=3)
-        self.assertEqual(results[0].chunk.source, "roledost.md")
+        results = self.retriever.search("Anmeldung Bürgeramt address registration Berlin", top_k=3)
+        self.assertEqual(results[0].chunk.source, "berlin-admin.md")
         self.assertGreater(results[0].bm25_score, 0)
-        self.assertIn("roledost", results[0].matched_terms)
+        self.assertIn("anmeldung", results[0].matched_terms)
 
 
 class TestAnswering(unittest.TestCase):
@@ -157,7 +157,7 @@ class TestAnswering(unittest.TestCase):
     def test_abstains_out_of_corpus(self):
         answer = answer_question(
             self.retriever,
-            "What is the capital of France and when was the Eiffel Tower built?",
+            "What are tomorrow's winning lottery numbers?",
             use_llm=False,
         )
         self.assertTrue(answer.abstained)
@@ -168,7 +168,7 @@ class TestAnswering(unittest.TestCase):
         bad = self.retriever.search("capital France Eiffel Tower")
         self.assertGreater(
             confidence_score("Werkstudent hours per week semester", good),
-            confidence_score("capital France Eiffel Tower", bad),
+            confidence_score("sourdough bread baking oven recipe", bad),
         )
 
     def test_citation_formatting(self):
@@ -179,7 +179,7 @@ class TestAnswering(unittest.TestCase):
     def test_no_llm_key_means_extractive(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             answer = answer_question(
-                self.retriever, "What is Roledost?", use_llm=True
+                self.retriever, "How many hours can a Werkstudent work?", use_llm=True
             )
         self.assertEqual(answer.mode, "extractive")
         self.assertFalse(answer.abstained)
