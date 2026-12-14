@@ -1,0 +1,177 @@
+{
+  "description": "Retrieval evaluation set over corpus + datasets. expected_source is the document/dataset that should be retrieved; null means out of corpus and the system must abstain. Includes EN/DE, typo, dataset and source-filter questions.",
+  "questions": [
+    {
+      "expected_source": "werkstudent-basics.md",
+      "language": "en",
+      "question": "How many hours per week can a Werkstudent work during the semester?"
+    },
+    {
+      "expected_source": "werkstudent-basics.md",
+      "language": "de",
+      "question": "Wie viele Stunden pro Woche darf ein Werkstudent in der Vorlesungszeit arbeiten?"
+    },
+    {
+      "expected_source": "werkstudent-basics.md",
+      "language": "en",
+      "question": "Can a working student work full-time in the semester breaks?"
+    },
+    {
+      "expected_source": "werkstudent-basics.md",
+      "language": "de",
+      "question": "Welche Bescheinigung braucht der Arbeitgeber für die Immatrikulation?"
+    },
+    {
+      "expected_source": "applications-and-cv.md",
+      "language": "en",
+      "question": "What should a German Lebenslauf look like and how long should it be?"
+    },
+    {
+      "expected_source": "applications-and-cv.md",
+      "language": "de",
+      "question": "Wie optimiere ich meine Bewerbung für ATS-Systeme mit Keywords?"
+    },
+    {
+      "expected_source": "applications-and-cv.md",
+      "language": "en",
+      "question": "What belongs in a cover letter Anschreiben for a Werkstudent role?"
+    },
+    {
+      "expected_source": "berlin-admin.md",
+      "language": "en",
+      "question": "How do I do the Anmeldung address registration at the Bürgeramt in Berlin?"
+    },
+    {
+      "expected_source": "berlin-admin.md",
+      "language": "de",
+      "question": "Was ist die Steueridentifikationsnummer und wofür braucht der Arbeitgeber die Steuer-ID?"
+    },
+    {
+      "expected_source": "berlin-admin.md",
+      "language": "en",
+      "question": "Do students in Germany need health insurance Krankenversicherung for enrolment?"
+    },
+    {
+      "expected_source": "interviews.md",
+      "language": "en",
+      "question": "How should I prepare for a Vorstellungsgespräch job interview in Berlin?"
+    },
+    {
+      "expected_source": "interviews.md",
+      "language": "de",
+      "question": "Welche Fragen sollte ich dem Arbeitgeber im Vorstellungsgespräch stellen?"
+    },
+    {
+      "expected_source": "roledost.md",
+      "language": "en",
+      "question": "How does Roledost match jobs and review applications before applying?"
+    },
+    {
+      "expected_source": "roledost.md",
+      "language": "de",
+      "question": "In wie vielen Sprachen und Ländern läuft Roledost?"
+    },
+    {
+      "expected_source": "iq-earners.md",
+      "language": "en",
+      "question": "What technology stack is IQ Earners built with?"
+    },
+    {
+      "expected_source": "iq-earners.md",
+      "language": "de",
+      "question": "Was ist IQ Earners für eine Quiz- und Probeprüfungsplattform?"
+    },
+    {
+      "expected_source": "helloooo.md",
+      "language": "en",
+      "question": "How does Helloooo anonymous video chat and group calls work with WebRTC?"
+    },
+    {
+      "expected_source": null,
+      "language": "en",
+      "question": "What is the capital of France and when was the Eiffel Tower built?"
+    },
+    {
+      "expected_source": null,
+      "language": "de",
+      "question": "Wie backe ich ein Sauerteigbrot zu Hause im Ofen?"
+    },
+    {
+      "question": "How many hours can a werkstudnet work per week in the semester?",
+      "language": "en",
+      "expected_source": "werkstudent-basics.md"
+    },
+    {
+      "question": "Wie mache ich die Anmeldng beim Buergeramt in Berlin?",
+      "language": "de",
+      "expected_source": "berlin-admin.md"
+    },
+    {
+      "question": "What should my Lebensluaf include for a German application?",
+      "language": "en",
+      "expected_source": "applications-and-cv.md"
+    },
+    {
+      "question": "What does Bewerbung mean in English?",
+      "language": "en",
+      "expected_source": "german_work_vocab.csv"
+    },
+    {
+      "question": "Was bedeutet Krankenversicherung auf Englisch?",
+      "language": "de",
+      "expected_source": "german_work_vocab.csv"
+    },
+    {
+      "question": "Welche Skills braucht ein Working Student Data Analyst in einem Berliner Fintech?",
+      "language": "de",
+      "expected_source": "job_skills_dataset.csv"
+    },
+    {
+      "question": "What keywords should a data analyst put on a CV?",
+      "language": "en",
+      "expected_source": "cv_keywords.json"
+    },
+    {
+      "question": "In how many languages and countries is it available?",
+      "language": "en",
+      "expected_source": "roledost.md",
+      "source_filter": "roledost.md"
+    },
+    {
+      "question": "Which database and authentication service does it use?",
+      "language": "en",
+      "expected_source": "iq-earners.md",
+      "source_filter": "iq-earners.md"
+    },
+    {
+      "question": "What documents and certificates should I attach to an application?",
+      "language": "en",
+      "expected_source": "applications-and-cv.md"
+    },
+    {
+      "question": "Wie bereite ich mich auf technische Fragen im Vorstellungsgespraech vor?",
+      "language": "de",
+      "expected_source": "interviews.md"
+    },
+    {
+      "question": "What is the semester ticket and why open a German bank account?",
+      "language": "en",
+      "expected_source": "berlin-admin.md"
+    },
+    {
+      "question": "Was ist Helloooo und wie funktionieren Gruppenanrufe?",
+      "language": "de",
+      "expected_source": "helloooo.md"
+    },
+    {
+      "question": "Who won the football World Cup final and what was the score?",
+      "language": "en",
+      "expected_source": null
+    },
+    {
+      "question": "Wie ist das Wetter morgen in Muenchen, wird es regnen?",
+      "language": "de",
+      "expected_source": null
+    }
+  ]
+}
