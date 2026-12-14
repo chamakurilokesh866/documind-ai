@@ -1,0 +1,2 @@
+# Optional: only needed for the Streamlit demo UI (streamlit_app.py).
+streamlit>=1.30

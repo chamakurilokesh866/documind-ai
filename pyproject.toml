@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "documind-ai"
+version = "1.1.0"
+description = "Bilingual hybrid BM25 + TF-IDF RAG assistant with citations, abstention and evaluation. Standard library only."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Lokesh Chamakuri" }]
+dependencies = []
+
+[project.scripts]
+documind-ai = "rag.cli:main"
+
+[tool.setuptools]
+packages = ["rag"]
