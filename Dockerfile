@@ -9,5 +9,5 @@ COPY README.md pyproject.toml ./
 RUN python -m rag eval > /dev/null
 
 EXPOSE 8000
-ENTRYPOINT ["python", "-m", "rag"]
-CMD ["ask", "How many hours per week can a Werkstudent work during the semester?"]
+# Web app by default; hosts can override the port via $PORT (e.g. Render/HF Spaces).
+CMD ["sh", "-c", "python -m rag serve --host 0.0.0.0 --port ${PORT:-8000}"]
