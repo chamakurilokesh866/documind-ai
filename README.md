@@ -9,7 +9,7 @@
 
 **Live demo:** https://documind-ai-h4cm.onrender.com (free tier — first load may take ~50s to wake)
 
-**A bilingual (English/German), offline-first RAG system that answers questions about working-student life in Berlin — with citations, measured retrieval quality, and the honesty to abstain when the documents don't contain the answer.**
+**A bilingual (English/German) document & world-knowledge assistant: ask about geography, science, history, technology, health, environment, languages, Berlin/Germany life, jobs and careers — or upload your own CV/PDF and get grounded guidance. Every answer cites its sources, and it abstains instead of guessing.**
 
 Built from scratch in pure Python (standard library only): no API keys, no vector database, no third-party packages needed to run, test or evaluate it.
 
@@ -24,8 +24,12 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **Measured, not claimed** — a labelled evaluation set (30 answerable EN/DE questions incl. typos and dataset questions + 4 out-of-corpus) reporting Recall@1, Recall@3, MRR and abstention accuracy. See [Evaluation](#evaluation).
 - **Typo-tolerant** — fuzzy matching (Damerau-Levenshtein distance ≤ 1 + prefix) so *werkstudnet*, *anmeldng* and *lebensluaf* still retrieve the right documents, plus exact-phrase, heading, definition-intent and structured-record boosts.
 - **Multi-dataset ingestion** — drop `.csv`, `.jsonl` or `.json` datasets into `data/datasets/`; every row becomes a citable chunk with dataset + row metadata, indexed together with the corpus. See [Datasets](#datasets).
-- **Web UI + JSON API** — a polished chat interface served by the standard library only (`python -m rag serve`), with example chips, source filter, confidence meter, citations and a retrieved-chunks debug view. No CDN, works offline.
-- **Offline-first, LLM-optional** — runs fully offline with zero keys. If `OPENAI_API_KEY` is set, generation switches to any OpenAI-compatible endpoint with a citation-forcing grounded prompt, falling back to extractive answering on any error.
+- **ChatGPT-like web app** — dark glass UI with sidebar, streaming answers (SSE), multi-turn history, markdown rendering, copy/regenerate, follow-up chips, new chat, conversation saved in your browser, and a retrieved-chunks debug view. Served by the standard library only (`python -m rag serve`).
+- **Upload your CV / PDF / documents** — drag & drop PDF, DOCX, TXT, MD, CSV or JSON (max 10 MB); text is extracted with pure-stdlib parsers (PDF FlateDecode/Tj/TJ/ToUnicode, DOCX zip+XML), chunked and indexed per session in memory only. CV quick actions: summarise, list skills, improve for Werkstudent roles, match against a pasted job description.
+- **OCR for scans & images** — scanned PDFs and images are OCRed *in your browser* with Tesseract.js (English + German, lazy-loaded from CDN only when needed; pdf.js renders scanned pages). Only the extracted text is uploaded.
+- **Bring your own AI key** — Settings panel with OpenAI / NVIDIA NIM / OpenRouter / custom OpenAI-compatible presets. The key is stored only in your browser, sent per request so the server can call your provider (streaming tokens), and never stored or logged on the server. No key = extractive, offline-capable answers.
+- **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
+- **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 4 sample datasets: 281 chunks total.
 
 ## Architecture
 
@@ -53,7 +57,9 @@ flowchart LR
     G --> L[Evaluation<br/>Recall@k · MRR · abstention]
     subgraph Interfaces
         M[CLI<br/>ask · eval · datasets] --> Q
-        N[Web UI + JSON API<br/>python -m rag serve] --> Q
+        N[Web app + JSON/SSE API<br/>python -m rag serve] --> Q
+        U[Upload CV/PDF · browser OCR] --> C
+        IM[Wikimedia/Openverse images] --> N
     end
     DS[data/datasets/*.csv · *.jsonl · *.json<br/>row-level chunks + citations] --> C
 ```
@@ -83,11 +89,14 @@ python -m rag ask "What does Bewerbung mean?" --source german_work_vocab.csv
 # List every corpus + dataset source with record/chunk counts
 python -m rag datasets
 
-# Out-of-corpus questions abstain instead of guessing
+# World knowledge
 python -m rag ask "What is the capital of France and when was the Eiffel Tower built?"
 
+# Out-of-corpus questions abstain instead of guessing
+python -m rag ask "What are tomorrow's winning lottery numbers?"
+
 # Machine-readable output
-python -m rag ask "What technology stack is IQ Earners built with?" --json
+python -m rag ask "How does the human heart pump blood?" --json
 
 # Run the evaluation and the test suite
 python -m rag eval
@@ -118,9 +127,19 @@ Sources:
 
 ```text
 $ python -m rag ask "What is the capital of France and when was the Eiffel Tower built?"
-I don't have that in the documents I can search, so I won't guess. Try asking about Werkstudent rules, applications and CVs, Berlin admin (Anmeldung, tax ID, health insurance), interviews, or the products Roledost, IQ Earners and Helloooo.
+The Eiffel Tower is a famous iron lattice tower in Paris, France, that was completed in 1889. [1] France is a country in Western Europe with Paris as its capital city. [1]
 
-[confidence: 0.25 | mode: extractive | abstained: true]
+Sources:
+[1] world-geography.md — Europe and Germany
+
+[confidence: 0.81 | mode: extractive | abstained: false]
+```
+
+```text
+$ python -m rag ask "What are tomorrow's winning lottery numbers?"
+I don't have that in the documents I can search, so I won't guess. Try asking about the world (geography, science, history, technology, health, environment, languages), Berlin and Germany life, Werkstudent rules, applications and CVs — or upload your own document and ask about it.
+
+[confidence: 0.29 | mode: extractive | abstained: true]
 ```
 
 ### Optional LLM generation
@@ -129,9 +148,9 @@ I don't have that in the documents I can search, so I won't guess. Try asking ab
 export OPENAI_API_KEY="..."            # never commit keys
 export OPENAI_BASE_URL="https://api.openai.com/v1"   # any OpenAI-compatible endpoint
 export OPENAI_MODEL="gpt-4o-mini"
-python -m rag ask "How does Roledost review applications?"
+python -m rag ask "How does machine learning work?"
 # Force the offline extractive path even with a key set:
-python -m rag ask "How does Roledost review applications?" --no-llm
+python -m rag ask "How does machine learning work?" --no-llm
 ```
 
 ### Web UI + JSON API
@@ -141,24 +160,81 @@ python -m rag serve --port 8000
 # open http://127.0.0.1:8000
 ```
 
-Chat interface (stdlib `http.server`, embedded HTML/CSS/JS, no external
-assets): EN/DE example-question chips, source filter (corpus + datasets),
-top-k selector, confidence meter, mode badge (extractive / LLM /
-abstained), expandable sources with dataset row numbers, and a
-retrieved-chunks debug toggle showing scores and matched terms. All
-document/user text is rendered via `textContent` (XSS-safe).
+Dark glass chat app (stdlib `http.server`, embedded HTML/CSS/JS in
+`rag/ui.py`): sidebar with upload zone, CV guidance actions, AI
+settings and built-in sources; streaming answers with typing
+indicator; markdown rendering (safe subset, built with `textContent`
+— never `innerHTML`); confidence meter; mode badge (Extractive / AI /
+Abstained); expandable citations; image gallery with attribution;
+copy/regenerate/follow-up chips; multi-turn history persisted in
+`localStorage`; source filter, top-k selector and retrieved-chunks
+debug toggle. The core UI needs no external assets; Tesseract.js and
+pdf.js load lazily from a CDN only for OCR. Repeated questions are
+served from a small in-memory response cache and the HTML is gzipped.
+
+### Upload, OCR and CV guidance
+
+Drag & drop (or browse/paste) a CV or any document: PDF, DOCX, TXT,
+MD, CSV, JSON, JSONL up to 10 MB. PDF text extraction is pure stdlib
+(FlateDecode streams, `Tj`/`TJ` operators, literal/hex strings,
+ToUnicode CMaps); DOCX is read via `zipfile` + XML. Uploaded chunks
+join a per-session retriever (base corpus + your documents) kept
+**only in server memory** with a ~2-hour TTL and size caps — nothing
+is written to disk, and sessions cannot see each other's documents.
+Citations name your uploaded filename. After uploading a CV, quick
+actions summarise it, list its skills, suggest Werkstudent
+improvements, or match it against a pasted job description (gaps
+included). These work extractively and get fluent with an AI key.
+
+Scanned PDFs (no extractable text) and images return a `needs_ocr`
+flag; the browser then runs Tesseract.js OCR (eng+deu, with progress)
+— pdf.js renders scanned pages to canvas first (first 5 pages) — and
+uploads only the extracted text. If the CDN/OCR is unavailable, the UI
+says so and suggests pasting text instead. OCR quality depends on
+image quality; it is not perfect.
+
+### Bring your own AI key (BYOK)
+
+Settings → pick OpenAI, NVIDIA NIM, OpenRouter or a custom
+OpenAI-compatible endpoint, paste your key, **Test connection**, and
+answers switch to AI mode with token streaming and the same grounded
+citation prompt. The key lives only in your browser's `localStorage`;
+it travels with each ask request so the server can call your
+provider, and the server never stores or logs it (request logging is
+disabled, error responses never echo it). Base URLs must be `https://`
+(`http://` only for localhost). If the provider fails, the answer
+falls back to extractive and says so. Server operators can instead
+set `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` as the
+default. Without any key the app is fully extractive and works
+offline except for OCR/image lookup.
+
+### Image retrieval
+
+Visual questions ("Show me pictures of Berlin", capitals, planets,
+animals…) or the Images toggle fetch thumbnails from Wikimedia
+Commons, topped up from Openverse — free, no key, ~3s bounded wait, in
+parallel so text is never blocked. Every image shows title,
+creator/attribution, licence and a source link. Images are retrieved
+from those collections, not generated, and relevance is whatever the
+source search returns.
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /` | Chat web UI |
-| `GET /api/health` | `{status, documents, chunks, sources}` |
-| `GET /api/sources` | Every corpus/dataset source with kind + chunk count |
-| `POST /api/ask` | Body `{question, top_k, source}` → `{answer, citations, confidence, abstained, mode, chunks}` |
+| `GET /` | Chat web app (gzipped) |
+| `GET /api/health` | `{status, documents, chunks, sources, features}` |
+| `GET /api/sources?session_id=` | Corpus/dataset sources + your session uploads |
+| `POST /api/ask` | `{question, top_k, source, session_id, history, images, llm}` → answer, citations, confidence, mode, chunks, images |
+| `POST /api/ask/stream` | Same body → SSE `meta` / `delta` / `done` events |
+| `POST /api/upload` | `{session_id, filename, content_base64}` or `{session_id, filename, text}` → indexed document or `{needs_ocr: true}` |
+| `POST /api/test-key` | `{llm: {base_url, model, api_key}}` → connection check (key never echoed) |
+| `DELETE /api/session?session_id=` | Clear your uploads from server memory |
 
 ```bash
 curl -s localhost:8000/api/health
 curl -s -X POST localhost:8000/api/ask -H 'Content-Type: application/json' \
   -d '{"question": "Wie mache ich die Anmeldng beim Buergeramt?", "top_k": 5}'
+curl -s -N -X POST localhost:8000/api/ask/stream -H 'Content-Type: application/json' \
+  -d '{"question": "What is the capital of France?"}'
 ```
 
 Invalid input returns a JSON `400` error (no stack traces); unknown
@@ -175,26 +251,24 @@ streamlit run streamlit_app.py
 
 ```bash
 docker build -t documind-ai .
-docker run --rm documind-ai ask "Was ist die Anmeldung in Berlin?"
-docker run --rm documind-ai eval
-docker run --rm -p 8000:8000 documind-ai serve --host 0.0.0.0 --port 8000
+docker run --rm -p 8000:8000 documind-ai   # web app on http://127.0.0.1:8000
 ```
 
 ## Evaluation
 
-`data/eval/questions.json` contains 34 labelled questions: 30 answerable (English and German, including typo questions, dataset questions and source-filter questions) with the expected source, and 4 out-of-corpus questions that must trigger abstention. `python -m rag eval` runs every question through the real retrieval + answering path over corpus + datasets together.
+`data/eval/questions.json` contains 39 labelled questions: 35 answerable (English and German, including typo, dataset, world-knowledge and source-filter questions) with the expected source, and 4 out-of-corpus questions that must trigger abstention. `python -m rag eval` runs every question through the real retrieval + answering path over corpus + datasets together.
 
-Measured on the shipped data (7 corpus documents + 4 datasets, 168 chunks):
+Measured on the shipped data (14 corpus documents + 4 datasets, 281 chunks):
 
 | Metric | Result |
 | --- | --- |
-| Recall@1 | **1.000** |
+| Recall@1 | **0.971** |
 | Recall@3 | **1.000** |
-| MRR | **1.000** |
+| MRR | **0.986** |
 | Abstention accuracy (4 out-of-corpus) | **1.000** |
 | False abstentions | **0** |
 
-Honest caveat: this is a small, author-labelled evaluation set over a small demo corpus + synthetic sample datasets, so perfect scores show the pipeline is correct and well-tuned for this data — not that retrieval is solved in general, and not "100% accuracy" on arbitrary real-world questions. The value is the harness: add documents, datasets and questions, and the same command tells you immediately whether quality holds. See [docs/ACCURACY.md](docs/ACCURACY.md) for how confidence, abstention, fuzzy matching and boosts work, and where the limits are.
+Honest caveat: this is a small, author-labelled evaluation set over a small demo corpus + synthetic sample datasets, so near-perfect scores show the pipeline is correct and well-tuned for this data — not that retrieval is solved in general, and not "100% accuracy" on arbitrary real-world questions. The value is the harness: add documents, datasets and questions, and the same command tells you immediately whether quality holds. See [docs/ACCURACY.md](docs/ACCURACY.md) for how confidence, abstention, fuzzy matching and boosts work, and where the limits are.
 
 ## Corpus
 
@@ -202,13 +276,23 @@ Sample/demo documents in `data/corpus/` (general guidance, not legal advice):
 
 | Document | Covers |
 | --- | --- |
-| `werkstudent-basics.md` | 20h/week in semester, full-time in breaks, enrolment requirement |
+| `world-geography.md` | Continents, oceans, countries/capitals, rivers, mountains |
+| `science-and-space.md` | Solar system, gravity, atoms, biology/chemistry basics |
+| `history-highlights.md` | Civilizations, printing press, world wars, Berlin Wall |
+| `technology-and-ai.md` | Computers, internet, programming, ML, LLMs, RAG, security |
+| `health-and-body.md` | Heart, brain, nutrition, sleep, exercise (general info) |
+| `environment-and-climate.md` | Greenhouse effect, renewables, recycling/Pfand |
+| `languages-of-the-world.md` | Language families, German grammar, CEFR, learning tips |
+| `berlin-and-germany-life.md` | Transport, housing, study, healthcare, everyday life |
+| `jobs-and-careers.md` | Data/software careers, contracts, salary, networking |
+| `money-and-taxes-germany.md` | Lohnsteuer, Steuerklassen, Sozialversicherung, banking |
+| `werkstudent-basics.md` | 20h/week in semester, full-time in breaks, enrolment |
 | `applications-and-cv.md` | German Lebenslauf format, ATS keywords, Anschreiben |
-| `berlin-admin.md` | Anmeldung, tax ID (Steueridentifikationsnummer), health insurance |
+| `berlin-admin.md` | Anmeldung, tax ID, health insurance, semester ticket |
 | `interviews.md` | Vorstellungsgespräch preparation and follow-up |
-| `roledost.md` | Roledost — done-for-you job applications (roledost.app) |
-| `iq-earners.md` | IQ Earners — AI-assisted quiz/mock-exam platform (iqearners.online) |
-| `helloooo.md` | Helloooo — anonymous 1:1 video/text chat (helloooo.site) |
+
+Product-specific documents from an earlier version live in
+`data/optional/` and are **not** loaded by default.
 
 Drop your own `.md`, `.txt` or `.json` files into `data/corpus/` and re-run — ingestion, chunking and indexing are automatic.
 
@@ -278,16 +362,20 @@ documind-ai/
 │   ├── text.py        # umlaut folding, tokenisation, EN/DE synonym expansion
 │   ├── ingest.py      # document loading, heading parsing, sentence chunking
 │   ├── retrieval.py   # BM25 + TF-IDF, RRF, heading/phrase/definition boosts
-│   ├── answer.py      # confidence, abstention, cited extractive/LLM answers
+│   ├── answer.py      # confidence, abstention, cited extractive/AI answers, BYOK config
+│   ├── uploads.py     # PDF/DOCX extraction, per-session in-memory index
+│   ├── images.py      # Wikimedia Commons / Openverse image retrieval
 │   ├── evaluate.py    # Recall@k, MRR, abstention metrics
-│   ├── web.py         # stdlib web UI + JSON API (python -m rag serve)
+│   ├── ui.py          # embedded chat app (streaming, OCR, settings)
+│   ├── web.py         # stdlib web app + JSON/SSE API (python -m rag serve)
 │   └── cli.py         # ask / ingest / eval / datasets / serve
 ├── data/
-│   ├── corpus/        # 7 sample documents (EN/DE terminology)
+│   ├── corpus/        # 14 world/Berlin documents (EN/DE terminology)
+│   ├── optional/      # product docs, not loaded by default
 │   ├── datasets/      # 4 synthetic sample datasets (CSV/JSONL/JSON)
-│   └── eval/          # 34 labelled evaluation questions
+│   └── eval/          # 39 labelled evaluation questions
 ├── docs/ACCURACY.md   # confidence, abstention, fuzzy matching, limits
-├── tests/             # 45 unit tests (unittest, stdlib only)
+├── tests/             # 74 unit tests (unittest, stdlib only)
 ├── assets/banner.svg
 ├── streamlit_app.py   # optional demo UI
 ├── Dockerfile
@@ -313,9 +401,13 @@ swap or augment the sparse index with dense embeddings (sentence-transformers) a
 - [ ] Dense retrieval option (sentence-transformers + Chroma/pgvector) behind the same interface, benchmarked against the sparse baseline on this eval harness
 - [ ] Cross-encoder reranking of the fused top-k
 - [ ] Larger, independently labelled evaluation set (including hard negatives)
-- [x] Web UI + JSON API with the same abstention/citation contract (stdlib)
+- [x] Web app + JSON/SSE API with the same abstention/citation contract (stdlib)
 - [x] Multi-dataset ingestion (CSV/JSONL/JSON) with row-level citations
 - [x] Source filtering in CLI, API and UI
+- [x] CV/PDF/DOCX upload with per-session indexing + browser OCR
+- [x] Bring-your-own AI key (OpenAI/NVIDIA/OpenRouter/custom) with streaming
+- [x] Image retrieval from Wikimedia Commons / Openverse with attribution
+- [x] World-knowledge corpus (14 documents) with honest eval metrics
 - [ ] Corpus hot-reload and per-document metadata filters (language, topic)
 
 ## Author
