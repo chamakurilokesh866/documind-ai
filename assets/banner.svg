@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="DocuMind AI">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#06183a"/>
+      <stop offset="0.55" stop-color="#0a2a5e"/>
+      <stop offset="1" stop-color="#0759f5"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <g stroke="#7cc4ff" stroke-opacity="0.35" stroke-width="1">
+    <line x1="980" y1="60" x2="1080" y2="120"/><line x1="1080" y1="120" x2="1180" y2="70"/>
+    <line x1="1080" y1="120" x2="1120" y2="220"/><line x1="1120" y1="220" x2="1220" y2="180"/>
+    <line x1="980" y1="60" x2="1020" y2="200"/><line x1="1020" y1="200" x2="1120" y2="220"/>
+    <line x1="1180" y1="70" x2="1220" y2="180"/><line x1="1020" y1="200" x2="1080" y2="120"/>
+  </g>
+  <g fill="#a8dcff">
+    <circle cx="980" cy="60" r="5"/><circle cx="1080" cy="120" r="7"/>
+    <circle cx="1180" cy="70" r="5"/><circle cx="1120" cy="220" r="7"/>
+    <circle cx="1220" cy="180" r="5"/><circle cx="1020" cy="200" r="5"/>
+  </g>
+  <polyline points="960,260 1040,215 1110,232 1180,150 1245,105" fill="none" stroke="#2ddcbe" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="70" y="62" width="64" height="8" rx="4" fill="#2ddcbe"/>
+  <text x="70" y="140" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="54" font-weight="700" fill="#ffffff">DocuMind AI</text>
+  <text x="70" y="192" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="27" fill="#bedcff">Hybrid BM25 + TF-IDF retrieval · Citations · Evaluation · EN/DE</text>
+  <text x="70" y="248" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#8fb8e8">Offline-first · Python standard library only · Abstains when unsure</text>
+</svg>
