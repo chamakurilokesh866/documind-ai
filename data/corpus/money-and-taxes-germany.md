@@ -1,0 +1,27 @@
+# Money and Taxes in Germany
+
+This document provides general information about money and taxes in Germany and is not tax advice. Readers in Germany should consult a qualified tax adviser or official sources for personal tax decisions.
+
+## Income Tax and Lohnsteuer Basics
+
+Income tax in Germany is called Einkommensteuer. Lohnsteuer is the wage tax that employers in Germany deduct from employee salaries. Employers in Germany deduct Lohnsteuer from gross salary and send the Lohnsteuer to the tax office. The German tax office is called the Finanzamt. Income tax rates in Germany rise progressively as taxable income increases. A tax-free allowance in Germany means a basic amount of income is not taxed. Employees in Germany receive a payslip called a Gehaltsabrechnung or Lohnabrechnung. A Gehaltsabrechnung in Germany shows gross pay, taxes, social contributions, and net pay. Many employees in Germany file an annual tax return called a Steuererklärung. A Steuererklärung in Germany can lead to a tax refund when too much tax was deducted during the year.
+
+## Tax Classes and Steuerklassen
+
+Steuerklassen are German tax classes that affect monthly Lohnsteuer deductions from salaries. Germany has six Steuerklassen for employees. Steuerklasse I in Germany generally applies to single employees without children. Steuerklasse II in Germany generally applies to single parents who meet certain conditions. Steuerklasse III in Germany generally applies to a married employee whose spouse has much lower income. Steuerklasse IV in Germany generally applies to married employees with similar incomes. Steuerklasse V in Germany generally applies to the lower-earning spouse when the other spouse uses Steuerklasse III. Steuerklasse VI in Germany generally applies to income from a second job. Married couples in Germany can choose certain Steuerklassen combinations. The Steuerklasse in Germany mainly affects monthly deductions and not always the final annual tax amount.
+
+## Social Insurance and Sozialversicherung
+
+Sozialversicherung is the German social insurance system. Sozialversicherung in Germany includes pension insurance, health insurance, unemployment insurance, long-term care insurance, and accident insurance. Pension insurance in Germany is called Rentenversicherung. Health insurance in Germany is called Krankenversicherung. Unemployment insurance in Germany is called Arbeitslosenversicherung. Long-term care insurance in Germany is called Pflegeversicherung. Employees and employers in Germany usually share many Sozialversicherung contributions. Sozialversicherung contributions in Germany are deducted from gross salary. A Sozialversicherungsnummer is a social security number used for German social insurance. Pension insurance contributions in Germany build entitlement to a state pension in old age.
+
+## Mini-Jobs and Student Work Income
+
+A mini-job in Germany is a part-time job with earnings up to a monthly limit set by law. The mini-job earnings limit in Germany is adjusted over time and should be checked in current official sources. Mini-jobs in Germany have simplified tax and social insurance treatment compared with regular jobs. Employers in Germany pay flat-rate contributions for many mini-jobs. Students in Germany can work in mini-jobs alongside university studies. Working students in Germany may have different social insurance rules from mini-job workers. Income from work in Germany can affect health insurance status for students. International students in Germany must follow the work limits stated in their residence permit. Students in Germany should keep payslips and employment contracts for tax and insurance records. A tax identification number in Germany is called a Steueridentifikationsnummer or Steuer-ID.
+
+## Student Budgets and Everyday Costs
+
+A student budget in Germany should include rent, food, transport, health insurance, study materials, and leisure spending. Rent is usually the largest monthly expense for students in Berlin and other large German cities. A WG room in Germany is usually cheaper than renting a whole apartment alone. Cooking at home usually costs less than eating in restaurants in Germany. Student discounts in Germany are available for transport, museums, software, and some subscriptions. A semester ticket can reduce transport costs for students at many German universities. Students in Germany should keep an emergency fund for unexpected expenses. Tracking monthly spending helps students in Germany stay within a budget. Supermarket own-brand products in Germany often cost less than branded products. Free-time costs in Germany can be reduced with parks, libraries, university sports, and student events.
+
+## Bank Accounts, Girokonto, SEPA, and IBAN
+
+A Girokonto is a current account or checking account in Germany. A Girokonto in Germany is used for salary payments, rent payments, and everyday banking. Many employers and landlords in Germany require a Girokonto for payments. An IBAN is an International Bank Account Number used for bank transfers in Europe. A German IBAN starts with the letters DE followed by numbers. SEPA is the Single Euro Payments Area system for euro bank transfers in Europe. A SEPA transfer in Germany usually moves money between euro accounts within a short time. A direct debit in Germany is called a Lastschrift. A standing order in Germany is called a Dauerauftrag and repeats a payment automatically. A debit card linked to a Girokonto in Germany is often called a Girocard.
