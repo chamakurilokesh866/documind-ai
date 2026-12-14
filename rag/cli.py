@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
-from .answer import answer_question
+from .answer import answer_question, env_llm_config
 from .evaluate import load_questions, run_evaluation
 from .ingest import ingest_many, load_many
 from .retrieval import HybridRetriever
@@ -120,7 +119,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
 
 
 def _cmd_serve_info(args: argparse.Namespace) -> int:
-    llm_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    llm_configured = env_llm_config() is not None
     stats = _source_stats(args)
     info = {
         "name": "DocuMind AI",
@@ -156,7 +155,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "DocuMind AI — hybrid BM25 + TF-IDF "
             "retrieval with citations and abstention. Runs fully offline; "
-            "set OPENAI_API_KEY for optional LLM generation."
+            "set NVIDIA_API_KEY (or OPENAI_API_KEY) in the server "
+            "environment for optional LLM generation."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)

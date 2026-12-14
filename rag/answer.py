@@ -3,8 +3,10 @@
 The default path never calls a network API. It composes an answer only
 from sentences in the retrieved chunks, attaches inline citations, and
 abstains when retrieval confidence is too low. If an OpenAI-compatible
-API key is configured, generation is delegated to that endpoint with a
-strictly grounded prompt; any failure falls back to the extractive path.
+server-side API key is configured via environment variables (set by
+the operator, e.g. in the Render dashboard — never entered in the
+browser), generation is delegated to that endpoint with a strictly
+grounded prompt; any failure falls back to the extractive path.
 """
 
 from __future__ import annotations
@@ -266,11 +268,11 @@ def extractive_answer(
 
 @dataclass(frozen=True)
 class LLMConfig:
-    """One OpenAI-compatible provider config (bring your own key).
+    """Server-side OpenAI-compatible provider config.
 
-    A per-request config comes from the browser settings panel; the
-    server never stores or logs the key — it is used for that single
-    provider call and then dropped.
+    Built only from environment variables set by the operator (for
+    example in the Render dashboard). Browsers never supply, see or
+    store the key, and it is never logged or echoed in responses.
     """
 
     base_url: str
@@ -278,51 +280,51 @@ class LLMConfig:
     api_key: str
 
 
-def validate_llm_config(payload: object) -> tuple[LLMConfig | None, str | None]:
-    """Validate a client-supplied ``llm`` object. Returns (config, error)."""
-    if payload is None:
-        return None, None
-    if not isinstance(payload, dict):
-        return None, "Field 'llm' must be an object with base_url, model, api_key."
-    base_url = str(payload.get("base_url") or "").strip().rstrip("/")
-    model = str(payload.get("model") or "").strip()
-    api_key = str(payload.get("api_key") or "").strip()
-    if not base_url and not model and not api_key:
-        return None, None  # empty settings = extractive mode
-    if not api_key:
-        return None, "AI settings: an API key is required to use AI mode."
-    if len(api_key) > 500:
-        return None, "AI settings: API key looks too long."
-    if not model or len(model) > 200:
-        return None, "AI settings: a model name is required (max 200 characters)."
+# (env prefix, default base URL, default model), in precedence order:
+# NVIDIA wins over OpenAI, which wins over the generic LLM_* names.
+_ENV_PROVIDERS = (
+    ("NVIDIA", "https://integrate.api.nvidia.com/v1", "meta/llama-3.1-8b-instruct"),
+    ("OPENAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    ("LLM", "https://api.openai.com/v1", "gpt-4o-mini"),
+)
+
+
+def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig | None:
+    api_key = os.environ.get(f"{prefix}_API_KEY", "").strip()
+    if not api_key or len(api_key) > 500:
+        return None
+    base_url = (
+        os.environ.get(f"{prefix}_BASE_URL", "").strip().rstrip("/") or default_base
+    )
     if base_url.endswith("/chat/completions"):
         base_url = base_url[: -len("/chat/completions")]
+    model = os.environ.get(f"{prefix}_MODEL", "").strip() or default_model
+    if len(model) > 200:
+        return None
     parsed = urllib.parse.urlparse(base_url)
     host = (parsed.hostname or "").lower()
     is_local = host in ("localhost", "127.0.0.1", "::1")
     if parsed.scheme != "https" and not (parsed.scheme == "http" and is_local):
-        return None, (
-            "AI settings: base URL must start with https:// "
-            "(http:// is only allowed for localhost)."
-        )
+        return None
     if not host or parsed.username or parsed.password:
-        return None, "AI settings: base URL is not a valid provider URL."
-    return LLMConfig(base_url=base_url, model=model, api_key=api_key), None
+        return None
+    return LLMConfig(base_url=base_url, model=model, api_key=api_key)
 
 
 def env_llm_config() -> LLMConfig | None:
-    """Server-side default from environment variables, if configured."""
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        return None
-    base_url = os.environ.get(
-        "OPENAI_BASE_URL", "https://api.openai.com/v1"
-    ).strip().rstrip("/")
-    model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini").strip()
-    config, _error = validate_llm_config(
-        {"base_url": base_url, "model": model, "api_key": api_key}
-    )
-    return config
+    """AI config from server environment variables only, if set.
+
+    NVIDIA_API_KEY (with optional NVIDIA_BASE_URL / NVIDIA_MODEL)
+    takes precedence, then OPENAI_API_KEY (OPENAI_BASE_URL /
+    OPENAI_MODEL), then generic LLM_API_KEY (LLM_BASE_URL /
+    LLM_MODEL). Returns None when no key is configured, which means
+    extractive answering.
+    """
+    for prefix, default_base, default_model in _ENV_PROVIDERS:
+        config = _env_config(prefix, default_base, default_model)
+        if config is not None:
+            return config
+    return None
 
 
 def _provider_request(config: LLMConfig, path: str, payload: dict | None):
@@ -336,45 +338,6 @@ def _provider_request(config: LLMConfig, path: str, payload: dict | None):
         },
         method="POST" if payload is not None else "GET",
     )
-
-
-def test_llm_connection(config: LLMConfig) -> tuple[bool, str]:
-    """Minimal provider ping. Never returns or logs the key.
-
-    Tries ``GET /models`` first (OpenAI, NVIDIA NIM and OpenRouter all
-    support it); some compatible servers only implement chat, so a
-    404/405 falls back to a 1-token chat completion.
-    """
-    try:
-        with urllib.request.urlopen(
-            _provider_request(config, "/models", None), timeout=20
-        ) as response:
-            response.read()
-        return True, f"Connected to {config.base_url} (model: {config.model})."
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return False, "Provider rejected the API key (check the key and provider)."
-        if exc.code not in (404, 405):
-            return False, f"Provider returned HTTP {exc.code}."
-    except (urllib.error.URLError, TimeoutError, ValueError):
-        return False, "Could not reach the provider. Check the base URL."
-    try:
-        payload = {
-            "model": config.model,
-            "messages": [{"role": "user", "content": "ping"}],
-            "max_tokens": 1,
-        }
-        with urllib.request.urlopen(
-            _provider_request(config, "/chat/completions", payload), timeout=20
-        ) as response:
-            response.read()
-        return True, f"Connected to {config.base_url} (model: {config.model})."
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return False, "Provider rejected the API key (check the key and provider)."
-        return False, f"Provider returned HTTP {exc.code} (check the model name)."
-    except (urllib.error.URLError, TimeoutError, ValueError):
-        return False, "Could not reach the provider. Check the base URL."
 
 
 def _llm_answer(
@@ -443,7 +406,6 @@ def answer_question(
     use_llm: bool = True,
     source: str | None = None,
     allowed_sources: set[str] | None = None,
-    llm_config: LLMConfig | None = None,
     confidence_threshold: float = CONFIDENCE_THRESHOLD,
     retrieval_query: str | None = None,
 ) -> Answer:
@@ -461,7 +423,7 @@ def answer_question(
             results=results,
         )
     if use_llm:
-        config = llm_config or env_llm_config()
+        config = env_llm_config()
         if config is not None:
             llm = _llm_answer(question, results, confidence, config)
             if llm is not None:
@@ -469,7 +431,7 @@ def answer_question(
             fallback = extractive_answer(question, results, confidence)
             fallback.llm_error = (
                 "AI provider request failed, so this answer is extractive. "
-                "Check your AI settings (key, model, base URL)."
+                "Check the server AI configuration (environment variables)."
             )
             return fallback
     return extractive_answer(question, results, confidence)

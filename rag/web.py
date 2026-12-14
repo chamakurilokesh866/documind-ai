@@ -10,15 +10,17 @@ API:
 - ``GET  /``                     the app
 - ``GET  /api/health``           status, corpus size, feature flags
 - ``GET  /api/sources``          corpus/dataset sources (+ session uploads)
-- ``POST /api/ask``              {question, top_k, source, session_id, llm}
+- ``POST /api/ask``              {question, top_k, source, session_id, history, images}
+- ``POST /api/ask/stream``       same body, SSE meta/delta/done events
 - ``POST /api/upload``           {session_id, filename, content_base64 | text}
-- ``POST /api/test-key``         {llm: {base_url, model, api_key}}
 - ``DELETE /api/session``        ?session_id=... clears uploads
 - ``POST /api/session/clear``    {session_id}
 
 Uploads live only in server memory for the session (TTL + caps, see
-``rag/uploads.py``). A bring-your-own AI key is used for that single
-request's provider call and is never stored or logged.
+``rag/uploads.py``). The AI key comes only from server environment
+variables set by the operator (e.g. in the Render dashboard); any
+``llm``/``api_key`` fields sent by a client are ignored, and the key
+is never exposed, stored in the browser or logged.
 """
 
 from __future__ import annotations
@@ -45,8 +47,6 @@ from .answer import (
     extractive_answer,
     format_citations,
     stream_llm_text,
-    test_llm_connection,
-    validate_llm_config,
 )
 from .images import search_images, wants_images
 from .ingest import ingest_many
@@ -87,7 +87,7 @@ class RagWebApp:
         self._sources = sorted({c.source for c in retriever.chunks})
         self.sessions = session_store or SessionStore(retriever.chunks)
         # Small response cache: repeated questions (example chips,
-        # regenerate) answer instantly. Keyed without the API key.
+        # regenerate) answer instantly.
         self._cache: dict[str, tuple[float, dict]] = {}
         self._cache_lock = threading.Lock()
 
@@ -114,8 +114,7 @@ class RagWebApp:
             "features": {
                 "upload": True,
                 "ocr": "browser",
-                "byok_ai": True,
-                "server_ai_configured": env_llm_config() is not None,
+                "ai_configured": env_llm_config() is not None,
             },
         }
 
@@ -212,19 +211,6 @@ class RagWebApp:
         cleared = self.sessions.clear(session_id)
         return 200, {"ok": True, "cleared": cleared}
 
-    # -- AI key ------------------------------------------------------------
-
-    def test_key(self, payload) -> tuple[int, dict]:
-        if not isinstance(payload, dict):
-            return 400, {"error": "Request body must be a JSON object."}
-        config, error = validate_llm_config(payload.get("llm", payload))
-        if error:
-            return 400, {"ok": False, "error": error}
-        if config is None:
-            return 400, {"ok": False, "error": "Enter a provider, model and API key first."}
-        ok, message = test_llm_connection(config)
-        return 200, {"ok": ok, "message": message}
-
     # -- ask ---------------------------------------------------------------
 
     def _prepare(self, payload) -> tuple[dict | None, tuple[int, dict] | None]:
@@ -245,9 +231,8 @@ class RagWebApp:
         session_id = payload.get("session_id")
         if session_id is not None and not valid_session_id(session_id):
             return None, (400, {"error": "Field 'session_id' must be 8-64 chars [A-Za-z0-9_-]."})
-        llm_config, llm_error = validate_llm_config(payload.get("llm"))
-        if llm_error:
-            return None, (400, {"error": llm_error})
+        # Client-supplied llm/api_key fields are deliberately ignored:
+        # the AI key comes only from server environment variables.
 
         history = payload.get("history") or []
         if not isinstance(history, list) or len(history) > 12:
@@ -300,7 +285,6 @@ class RagWebApp:
             "question": question,
             "top_k": top_k,
             "session_id": session_id,
-            "llm_config": llm_config,
             "history": clean_history,
             "uploads": uploads,
             "retriever": retriever,
@@ -312,7 +296,6 @@ class RagWebApp:
         }, None
 
     def _cache_key(self, prep: dict) -> str:
-        llm = prep["llm_config"]
         raw = json.dumps({
             "q": prep["question"].lower(),
             "rq": prep["retrieval_query"].lower(),
@@ -321,8 +304,7 @@ class RagWebApp:
             "allowed": sorted(prep["allowed_sources"] or []),
             "uploads": [(d["source"], d["chunks"], d["characters"]) for d in prep["uploads"]],
             "session": prep["session_id"] if prep["uploads"] else None,
-            "model": llm.model if llm else None,
-            "base": llm.base_url if llm else None,
+            "ai_configured": env_llm_config() is not None,
             "images": prep["want_images"],
         }, sort_keys=True)
         return hashlib.sha1(raw.encode()).hexdigest()
@@ -367,7 +349,6 @@ class RagWebApp:
             use_llm=True,
             source=prep["source"],
             allowed_sources=prep["allowed_sources"],
-            llm_config=prep["llm_config"],
             confidence_threshold=prep["threshold"],
             retrieval_query=prep["retrieval_query"],
         )
@@ -379,7 +360,7 @@ class RagWebApp:
                 images = []
         executor.shutdown(wait=False)
         body = self._body_from_answer(prep, answer, images)
-        if prep["llm_config"] is None and not body.get("llm_error"):
+        if env_llm_config() is None and not body.get("llm_error"):
             with self._cache_lock:
                 if len(self._cache) > 128:
                     self._cache.clear()
@@ -418,7 +399,7 @@ class RagWebApp:
             )
             yield {"event": "delta", "data": {"text": ABSTAIN_MESSAGE}}
         else:
-            config = prep["llm_config"] or env_llm_config()
+            config = env_llm_config()
             streamed = ""
             if config is not None:
                 try:
@@ -448,7 +429,7 @@ class RagWebApp:
                 if config is not None:
                     answer.llm_error = (
                         "AI provider request failed, so this answer is extractive. "
-                        "Check your AI settings (key, model, base URL)."
+                        "Check the server AI configuration (environment variables)."
                     )
                 body_text = answer.text.split("\n\nSources:")[0].strip()
                 # Stream sentence by sentence for a ChatGPT-like feel.
@@ -483,8 +464,8 @@ def make_handler(app: RagWebApp):
         server_version = "DocuMindAI/2.0"
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
-            # Keep the console clean and, importantly, never log request
-            # bodies or headers: BYOK API keys travel in /api/ask bodies.
+            # Keep the console clean and never log request bodies or
+            # headers (uploads and questions are private user data).
             pass
 
         def _send_json(self, status: int, payload: dict) -> None:
@@ -550,7 +531,6 @@ def make_handler(app: RagWebApp):
             routes = {
                 "/api/ask": (MAX_ASK_BODY_BYTES, app.ask),
                 "/api/upload": (MAX_UPLOAD_BODY_BYTES, app.upload),
-                "/api/test-key": (MAX_ASK_BODY_BYTES, app.test_key),
                 "/api/session/clear": (
                     MAX_ASK_BODY_BYTES,
                     lambda payload: app.clear_session(

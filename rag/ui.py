@@ -13,7 +13,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DocuMind AI — Bilingual RAG Assistant</title>
-<meta name="description" content="Ask in English or German. Upload your CV or PDF and get grounded guidance with citations. Bring your own AI key for AI answers.">
+<meta name="description" content="Ask in English or German. Upload your CV or PDF and get grounded guidance with citations. AI answers are configured on the server; no key is asked in the browser.">
 <style>
 :root{
   --bg:#050f26;--bg2:#081a3d;--panel:rgba(13,34,72,.72);--panel2:rgba(18,44,92,.62);
@@ -221,35 +221,18 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
         <button class="btn small" id="match-jd" type="button" disabled>Match my CV to this job</button>
       </div>
       <p class="note">Upload your CV first. Guidance is grounded in your CV plus
-        the built-in Werkstudent/CV documents — best with an AI key below.</p>
+        the built-in Werkstudent/CV documents — fluent AI wording when
+        the server AI is configured below.</p>
     </section>
 
-    <section class="card" aria-label="AI settings">
-      <h2>AI Settings · Bring Your Own Key</h2>
-      <div class="row"><span class="pill off" id="ai-pill">Extractive mode (no key)</span></div>
-      <label class="f" for="provider">Provider</label>
-      <select id="provider">
-        <option value="openai">OpenAI</option>
-        <option value="nvidia">NVIDIA NIM</option>
-        <option value="openrouter">OpenRouter</option>
-        <option value="custom">Custom (OpenAI-compatible)</option>
-      </select>
-      <label class="f" for="base-url">Base URL</label>
-      <input type="text" id="base-url" placeholder="https://api.openai.com/v1" autocomplete="off">
-      <label class="f" for="model">Model</label>
-      <input type="text" id="model" placeholder="gpt-4o-mini" autocomplete="off">
-      <label class="f" for="api-key">API key</label>
-      <input type="password" id="api-key" placeholder="sk-…" autocomplete="off">
-      <div class="row" style="margin-top:12px">
-        <button class="btn small" id="save-key" type="button">Save in browser</button>
-        <button class="btn ghost small" id="test-key" type="button">Test connection</button>
-        <button class="btn danger small" id="clear-key" type="button">Clear key</button>
-      </div>
-      <p class="status" id="key-status" aria-live="polite"></p>
-      <p class="note">Your key is stored only in this browser (localStorage).
-        It is sent to this server only so the server can call your provider
-        for your question — it is never stored or logged on the server.
-        Without a key, answers stay extractive and fully offline-capable.</p>
+    <section class="card" aria-label="AI status">
+      <h2>AI</h2>
+      <div class="row"><span class="pill off" id="ai-pill">AI: extractive mode</span></div>
+      <p class="note" id="ai-status-note">Checking server AI status…</p>
+      <p class="note">No API key is asked for or stored in this browser.
+        AI generation is configured by the operator on the server
+        (Render environment variables). Without it, answers stay
+        extractive, cited and offline-capable.</p>
     </section>
 
     <section class="card">
@@ -270,7 +253,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
           <p>English or German — ask about the world, Berlin life, science, history,
              jobs and careers, or upload your CV/document and ask about it.</p>
         </div>
-        <button class="btn ghost small menu-btn" id="menu-btn" type="button">☰ Upload &amp; Settings</button>
+        <button class="btn ghost small menu-btn" id="menu-btn" type="button">☰ Upload &amp; AI status</button>
       </div>
       <div class="chips" id="chips"></div>
       <div class="controls">
@@ -291,8 +274,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
     <div class="chat" id="chat" aria-live="polite">
       <div class="empty" id="empty">
         <strong>How can I guide you?</strong>
-        Try an example above, upload your CV for personal guidance,
-        or add your own AI key in Settings for fluent AI answers —
+        Try an example above or upload your CV for personal guidance —
         always grounded in documents, with citations.
       </div>
     </div>
@@ -304,7 +286,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
         <button class="btn" id="ask" type="submit">Ask</button>
       </form>
       <p class="hint">Enter to send · Answers cite their sources and abstain instead of guessing ·
-        <span id="mode-hint">Extractive mode — add an AI key for AI answers.</span></p>
+        <span id="mode-hint">Extractive mode.</span></p>
     </div>
   </main>
 </div>
@@ -328,95 +310,34 @@ if (!sessionId) {
 let uploads = [];
 let lastUploadName = null;
 
-/* ---------- AI settings (BYOK, browser-only storage) ---------- */
-const PRESETS = {
-  openai:     { base_url: "https://api.openai.com/v1",          model: "gpt-4o-mini" },
-  nvidia:     { base_url: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.1-8b-instruct" },
-  openrouter: { base_url: "https://openrouter.ai/api/v1",        model: "openai/gpt-4o-mini" },
-  custom:     { base_url: "",                                    model: "" }
-};
-function loadSettings() {
-  try { return JSON.parse(localStorage.getItem("documind_llm") || "null"); }
-  catch (e) { return null; }
-}
-function currentSettings() {
-  return {
-    provider: $("provider").value,
-    base_url: $("base-url").value.trim(),
-    model: $("model").value.trim(),
-    api_key: $("api-key").value.trim()
-  };
-}
-function refreshAiPill() {
-  const s = loadSettings();
-  const pill = $("ai-pill");
-  if (s && s.api_key) {
-    pill.textContent = "AI mode ready · " + (s.model || "custom model");
-    pill.classList.remove("off");
-    $("mode-hint").textContent = "AI mode — answers use your key, grounded in documents.";
-  } else {
-    pill.textContent = "Extractive mode (no key)";
-    pill.classList.add("off");
-    $("mode-hint").textContent = "Extractive mode — add an AI key for AI answers.";
-  }
-}
-(function initSettings() {
-  const s = loadSettings();
-  if (s) {
-    $("provider").value = PRESETS[s.provider] ? s.provider : "custom";
-    $("base-url").value = s.base_url || "";
-    $("model").value = s.model || "";
-    $("api-key").value = s.api_key || "";
-  } else {
-    $("base-url").value = PRESETS.openai.base_url;
-    $("model").value = PRESETS.openai.model;
-  }
-  refreshAiPill();
-})();
-$("provider").addEventListener("change", () => {
-  const p = PRESETS[$("provider").value];
-  if (p) { $("base-url").value = p.base_url; $("model").value = p.model; }
-});
-function keyStatus(text, ok) {
-  const n = $("key-status");
-  n.textContent = text;
-  n.className = "status" + (ok === true ? " ok" : ok === false ? " err" : "");
-}
-$("save-key").addEventListener("click", () => {
-  const s = currentSettings();
-  if (!s.api_key) { keyStatus("Enter an API key first, or stay in extractive mode.", false); return; }
-  if (!s.base_url || !s.model) { keyStatus("Base URL and model are required.", false); return; }
-  localStorage.setItem("documind_llm", JSON.stringify(s));
-  refreshAiPill();
-  keyStatus("Saved in this browser only. Use Test connection to verify.", true);
-});
-$("clear-key").addEventListener("click", () => {
-  localStorage.removeItem("documind_llm");
-  $("api-key").value = "";
-  refreshAiPill();
-  keyStatus("Key cleared from this browser. Extractive mode is active.", true);
-});
-$("test-key").addEventListener("click", async () => {
-  const s = currentSettings();
-  if (!s.api_key) { keyStatus("Enter an API key first.", false); return; }
-  keyStatus("Testing connection…");
+/* ---------- AI status (server-configured; no key in browser) ---------- */
+// Clean up any key an older version may have saved in this browser.
+try { localStorage.removeItem("documind_llm"); } catch (e) {}
+async function refreshAiStatus() {
+  const pill = $("ai-pill"), note = $("ai-status-note"), hint = $("mode-hint");
   try {
-    const res = await fetch("/api/test-key", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ llm: s })
-    });
+    const res = await fetch("/api/health");
     const data = await res.json();
-    if (data.ok) {
-      localStorage.setItem("documind_llm", JSON.stringify(s));
-      refreshAiPill();
-      keyStatus(data.message + " Saved in this browser.", true);
+    if (data.features && data.features.ai_configured) {
+      pill.textContent = "AI: server-configured";
+      pill.classList.remove("off");
+      note.textContent = "AI generation is configured on the server. " +
+        "Answers are grounded in documents, with citations.";
+      hint.textContent = "AI mode — server-configured, grounded in documents.";
     } else {
-      keyStatus(data.message || data.error || "Connection failed.", false);
+      pill.textContent = "AI: extractive mode";
+      pill.classList.add("off");
+      note.textContent = "Server AI is not configured, so answers are " +
+        "extractive quotes from the documents, with citations.";
+      hint.textContent = "Extractive mode — cited quotes from the documents.";
     }
   } catch (e) {
-    keyStatus("Could not reach the DocuMind server to test the key.", false);
+    pill.textContent = "AI: extractive mode";
+    pill.classList.add("off");
+    note.textContent = "Could not check server AI status; extractive answers still work.";
   }
-});
+}
+refreshAiStatus();
 
 /* ---------- sources + uploads list ---------- */
 async function refreshSources() {
@@ -880,7 +801,6 @@ async function ask(question, sourceOverride, isRegenerate) {
   box.appendChild(bodyEl);
   chat.appendChild(box);
   scrollChat();
-  const settings = loadSettings();
   const payload = {
     question: question,
     top_k: parseInt($("topk").value, 10),
@@ -890,7 +810,6 @@ async function ask(question, sourceOverride, isRegenerate) {
     images: $("images").checked ? undefined : false
   };
   if (payload.images === undefined) delete payload.images;
-  if (settings && settings.api_key) payload.llm = settings;
   let streamedText = "";
   let finalData = null;
   try {
