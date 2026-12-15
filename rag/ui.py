@@ -320,6 +320,28 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 .model-pill:hover{filter:brightness(1.12)}
 .chat-row .chat-ico{flex:0 0 auto;color:var(--muted);font-size:13px}
 .toolbar{margin:0 2px 4px}
+/* v5: code blocks + CodeMind-1B accent */
+.code-block{background:#0d1117;border:1px solid var(--line);border-radius:12px;
+  margin:10px 0;overflow:hidden}
+.code-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:7px 12px;background:rgba(255,255,255,.06);border-bottom:1px solid var(--line)}
+.code-lang{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#7ee2a8}
+.copy-code{font-size:12px;font-weight:700;color:var(--muted);border:1px solid var(--line);
+  border-radius:8px;padding:4px 10px;background:rgba(255,255,255,.05)}
+.copy-code:hover{color:var(--ink);border-color:#2ea043}
+.code-block pre{margin:0;padding:13px 14px;overflow-x:auto;background:transparent;
+  border:0;border-radius:0;white-space:pre;font-family:ui-monospace,SFMono-Regular,
+  Menlo,Consolas,"Liberation Mono",monospace;font-size:13.5px;line-height:1.55}
+.code-block code{background:transparent;padding:0;font-size:13.5px}
+.tok-kw{color:#ff7b72;font-weight:600}.tok-str{color:#a5d6ff}
+.tok-com{color:#8b949e;font-style:italic}.tok-num{color:#79c0ff}
+.tok-fn{color:#d2a8ff}
+.badge.codemind{background:rgba(46,160,67,.22);color:#7ee2a8}
+.route-chip.autoswitch{background:rgba(46,160,67,.16);color:#7ee2a8;
+  border-color:rgba(46,160,67,.45)}
+body.agent-codemind{--purple:#2ea043;--blue:#2ea043;--blue2:#238636;--teal:#7ee2a8}
+body.agent-codemind .model-pill{background:linear-gradient(120deg,#238636,#2ea043)}
+body.agent-codemind .logo-mark{background:linear-gradient(140deg,#238636,#2ea043)}
 </style>
 </head>
 <body>
@@ -374,6 +396,14 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
           aria-label="Template: explain simply">Explain simply<small>Explain a topic like I'm new to it</small></button>
         <button class="template-btn" type="button" data-template="german"
           aria-label="Template: German translation">German translation<small>Translate and explain a German word</small></button>
+        <button class="template-btn" type="button" data-template="debug-code"
+          aria-label="Template: debug my code">Debug my code<small>Find and fix the bug (CodeMind-1B)</small></button>
+        <button class="template-btn" type="button" data-template="explain-code"
+          aria-label="Template: explain code">Explain code<small>What does this code do?</small></button>
+        <button class="template-btn" type="button" data-template="sql-query"
+          aria-label="Template: SQL query">SQL query<small>Write a query for my table</small></button>
+        <button class="template-btn" type="button" data-template="python-function"
+          aria-label="Template: Python function">Python function<small>Write a function that…</small></button>
         <button class="template-btn" type="button" data-template="interview"
           aria-label="Template: interview prep">Interview prep<small>Practice questions for Werkstudent roles</small></button>
       </div>
@@ -519,23 +549,45 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
         aria-label="Open sidebar" aria-expanded="false">☰</button>
       <div class="model-wrap">
         <button id="model-btn" type="button" aria-haspopup="menu" aria-expanded="false"
-          title="Choose model — Documind-1B is active; larger models are coming soon"
-          aria-label="Model selector, currently Documind-1B">
+          title="Choose agent — Auto switches between Documind-1B and CodeMind-1B"
+          aria-label="Agent selector, currently Auto">
           <span>
-            <span class="model-name" id="model-name">Documind-1B</span>
-            <span class="model-sub">Fast · documents + world knowledge</span>
+            <span class="model-name" id="model-name">Auto</span>
+            <span class="model-sub" id="model-sub">Auto-switches Documind-1B / CodeMind-1B</span>
           </span>
           <span class="chev" aria-hidden="true">▾</span>
         </button>
         <div class="menu" id="model-menu" role="menu" aria-label="Choose a model" hidden>
           <button class="menu-item" type="button" role="menuitemradio" aria-checked="true"
+            data-model="auto"
+            title="Auto — Documind-1B for chat/documents, CodeMind-1B for coding"
+            aria-label="Auto, selected. Automatically switches between Documind-1B and CodeMind-1B">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/></svg></span>
+            <span>
+              <span class="mi-title">Auto</span>
+              <span class="mi-sub">Switches agent automatically per message</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
             data-model="documind-1b"
             title="Documind-1B — the active model"
-            aria-label="Documind-1B, selected. Fast, documents plus world knowledge">
+            aria-label="Documind-1B. Fast, documents, world knowledge and chat">
             <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></span>
             <span>
               <span class="mi-title">Documind-1B</span>
               <span class="mi-sub">Fast · documents + world knowledge</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="codemind-1b"
+            title="CodeMind-1B — coding agent, coding only"
+            aria-label="CodeMind-1B coding agent. Write, debug and explain code only">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/></svg></span>
+            <span>
+              <span class="mi-title">CodeMind-1B</span>
+              <span class="mi-sub">Coding Agent · write, debug, explain code</span>
             </span>
             <span class="check" aria-hidden="true">✓</span>
           </button>
@@ -559,9 +611,9 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
               <span class="mi-sub">Larger model, in training</span>
             </span>
           </button>
-          <p class="menu-foot">Documind-1B is our retrieval + server AI engine —
-            a product name, not a parameter-count claim. 2B and 3B are in
-            training and cannot be selected yet.</p>
+          <p class="menu-foot">Auto picks Documind-1B for documents/chat and
+            CodeMind-1B for coding. Product names, not parameter-count
+            claims. Documind-2B/3B are in training, not selectable yet.</p>
         </div>
       </div>
       <div class="spacer"></div>
@@ -574,9 +626,9 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
         <div class="empty" id="empty">
           <div class="logo-mark" aria-hidden="true"></div>
           <h2>How can I help?</h2>
-          <p>Ask about the world, Berlin life, science, jobs and careers —
-             or upload your CV or a document and ask about it.
-             Every answer is grounded in documents, with citations.</p>
+          <p>Ask about the world, Berlin life, science, jobs and careers,
+             upload your CV, write code with CodeMind-1B, or just chat.
+             Document answers are grounded, with citations.</p>
           <div class="cards">
             <button class="card-btn" type="button" data-action="world"
               title="Ask about the world — fills in an example question"
@@ -598,6 +650,20 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
               <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
               <strong>Summarise a PDF</strong>
               <small>Upload a PDF, get the key points with citations</small>
+            </button>
+            <button class="card-btn" type="button" data-action="code"
+              title="Write code with CodeMind-1B — the coding agent"
+              aria-label="Write code with CodeMind-1B">
+              <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/></svg></span>
+              <strong>Write code</strong>
+              <small>CodeMind-1B writes, debugs &amp; explains code</small>
+            </button>
+            <button class="card-btn" type="button" data-action="chat"
+              title="Just chat — jokes, opinions, advice, stories"
+              aria-label="Just chat">
+              <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg></span>
+              <strong>Just chat</strong>
+              <small>Jokes, opinions, advice, stories &amp; poems</small>
             </button>
             <button class="card-btn" type="button" data-action="images"
               title="Find images with source and licence credit"
@@ -682,7 +748,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
                 browser — only the extracted text is sent. You can also drag
                 &amp; drop a file anywhere on this page.</p>
             </div>
-            <textarea id="q" rows="1" maxlength="2000" autocomplete="off"
+            <textarea id="q" rows="1" maxlength="8000" autocomplete="off"
               placeholder="Message Documind-1B…"
               title="Type your question in English or German"
               aria-label="Message Documind-1B"></textarea>
@@ -691,8 +757,8 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
             <button class="model-pill" id="model-pill" type="button"
-              title="Model: Documind-1B — click to see 2B / 3B coming soon"
-              aria-label="Model Documind-1B, open model selector">✦ Documind-1B</button>
+              title="Agent: Auto — click to switch Documind-1B / CodeMind-1B"
+              aria-label="Agent Auto, open agent selector">✦ Auto</button>
             <button class="icon-btn" id="settings-gear" type="button"
               title="Settings — language, images, sources"
               aria-label="Open settings">
@@ -727,6 +793,46 @@ const $ = id => document.getElementById(id);
 const chat = $("chat"), chatInner = $("chat-inner"), q = $("q"),
       form = $("form"), sendBtn = $("send-btn");
 const MODEL_ID = "documind-1b";
+/* v5 agents: Auto (default) / Documind-1B / CodeMind-1B */
+let agentMode = ["auto", "documind-1b", "codemind-1b"].includes(
+  localStorage.getItem("documind_agent"))
+  ? localStorage.getItem("documind_agent") : "auto";
+const AGENT_UI = {
+  "auto": { name: "Auto", sub: "Auto-switches Documind-1B / CodeMind-1B",
+            pill: "✦ Auto" },
+  "documind-1b": { name: "Documind-1B",
+            sub: "Fast · documents + world knowledge + chat",
+            pill: "✦ Documind-1B" },
+  "codemind-1b": { name: "CodeMind-1B",
+            sub: "Coding Agent · coding only",
+            pill: "✦ CodeMind-1B" }
+};
+function agentPlaceholder() {
+  if (agentMode === "codemind-1b")
+    return lang === "de" ? "CodeMind-1B zum Coden fragen…"
+                         : "Ask CodeMind-1B to code...";
+  return lang === "de" ? "Nachricht an Documind-1B…"
+                       : "Message Documind-1B…";
+}
+function applyAgentMode() {
+  const ui = AGENT_UI[agentMode];
+  $("model-name").textContent = ui.name;
+  $("model-sub").textContent = ui.sub;
+  const pill = $("model-pill");
+  pill.textContent = ui.pill;
+  pill.title = "Agent: " + ui.name + " — click to switch agent";
+  pill.setAttribute("aria-label", "Agent " + ui.name + ", open agent selector");
+  $("model-btn").setAttribute("aria-label", "Agent selector, currently " + ui.name);
+  document.body.classList.toggle("agent-codemind", agentMode === "codemind-1b");
+  document.querySelectorAll("#model-menu .menu-item").forEach(item => {
+    const selected = item.dataset.model === agentMode;
+    item.setAttribute("aria-checked", String(selected));
+    const check = item.querySelector(".check");
+    if (check) check.style.visibility = selected ? "visible" : "hidden";
+  });
+  q.placeholder = agentPlaceholder();
+  localStorage.setItem("documind_agent", agentMode);
+}
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -750,7 +856,7 @@ let lang = localStorage.getItem("documind_lang") === "de" ? "de" : "en";
 function applyLang() {
   $("lang-en").setAttribute("aria-pressed", String(lang === "en"));
   $("lang-de").setAttribute("aria-pressed", String(lang === "de"));
-  q.placeholder = lang === "de" ? "Nachricht an Documind-1B…" : "Message Documind-1B…";
+  q.placeholder = agentPlaceholder();
   document.documentElement.lang = lang;
   localStorage.setItem("documind_lang", lang);
 }
@@ -788,10 +894,15 @@ document.addEventListener("keydown", e => {
 document.querySelectorAll("#model-menu .menu-item").forEach(item => {
   item.addEventListener("click", () => {
     if (item.getAttribute("aria-disabled") === "true") return; /* coming soon: do nothing */
+    if (AGENT_UI[item.dataset.model]) {
+      agentMode = item.dataset.model;
+      applyAgentMode();
+    }
     closeMenus(null);
     q.focus();
   });
 });
+applyAgentMode();
 
 /* ---------- mobile sidebar ---------- */
 function closeSidebar() {
@@ -821,8 +932,7 @@ async function refreshAiStatus() {
     const res = await fetch("/api/health");
     const data = await res.json();
     const features = data.features || {};
-    if (features.model) $("model-name").textContent = features.model;
-    if (features.images === false) {
+        if (features.images === false) {
       $("images").checked = false;
       $("images").disabled = true;
       $("images-state").textContent = "unavailable";
@@ -1265,7 +1375,9 @@ const EXAMPLES = [
   "Explain how photosynthesis and the water cycle work",
   "What does Bewerbung mean in English?",
   "Welche Skills braucht ein Working Student Data Analyst?",
-  "Show me pictures of Berlin and the Brandenburg Gate"
+  "Show me pictures of Berlin and the Brandenburg Gate",
+  "Write a Python function to check for prime numbers",
+  "Tell me a joke and let's just chat"
 ];
 EXAMPLES.forEach(t => {
   const b = el("button", "chip", t);
@@ -1292,6 +1404,14 @@ document.querySelectorAll("[data-action]").forEach(card => {
       pickFile(ACCEPT_DOC);
     } else if (action === "pdf") {
       pickFile(".pdf", "summarise");
+    } else if (action === "code") {
+      fillComposer(lang === "de"
+        ? "Schreib eine Python-Funktion, die "
+        : "Write a Python function that ");
+    } else if (action === "chat") {
+      fillComposer(lang === "de"
+        ? "Erzähl einen Witz und lass uns reden"
+        : "Tell me a joke and let's just chat");
     } else if (action === "images") {
       if (!$("images").disabled) { $("images").checked = true; syncImagesState(); }
       fillComposer(lang === "de"
@@ -1321,18 +1441,81 @@ function renderInline(parent, text) {
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
+
+/* ---------- v5: code blocks (highlight + copy, XSS-safe) ---------- */
+const CODE_KEYWORDS = new Set((
+  "def return if elif else for while import from class try except " +
+  "finally with as pass break continue and or not in is None True " +
+  "False lambda yield raise global nonlocal assert del async await " +
+  "function const let var new typeof instanceof switch case default " +
+  "throw catch void int float double char bool public private " +
+  "static final extends implements interface enum package " +
+  "SELECT FROM WHERE GROUP BY ORDER LIMIT JOIN LEFT INNER OUTER " +
+  "ON INSERT INTO VALUES UPDATE DELETE CREATE TABLE AS DISTINCT " +
+  "COUNT SUM AVG HAVING UNION ALL AND OR NOT NULL"
+).split(/\s+/));
+function highlightCode(codeEl, code) {
+  /* Lightweight self-written tokenizer: comments, strings,
+     keywords, numbers, function calls. DOM text nodes only. */
+  const re = /(\/\/[^\n]*|#[^\n]*|--[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?)\b|([A-Za-z_][A-Za-z0-9_]*)/g;
+  let last = 0, m;
+  while ((m = re.exec(code)) !== null) {
+    if (m.index > last)
+      codeEl.appendChild(document.createTextNode(code.slice(last, m.index)));
+    let cls = "";
+    if (m[1]) cls = "tok-com";
+    else if (m[2]) cls = "tok-str";
+    else if (m[3]) cls = "tok-num";
+    else if (m[4] && CODE_KEYWORDS.has(m[4])) cls = "tok-kw";
+    else if (m[4] && code[re.lastIndex] === "(") cls = "tok-fn";
+    if (cls) codeEl.appendChild(el("span", cls, m[0]));
+    else codeEl.appendChild(document.createTextNode(m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < code.length)
+    codeEl.appendChild(document.createTextNode(code.slice(last)));
+}
+function codeBlock(code, langName) {
+  const wrap = el("div", "code-block");
+  const head = el("div", "code-head");
+  head.appendChild(el("span", "code-lang", langName || "code"));
+  const copy = el("button", "copy-code", "Copy code");
+  copy.type = "button";
+  copy.title = "Copy this code to the clipboard";
+  copy.setAttribute("aria-label", "Copy code");
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      copy.textContent = "Copied ✓";
+    } catch (e) { copy.textContent = "Copy failed"; }
+    setTimeout(() => { copy.textContent = "Copy code"; }, 1600);
+  });
+  head.appendChild(copy);
+  wrap.appendChild(head);
+  const pre = el("pre");
+  const codeEl = el("code");
+  if (langName) codeEl.className = "language-" + langName;
+  highlightCode(codeEl, code);
+  pre.appendChild(codeEl);
+  wrap.appendChild(pre);
+  return wrap;
+}
 function renderMarkdown(container, text) {
   container.replaceChildren();
   container.classList.add("md");
   const lines = String(text || "").split("\n");
-  let list = null, inCode = false, codeBuf = [];
+  let list = null, inCode = false, codeBuf = [], codeLang = "";
   const flushList = () => { list = null; };
   lines.forEach(line => {
     if (line.trim().startsWith("```")) {
       if (inCode) {
-        container.appendChild(el("pre", "", codeBuf.join("\n")));
-        codeBuf = []; inCode = false;
-      } else { inCode = true; flushList(); }
+        container.appendChild(codeBlock(codeBuf.join("\n"), codeLang));
+        codeBuf = []; codeLang = ""; inCode = false;
+      } else {
+        inCode = true; flushList();
+        codeLang = line.trim().slice(3).trim().split(/\s+/)[0]
+          .replace(/[^a-zA-Z0-9+#-]/g, "").toLowerCase();
+      }
       return;
     }
     if (inCode) { codeBuf.push(line); return; }
@@ -1360,7 +1543,8 @@ function renderMarkdown(container, text) {
       container.appendChild(para);
     } else flushList();
   });
-  if (inCode && codeBuf.length) container.appendChild(el("pre", "", codeBuf.join("\n")));
+  if (inCode && codeBuf.length)
+    container.appendChild(codeBlock(codeBuf.join("\n"), codeLang));
 }
 
 /* ---------- message rendering ---------- */
@@ -1396,6 +1580,8 @@ function botShell(markdownText) {
 function modeLabel(data) {
   if (data.abstained) return ["abstained", "Abstained — not in the documents"];
   if (data.mode === "ai" || data.mode === "llm") return ["ai", "AI answer · documents"];
+  if (data.active_agent === "CodeMind-1B")
+    return ["codemind", data.label || "CodeMind-1B coding answer"];
   if (data.mode === "general-ai") return ["general", data.label || "AI general answer — not from documents"];
   if (data.mode === "chat") return ["chat", "Chat"];
   if (data.mode === "error") return ["error", "Error"];
@@ -1437,13 +1623,22 @@ function finalizeBot(shell, data, question, sourceOverride) {
   renderMarkdown(shell.bodyEl, data.answer);
   if (data.llm_error) col.appendChild(el("div", "notice", data.llm_error));
   const meta = el("div", "meta");
+  const nameEl = col.querySelector(".bot-name");
+  if (nameEl && data.active_agent) nameEl.textContent = data.active_agent;
   const [cls, label] = modeLabel(data);
   meta.appendChild(el("span", "badge " + cls, label));
+  if (data.auto_switched) {
+    meta.appendChild(el("span", "route-chip autoswitch",
+      "Auto-switched to CodeMind-1B"));
+  }
   if (data.sources_used && data.sources_used.length) {
     meta.appendChild(el("span", "route-chip",
       "Used: " + data.sources_used.join(" · ")));
   } else if (data.mode === "general-ai") {
-    meta.appendChild(el("span", "route-chip", "Used: AI general knowledge"));
+    meta.appendChild(el("span", "route-chip",
+      data.active_agent === "CodeMind-1B"
+        ? "Used: CodeMind-1B coding agent"
+        : "Used: AI general knowledge"));
   }
   /* Confidence is only meaningful for document-grounded answers —
      never for greetings, general AI answers or abstentions. */
@@ -1570,7 +1765,7 @@ async function ask(question, sourceOverride, isRegenerate) {
   scrollChat();
   const payload = {
     question: question,
-    model: MODEL_ID,
+    model: agentMode,
     language: lang,
     top_k: parseInt($("topk").value, 10),
     source: sourceOverride !== undefined ? sourceOverride : ($("source").value || null),
@@ -1605,7 +1800,14 @@ async function ask(question, sourceOverride, isRegenerate) {
         });
         if (!dataText) continue;
         const data = JSON.parse(dataText);
-        if (event === "delta") {
+        if (event === "meta" && data.active_agent) {
+          const nameEl = shell.col.querySelector(".bot-name");
+          if (nameEl) nameEl.textContent = data.active_agent;
+          if (data.auto_switched) {
+            $("model-pill").textContent = "✦ CodeMind-1B";
+            document.body.classList.add("agent-codemind");
+          }
+        } else if (event === "delta") {
           streamedText += data.text || "";
           renderMarkdown(shell.bodyEl, streamedText);
           scrollChat();
@@ -1645,6 +1847,7 @@ async function ask(question, sourceOverride, isRegenerate) {
     }
   }
   finalizeBot(shell, finalData, question, sourceOverride);
+  applyAgentMode(); /* restore pill/accent after any auto-switch */
   if (!isRegenerate) {
     chatRecord.turns.push({ role: "user", content: question });
     chatRecord.turns.push({ role: "assistant", content: finalData.answer || "" });
@@ -1787,6 +1990,12 @@ const TEMPLATES = {
   "explain": () => fillComposer("Explain simply: "),
   "german": () => fillComposer(
     lang === "de" ? "Was bedeutet das Wort: " : "What does the German word mean: "),
+  "debug-code": () => fillComposer("Debug my code: "),
+  "explain-code": () => fillComposer("Explain this code: "),
+  "sql-query": () => fillComposer(
+    "Write a SQL query to count users per city from a users table"),
+  "python-function": () => fillComposer(
+    "Write a Python function that "),
   "interview": () => ask(
     "Give me interview practice questions for a Werkstudent data role in Berlin")
 };

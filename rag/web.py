@@ -70,9 +70,15 @@ from .answer import (
     general_messages,
     stream_chat_text,
 )
-from .router import classify
+from .router import AI_LABELS, classify, resolve_agent
 from .images import search_images, wants_images
-from .model import COMING_SOON_MODELS, MODEL_ID, MODEL_NAME
+from .model import (
+    CODEMIND_ID,
+    CODEMIND_NAME,
+    COMING_SOON_MODELS,
+    MODEL_ID,
+    MODEL_NAME,
+)
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
@@ -91,7 +97,7 @@ from .uploads import (
 MAX_ASK_BODY_BYTES = 128 * 1024
 # Base64 inflates by ~4/3; allow a 10 MB file plus JSON overhead.
 MAX_UPLOAD_BODY_BYTES = int(MAX_UPLOAD_BYTES * 1.4) + 64 * 1024
-MAX_QUESTION_CHARS = 2000
+MAX_QUESTION_CHARS = 8000  # room for pasted code (v5)
 UPLOADS_SOURCE = "__uploads__"
 
 # Content-Security-Policy. The UI is one embedded HTML file with
@@ -180,22 +186,27 @@ class RateLimiter:
 def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
     """Resolve the requested Documind model (interface contract).
 
-    Missing model defaults to Documind-1B (back-compat). Only
-    ``documind-1b`` (case-insensitive) is available; 2B/3B are
-    "coming soon" (HTTP 400, friendly JSON); anything else is an
-    unknown-model 400.
+    Missing model defaults to Documind-1B (back-compat). Available
+    (case-insensitive): ``auto`` (router picks Documind-1B or the
+    CodeMind-1B coding agent per message), ``documind-1b`` and
+    ``codemind-1b``; ``mode`` is accepted as an alias field. 2B/3B
+    are "coming soon" (HTTP 400, friendly JSON); anything else is
+    an unknown-model 400.
     """
     raw = payload.get("model")
+    if raw is None:
+        raw = payload.get("mode")
     if raw is None:
         return MODEL_ID, None
     if not isinstance(raw, str) or not raw.strip():
         return None, (400, {
-            "error": f"Unknown model. Available model: {MODEL_NAME} ({MODEL_ID}).",
+            "error": f"Unknown model. Available: auto, {MODEL_NAME} ({MODEL_ID}), "
+                f"{CODEMIND_NAME} ({CODEMIND_ID}).",
             "code": "unknown_model",
         })
     model_id = raw.strip().lower()
-    if model_id == MODEL_ID:
-        return MODEL_ID, None
+    if model_id in ("auto", MODEL_ID, CODEMIND_ID):
+        return model_id, None
     if model_id in COMING_SOON_MODELS:
         name = COMING_SOON_MODELS[model_id]
         return None, (400, {
@@ -209,7 +220,8 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
     return None, (400, {
         "error": (
             f"Unknown model '{raw.strip()[:64]}'. "
-            f"Available model: {MODEL_NAME} ({MODEL_ID})."
+            f"Available: auto, {MODEL_NAME} ({MODEL_ID}), "
+            f"{CODEMIND_NAME} ({CODEMIND_ID})."
         ),
         "code": "unknown_model",
     })
@@ -270,6 +282,10 @@ class RagWebApp:
                 "ocr": "browser",
                 "images": True,
                 "auto_routing": True,
+                "agents": ["auto", MODEL_NAME, CODEMIND_NAME],
+                "auto_switch": True,
+                "coding": True,
+                "conversation": True,
             },
         }
 
@@ -471,8 +487,12 @@ class RagWebApp:
         elif not isinstance(want_images, bool):
             want_images = wants_images(question)
 
+        active_agent, auto_switched = resolve_agent(model_id, route.intent)
         return {
-            "model": MODEL_NAME,
+            "model": active_agent,
+            "agent_mode": model_id,
+            "active_agent": active_agent,
+            "auto_switched": auto_switched,
             "question": question,
             "top_k": top_k,
             "session_id": session_id,
@@ -501,6 +521,7 @@ class RagWebApp:
             "ai_configured": env_llm_config() is not None,
             "images": prep["want_images"],
             "intent": prep["route"].intent,
+            "agent_mode": prep["agent_mode"],
         }, sort_keys=True)
         return hashlib.sha1(raw.encode()).hexdigest()
 
@@ -508,7 +529,10 @@ class RagWebApp:
         data = answer.to_dict()
         body = data["answer"].split("\n\nSources:")[0].strip()
         return {
-            "model": MODEL_NAME,
+            "model": data.get("active_agent") or prep["active_agent"],
+            "active_agent": data.get("active_agent") or prep["active_agent"],
+            "agent_mode": data.get("agent_mode") or prep["agent_mode"],
+            "auto_switched": bool(data.get("auto_switched")),
             "question": prep["question"],
             "answer": body,
             "answer_full": data["answer"],
@@ -538,7 +562,8 @@ class RagWebApp:
         """
         if not prep["auto_routed"]:
             return
-        if prep["route"].intent in ("greeting", "thanks", "help"):
+        if prep["route"].intent in ("greeting", "thanks", "help",
+                                    "coding", "conversation", "creative"):
             return
         results = prep["retriever"].search(
             prep["retrieval_query"], top_k=prep["top_k"],
@@ -580,6 +605,7 @@ class RagWebApp:
             route=prep["route"],
             has_uploads=bool(prep["uploads"]),
             history=prep["history"],
+            agent=prep["agent_mode"],
         )
         images: list = []
         if image_future is not None:
@@ -614,7 +640,10 @@ class RagWebApp:
             return
         route = prep["route"]
         yield {"event": "meta", "data": {
-            "model": MODEL_NAME,
+            "model": prep["active_agent"],
+            "active_agent": prep["active_agent"],
+            "agent_mode": prep["agent_mode"],
+            "auto_switched": prep["auto_switched"],
             "route": route.to_dict(),
             "intent": route.intent,
         }}
@@ -633,9 +662,74 @@ class RagWebApp:
                        "data": {"text": ("" if i == 0 else " ") + sentence}}
 
         answer = None
-        if route.intent in ("greeting", "thanks", "help"):
+        if route.intent in ("greeting", "thanks", "help") and \
+                prep["agent_mode"] != CODEMIND_ID:
             answer = chat_answer(prep["question"], route)
             yield from _sentence_deltas(answer.text)
+        elif route.intent in ("coding", "conversation", "creative") or \
+                prep["agent_mode"] == CODEMIND_ID:
+            # v5: coding/chat/creative generate via server AI with a
+            # tailored prompt (CodeMind-1B when active); manual
+            # CodeMind non-coding redirects via answer_question.
+            config = env_llm_config()
+            manual_redirect = (
+                prep["agent_mode"] == CODEMIND_ID
+                and route.intent != "coding"
+            )
+            streamed = ""
+            ai_error = None
+            ai_error_detail = None
+            if config is not None and not manual_redirect:
+                prompt_intent = (
+                    "codemind"
+                    if prep["active_agent"] == CODEMIND_NAME
+                    else route.intent
+                )
+                try:
+                    for piece in stream_chat_text(
+                        config,
+                        general_messages(
+                            prep["question"], prep["history"],
+                            prompt_intent,
+                        ),
+                    ):
+                        streamed += piece
+                        yield {"event": "delta", "data": {"text": piece}}
+                except AIError as exc:
+                    ai_error = exc.category
+                    ai_error_detail = exc.detail
+                    streamed = ""
+            if streamed.strip():
+                answer = Answer(
+                    question=prep["question"], text=streamed.strip(),
+                    confidence=1.0, abstained=False, mode="general-ai",
+                    route=route.to_dict(),
+                    label=(
+                        "CodeMind-1B coding answer — not from documents"
+                        if prep["active_agent"] == CODEMIND_NAME
+                        else AI_LABELS[route.intent]
+                    ),
+                )
+            else:
+                answer = answer_question(
+                    prep["retriever"], prep["question"],
+                    top_k=prep["top_k"],
+                    use_llm=bool(config) and manual_redirect,
+                    source=prep["source"],
+                    allowed_sources=prep["allowed_sources"],
+                    confidence_threshold=prep["threshold"],
+                    retrieval_query=prep["retrieval_query"],
+                    route=route, has_uploads=bool(prep["uploads"]),
+                    history=prep["history"], agent=prep["agent_mode"],
+                )
+                if ai_error and not answer.ai_error:
+                    answer.ai_error = ai_error
+                    answer.ai_error_detail = ai_error_detail
+                # Whole-text delta: sentence splitting would mangle
+                # fenced code blocks in the offline coding fallback.
+                yield {"event": "delta", "data": {
+                    "text": answer.text.split("\n\nSources:")[0].strip(),
+                }}
         else:
             self._widen_if_needed(prep)
             retriever = prep["retriever"]
@@ -695,7 +789,7 @@ class RagWebApp:
                         confidence_threshold=prep["threshold"],
                         retrieval_query=prep["retrieval_query"],
                         route=route, has_uploads=bool(prep["uploads"]),
-                        history=prep["history"],
+                        history=prep["history"], agent=prep["agent_mode"],
                     )
                     yield from _sentence_deltas(
                         answer.text.split("\n\nSources:")[0].strip()
@@ -763,6 +857,9 @@ class RagWebApp:
             except Exception:
                 images = []
         executor.shutdown(wait=False)
+        answer.active_agent = prep["active_agent"]
+        answer.agent_mode = prep["agent_mode"]
+        answer.auto_switched = prep["auto_switched"]
         yield {"event": "done", "data": self._body_from_answer(prep, answer, images)}
 
 
