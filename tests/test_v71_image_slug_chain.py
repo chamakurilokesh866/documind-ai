@@ -29,10 +29,10 @@ from rag.db import SqliteStore
 ENV_KEYS = ["IMAGE_API_KEY", "IMAGE_BASE_URL", "IMAGE_MODEL",
             "IMAGE_SIZE", "IMAGE_PROVIDER", "NVIDIA_API_KEY"]
 EXPECTED_CHAIN = [
-    "black-forest-labs/flux-3-image-klein",
     "black-forest-labs/flux.2-klein-4b",
     "black-forest-labs/flux_1-schnell",
     "black-forest-labs/flux.1-schnell",
+    "black-forest-labs/flux-3-image-klein",
     "qwen/qwen-image",
     "stabilityai/stable-diffusion-3.5-large",
     "stabilityai/stable-diffusion-3_5-large",
@@ -83,13 +83,13 @@ class TestSlugChain(SlugChainBase):
         self.assertIsNone(status["working_model"])
         self.assertEqual(status["attempted_models"], [])
 
-    def test_404_then_success_on_flux2_klein(self):
+    def test_404_then_success_on_schnell(self):
         urls, payloads = [], []
 
         def fake_urlopen(request, timeout=None):
             urls.append(request.full_url)
             payloads.append(json.loads(request.data.decode()))
-            if request.full_url.endswith("flux-3-image-klein"):
+            if request.full_url.endswith("flux.2-klein-4b"):
                 raise _http_error(request, 404)
             return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
 
@@ -98,16 +98,16 @@ class TestSlugChain(SlugChainBase):
             result = generate_image("a cat in Berlin")
         self.assertEqual([u.rsplit("/genai/", 1)[1] for u in urls],
                          EXPECTED_CHAIN[:2])
-        self.assertEqual(payloads[0]["steps"], 50)
+        self.assertEqual(payloads[0]["steps"], 4)
         self.assertNotIn("image", payloads[0])
         self.assertEqual(result["model"],
-                         "black-forest-labs/flux.2-klein-4b")
+                         "black-forest-labs/flux_1-schnell")
         self.assertEqual(result["working_model"],
-                         "black-forest-labs/flux.2-klein-4b")
+                         "black-forest-labs/flux_1-schnell")
         self.assertEqual(result["attempted_models"], EXPECTED_CHAIN[:2])
         status = image_status()
         self.assertEqual(status["working_model"],
-                         "black-forest-labs/flux.2-klein-4b")
+                         "black-forest-labs/flux_1-schnell")
         self.assertEqual(status["attempted_models"], EXPECTED_CHAIN[:2])
         self.assertNotIn("nvapi-secret", json.dumps(status))
 
@@ -116,7 +116,7 @@ class TestSlugChain(SlugChainBase):
 
         def fake_urlopen(request, timeout=None):
             calls.append(request.full_url)
-            if request.full_url.endswith("flux-3-image-klein"):
+            if request.full_url.endswith("flux.2-klein-4b"):
                 raise _http_error(request, 410)  # retired = not found
             return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
 
@@ -126,9 +126,9 @@ class TestSlugChain(SlugChainBase):
             calls.clear()
             result = generate_image("a dog")
         self.assertEqual(len(calls), 1)
-        self.assertTrue(calls[0].endswith("flux.2-klein-4b"))
+        self.assertTrue(calls[0].endswith("flux_1-schnell"))
         self.assertEqual(result["model"],
-                         "black-forest-labs/flux.2-klein-4b")
+                         "black-forest-labs/flux_1-schnell")
 
     def test_walks_full_chain_to_flux_dev(self):
         urls, payloads = [], {}
@@ -210,7 +210,7 @@ class TestSlugChain(SlugChainBase):
                         db_store=SqliteStore(":memory:"))
 
         def fake_urlopen(request, timeout=None):
-            if request.full_url.endswith("flux-3-image-klein"):
+            if request.full_url.endswith("flux.2-klein-4b"):
                 raise _http_error(request, 404)
             return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
 
@@ -221,16 +221,16 @@ class TestSlugChain(SlugChainBase):
                  "images": False})
         self.assertEqual(status, 200)
         self.assertEqual(body["image_generation"]["model"],
-                         "black-forest-labs/flux.2-klein-4b")
+                         "black-forest-labs/flux_1-schnell")
         features = app.health()["features"]
         self.assertEqual(features["image_generation_working_model"],
-                         "black-forest-labs/flux.2-klein-4b")
+                         "black-forest-labs/flux_1-schnell")
         self.assertEqual(features["image_generation_attempted_models"],
                          EXPECTED_CHAIN[:2])
         self.assertEqual(features["image_generation_candidate_models"],
                          EXPECTED_CHAIN)
         self.assertEqual(features["visionmind_engine"],
-                         "nvidia-nim:black-forest-labs/flux.2-klein-4b")
+                         "nvidia-nim:black-forest-labs/flux_1-schnell")
         self.assertNotIn("nvapi-secret", json.dumps(features))
 
 
