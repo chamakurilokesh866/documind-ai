@@ -1,11 +1,12 @@
-"""DocuMind v7 unique features: pure, deterministic helpers.
+"""DocuMind unique features: pure, deterministic helpers.
 
-Truth Score, Document X-Ray, CV-to-Job Match, tri-lingual
-detection (EN/DE/Telugu), Exam Mode cards, Agent Team poster copy
-and WhatsApp webhook parsing. Everything here is extractive /
-heuristic and honest about it — AI enhancement happens in
-rag/web.py only when a server AI provider is configured, and
-these helpers are the always-available fallback.
+Truth Score / Trust Panel, Document X-Ray, CV-to-Job Match,
+Indian-language detection (delegated to rag/languages.py), Exam
+Mode cards, Agent Team poster copy, answer export (Markdown / PDF /
+share card) and WhatsApp webhook parsing. Everything here is
+extractive / heuristic and honest about it — AI enhancement
+happens in rag/web.py only when a server AI provider is
+configured, and these helpers are the always-available fallback.
 """
 
 from __future__ import annotations
@@ -14,38 +15,9 @@ import re
 from collections import Counter
 
 # ------------------------------------------------------------------
-# 4. Tri-lingual EN / DE / Telugu
+# 4. Languages: English, German + Indian languages (v9)
 # ------------------------------------------------------------------
-_TELUGU_SCRIPT = re.compile(r"[\u0c00-\u0c7f]")
-_TELUGU_TRANSLIT = frozenset({
-    "nenu", "meeru", "ela", "undi", "unnaru", "cheppu", "cheppandi",
-    "dhanyavadalu", "namaste", "bagunnara", "emi", "enduku", "ekkada",
-    "eppudu", "avunu", "kadu", "ledu", "chala", "konchem", "ippudu",
-    "repu", "ninna", "ivvala", "naaku", "neeku", "maaku", "vaallu",
-    "istunnaru", "chestunnaru", "vastunnaru", "telugu", "sare",
-})
-_GERMAN_WORDS = frozenset({
-    "und", "die", "der", "das", "ist", "ich", "nicht", "wie", "was",
-    "warum", "wann", "wo", "wer", "kann", "mit", "für", "von", "zu",
-    "den", "ein", "eine", "hallo", "danke", "bitte", "guten",
-})
-
-
-def detect_language(text: str) -> str:
-    """'te' (Telugu script or transliteration), 'de', else 'en'."""
-    raw = text or ""
-    if _TELUGU_SCRIPT.search(raw):
-        return "te"
-    words = re.findall(r"[a-zäöüß]+", raw.lower())
-    if not words:
-        return "en"
-    te_hits = sum(w in _TELUGU_TRANSLIT for w in words)
-    if te_hits >= 2 or (te_hits == 1 and len(words) <= 4):
-        return "te"
-    if any(c in raw for c in "äöüßÄÖÜ") or \
-            sum(w in _GERMAN_WORDS for w in words) >= 2:
-        return "de"
-    return "en"
+from .languages import detect_language  # noqa: F401  (re-export)
 
 
 # ------------------------------------------------------------------
@@ -428,6 +400,11 @@ def smart_suggestions(question: str, answer: str = "", *,
     """
     topic = _suggestion_topic(question, answer)
     de = language == "de"
+    if language not in ("en", "de"):
+        # Localised starter follow-ups in the reply language; the
+        # web layer may replace these with AI-improvised ones.
+        from .languages import suggestions_for
+        return suggestions_for(language)[:4]
     if intent == "coding" or active_agent == "CodeMind-1B":
         out = ([
             "Füge Tests für diesen Code hinzu",
@@ -535,3 +512,186 @@ def smart_suggestions(question: str, answer: str = "", *,
             cleaned.append(text)
             seen.add(text.lower())
     return cleaned[:4]
+
+
+# ------------------------------------------------------------------
+# v9: Trust Panel (Truth Score + Decision Confidence combined)
+# ------------------------------------------------------------------
+def trust_panel(truth: dict, *, decision_confidence=None,
+                memory_used: list | None = None,
+                abstain_recommended: bool = False,
+                active_agent: str = "") -> dict:
+    """One user-facing trust summary per answer.
+
+    Combines the heuristic Truth Score with the Decision Engine /
+    local-router confidence and memory use.  No backend dataset
+    names, probabilities or model slugs — only what a user needs
+    to judge the answer.  ``level`` drives the UI colour.
+    """
+    truth = truth or {}
+    score = int(truth.get("score") or 0)
+    decision_pct = None
+    if isinstance(decision_confidence, (int, float)):
+        decision_pct = int(round(
+            max(0.0, min(1.0, float(decision_confidence))) * 100))
+    if truth.get("abstained"):
+        level = "honest"
+    elif score >= 75:
+        level = "high"
+    elif score >= 50:
+        level = "medium"
+    else:
+        level = "low"
+    memory_count = len(memory_used or [])
+    bits = [f"Truth {score}%"]
+    if decision_pct is not None:
+        bits.append(f"Decision {decision_pct}%")
+    if truth.get("grounded_pct"):
+        bits.append(f"Grounded {int(truth['grounded_pct'])}%")
+    if memory_count:
+        bits.append(f"Memory used ({memory_count})")
+    return {
+        "score": score,
+        "grounded_pct": int(truth.get("grounded_pct") or 0),
+        "decision_confidence_pct": decision_pct,
+        "level": level,
+        "verdict": truth.get("verdict") or "",
+        "sources": list(truth.get("sources") or []),
+        "source_count": int(truth.get("source_count") or 0),
+        "citation_count": int(truth.get("citation_count") or 0),
+        "contradictions": list(truth.get("contradictions") or []),
+        "abstained": bool(truth.get("abstained")),
+        "abstain_recommended": bool(abstain_recommended),
+        "memory_count": memory_count,
+        "active_agent": active_agent,
+        "summary": " · ".join(bits),
+        "method": truth.get("method") or "",
+    }
+
+
+# ------------------------------------------------------------------
+# v9: Export answer as Markdown / PDF / share card
+# ------------------------------------------------------------------
+def export_markdown(question: str, answer: str, *,
+                    agent: str = "Documind-1B",
+                    trust: dict | None = None,
+                    citations: list | None = None) -> str:
+    lines = [f"# {question.strip()[:200]}", "",
+             f"*Answered by {agent} · DocuMind AI*", "",
+             (answer or "").strip(), ""]
+    if trust:
+        lines += ["---", f"**Trust:** {trust.get('summary', '')}",
+                  f"**Verdict:** {trust.get('verdict', '')}", ""]
+    if citations:
+        lines.append("## Sources")
+        for c in citations:
+            if isinstance(c, dict):
+                title = c.get("title") or c.get("source") or "Source"
+                url = c.get("url") or ""
+                lines.append(f"- {title}" + (f" — {url}" if url else ""))
+        lines.append("")
+    lines.append("*DocuMind AI — answers with citations, honest "
+                 "abstention, Truth Score.*")
+    return "\n".join(lines)
+
+
+def _pdf_escape(text: str) -> str:
+    return (text.replace("\\", "\\\\").replace("(", "\\(")
+            .replace(")", "\\)"))
+
+
+def export_pdf(question: str, answer: str, *,
+               agent: str = "Documind-1B",
+               trust: dict | None = None) -> bytes:
+    """Minimal valid PDF (stdlib only, Helvetica, wrapped text).
+
+    Non-Latin scripts are transliterated to '?' by the standard
+    PDF font — the Markdown export keeps full Unicode; this is
+    stated in the document footer.
+    """
+    import textwrap
+    raw_lines = [question.strip()[:200], "",
+                 f"Answered by {agent} - DocuMind AI", ""]
+    for para in (answer or "").splitlines():
+        raw_lines += textwrap.wrap(para, 92) or [""]
+    if trust:
+        raw_lines += ["", f"Trust: {trust.get('summary', '')}",
+                      f"Verdict: {trust.get('verdict', '')}"]
+    raw_lines += ["", "DocuMind AI - citations, honest abstention, "
+                      "Truth Score. (Markdown export keeps full "
+                      "Unicode scripts.)"]
+    pages = [raw_lines[i:i + 46]
+             for i in range(0, len(raw_lines), 46)] or [[""]]
+    objects: list[bytes] = []
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    font_id = add(b"<< /Type /Font /Subtype /Type1 "
+                  b"/BaseFont /Helvetica >>")
+    page_ids = []
+    for page in pages:
+        stream = ["BT /F1 11 Tf 48 792 Td 14 TL"]
+        for line in page:
+            safe = _pdf_escape(
+                line.encode("latin-1", "replace").decode("latin-1"))
+            stream.append(f"({safe}) Tj T*")
+        stream.append("ET")
+        data = "\n".join(stream).encode("latin-1", "replace")
+        content_id = add(b"<< /Length %d >>\nstream\n%s\nendstream"
+                         % (len(data), data))
+        page_ids.append((content_id, None))
+    pages_id_placeholder = len(objects) + len(page_ids) + 1
+    real_page_ids = []
+    for content_id, _ in page_ids:
+        real_page_ids.append(add(
+            b"<< /Type /Page /Parent %d 0 R /MediaBox "
+            b"[0 0 612 842] /Contents %d 0 R /Resources "
+            b"<< /Font << /F1 %d 0 R >> >> >>"
+            % (pages_id_placeholder, content_id, font_id)))
+    kids = b" ".join(b"%d 0 R" % i for i in real_page_ids)
+    pages_id = add(b"<< /Type /Pages /Kids [%s] /Count %d >>"
+                   % (kids, len(real_page_ids)))
+    assert pages_id == pages_id_placeholder
+    catalog_id = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_id)
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n" % (len(objects) + 1)
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += (b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n"
+            b"%d\n%%%%EOF\n" % (len(objects) + 1, catalog_id, xref))
+    return bytes(out)
+
+
+def export_share_card(question: str, answer: str, *,
+                      agent: str = "Documind-1B",
+                      trust: dict | None = None) -> str:
+    """Self-contained HTML share card (inline CSS, escaped text)."""
+    import html as _html
+    q = _html.escape(question.strip()[:200])
+    body = _html.escape((answer or "").strip()[:1200])
+    summary = _html.escape((trust or {}).get("summary", ""))
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,"
+        "initial-scale=1'><title>DocuMind AI answer</title></head>"
+        "<body style='margin:0;background:#171717;color:#f5f5f5;"
+        "font-family:system-ui,sans-serif'>"
+        "<main style='max-width:680px;margin:24px auto;padding:24px;"
+        "background:#212121;border:1px solid #333;border-radius:16px'>"
+        "<div style='color:#a78bfa;font-weight:800'>DocuMind AI · "
+        f"{_html.escape(agent)}</div>"
+        f"<h1 style='font-size:20px'>{q}</h1>"
+        f"<p style='white-space:pre-wrap;line-height:1.55'>{body}</p>"
+        + (f"<p style='color:#9ca3af;font-size:13px'>Trust: "
+           f"{summary}</p>" if summary else "")
+        + "<p style='color:#6b7280;font-size:12px'>Answers with "
+          "citations · honest abstention · Truth Score</p>"
+          "</main></body></html>")

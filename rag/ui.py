@@ -598,6 +598,24 @@ body.agent-researchmind .model-pill{background:rgba(56,189,248,.14);border-color
 .code-diff-del{background:rgba(248,81,73,.18);display:block}
 .code-preview{width:100%;height:280px;border:0;border-top:1px solid #3c3c3c;background:#fff}
 .decision-chip{font-size:11px;color:var(--muted)}
+/* v9 Trust Panel, personalization, Agent Team, Compare, doc actions */
+.trust-panel{margin-top:8px;border:1px solid var(--line);border-radius:11px;padding:8px 11px;background:rgba(255,255,255,.03)}
+.trust-panel .trust-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;font-weight:700}
+.trust-panel .trust-verdict{color:var(--muted);font-size:12px;margin-top:3px;line-height:1.45}
+.trust-panel.level-high{border-color:rgba(46,160,67,.45)}
+.trust-panel.level-medium{border-color:rgba(255,180,0,.4)}
+.trust-panel.level-low{border-color:rgba(248,81,73,.45)}
+.trust-panel.level-honest{border-color:rgba(56,189,248,.45)}
+.personal-banner{margin-top:8px;font-size:12px;color:#c4b5fd;border:1px solid rgba(167,139,250,.35);border-radius:999px;padding:4px 11px;display:inline-block}
+.team-steps{display:grid;gap:9px;margin-top:10px}
+.team-step{border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+.team-step h4{margin:0 0 5px;font-size:13px}
+.team-step .step-status{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.compare-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px}
+.compare-card{border:1px solid var(--line);border-radius:11px;padding:11px 13px}
+.compare-card.best{border-color:rgba(46,160,67,.55)}
+.doc-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.lang-select{max-width:150px}
 body.light{--bg:#f4f2fa;--bg2:#f4f2fa;--panel:#fff;--panel2:#fff;--line:rgba(30,20,60,.14);
   --ink:#211d33;--muted:#5f5a75;--teal:#6d28d9;--composer:#fff;--purple:#7c3aed}
 body.light .sidebar{background:#ece8f7}
@@ -1088,6 +1106,28 @@ body.light .code-block{color:#ececec}
             <div class="tool-out" id="poster-out"></div>
           </div>
           <div class="dash-card">
+            <h3>🤝 Agent Team</h3>
+            <p class="helper">ResearchMind + Documind + CodeMind +
+              VisionMind collaborate on one task, step by step.</p>
+            <textarea id="team-task" aria-label="Agent Team task"
+              placeholder="Task, e.g. Build a Python expense tracker app with a poster"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="btn small" id="team-btn" type="button">Run Agent Team</button>
+            </div>
+            <div class="tool-out" id="team-out"></div>
+          </div>
+          <div class="dash-card">
+            <h3>⚖ Compare Agents</h3>
+            <p class="helper">Same question, agents side by side,
+              best Trust Panel highlighted.</p>
+            <textarea id="compare-q" aria-label="Compare question"
+              placeholder="Question to compare agents on…"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="btn small" id="compare-btn" type="button">Compare</button>
+            </div>
+            <div class="tool-out" id="compare-out"></div>
+          </div>
+          <div class="dash-card">
             <h3>🕰 Memory Timeline</h3>
             <p class="helper">Your memories, chats and documents in order.</p>
             <div class="row">
@@ -1158,11 +1198,26 @@ body.light .code-block{color:#ececec}
             </label>
             <label class="f" for="reply-language">Reply language</label>
             <select id="reply-language" aria-label="Reply language">
-              <option value="auto">Auto (EN / DE / Telugu)</option>
+              <option value="auto">Auto (detect my language)</option>
               <option value="en">English</option>
-              <option value="de">Deutsch</option>
+              <option value="de">Deutsch (German)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
               <option value="te">తెలుగు (Telugu)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="kn">ಕನ್ನಡ (Kannada)</option>
+              <option value="ml">മലയാളം (Malayalam)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="gu">ગુજરાતી (Gujarati)</option>
+              <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
+              <option value="or">ଓଡ଼ିଆ (Odia)</option>
+              <option value="as">অসমীয়া (Assamese)</option>
+              <option value="ur">اردو (Urdu)</option>
+              <option value="sa">संस्कृतम् (Sanskrit)</option>
             </select>
+            <p class="helper">English, German + Indian languages.
+              Telugu-first: choose తెలుగు and every reply, voice
+              and suggestion follows it.</p>
             <div class="row">
               <button class="btn small" id="account-auth-btn" type="button"
                 title="Sign in or create an account" aria-label="Sign in from settings">Sign in</button>
@@ -1264,6 +1319,19 @@ body.light .code-block{color:#ececec}
               <button type="button" id="lang-de" aria-pressed="false"
                 title="Antwortsprache: Deutsch" aria-label="Language German, Deutsch">DE</button>
             </span>
+            <select id="reply-language-quick" class="lang-select"
+              aria-label="Reply language, Indian languages"
+              title="Reply language — English, German, Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Sanskrit">
+              <option value="auto">🌐 Auto</option>
+              <option value="en">English</option><option value="de">Deutsch</option>
+              <option value="hi">हिन्दी</option><option value="te">తెలుగు</option>
+              <option value="ta">தமிழ்</option><option value="kn">ಕನ್ನಡ</option>
+              <option value="ml">മലയാളം</option><option value="mr">मराठी</option>
+              <option value="bn">বাংলা</option><option value="gu">ગુજરાતી</option>
+              <option value="pa">ਪੰਜਾਬੀ</option><option value="or">ଓଡ଼ିଆ</option>
+              <option value="as">অসমীয়া</option><option value="ur">اردو</option>
+              <option value="sa">संस्कृतम्</option>
+            </select>
           </span>
         </div>
         <form id="form">
@@ -1438,6 +1506,12 @@ body.light .code-block{color:#ececec}
           <button class="chip" type="button" id="chip-research" aria-pressed="false"
             title="Research Mode — lock to ResearchMind-1B evidence reports"
             aria-label="Research Mode toggle">🔎 Research</button>
+          <button class="chip" type="button" id="chip-team" aria-pressed="false"
+            title="Agent Team — all agents collaborate on your next message"
+            aria-label="Agent Team toggle">🤝 Agent Team</button>
+          <button class="chip" type="button" id="chip-compare" aria-pressed="false"
+            title="Compare — Documind vs ResearchMind side by side"
+            aria-label="Compare agents toggle">⚖ Compare</button>
           <button class="chip" type="button" id="chip-image"
             title="Generate an image with VisionMind-1B — prefixes your prompt"
             aria-label="Generate Image">🖼 Generate Image</button>
@@ -1673,15 +1747,36 @@ $("backdrop").addEventListener("click", closeSidebar);
 try { localStorage.removeItem("documind_llm"); } catch (e) {}
 function setAiPills(text, on) {
   [$("ai-pill"), $("ai-pill-top")].forEach(pill => {
-    pill.querySelector(".pill-text").textContent = text;
+    if (!pill) return;
+    const label = pill.querySelector(".pill-text");
+    if (label) label.textContent = text;
     pill.classList.toggle("off", !on);
   });
+}
+async function fetchHealthWithTimeout() {
+  /* v9.1: health must never hang the UI — 8s timeout, one retry. */
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = ("AbortController" in window)
+      ? new AbortController() : null;
+    const timer = controller
+      ? setTimeout(() => controller.abort(), 8000) : null;
+    try {
+      const res = await fetch("/api/health", controller
+        ? { signal: controller.signal, cache: "no-store" }
+        : { cache: "no-store" });
+      if (!res.ok) throw new Error("health " + res.status);
+      return await res.json();
+    } catch (e) {
+      if (attempt === 1) throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
 }
 async function refreshAiStatus() {
   const note = $("ai-status-note"), hint = $("mode-hint");
   try {
-    const res = await fetch("/api/health");
-    const data = await res.json();
+    const data = await fetchHealthWithTimeout();
     const features = data.features || {};
     healthFeatures = features;
     applyHealthFeatures();
@@ -1707,9 +1802,14 @@ async function refreshAiStatus() {
       hint.textContent = "Extractive mode — cited quotes from the documents.";
     }
   } catch (e) {
-    setAiPills("AI: extractive mode", false);
-    note.textContent = "Could not check server AI status; extractive answers still work.";
-    hint.textContent = "Extractive mode — cited quotes from the documents.";
+    /* Error state, not stuck "checking": chat stays fully usable. */
+    setAiPills("AI: status unknown — chat works", false);
+    if (note) note.textContent = "Could not check server AI status " +
+      "(timed out or unreachable). You can still chat — answers use " +
+      "documents and server AI when available.";
+    if (hint) hint.textContent = "Status check failed — chat still works.";
+  } finally {
+    if (typeof updateSend === "function") updateSend();
   }
 }
 refreshAiStatus();
@@ -2499,6 +2599,47 @@ function addGallery(col, images, kind) {
   });
   col.appendChild(gallery);
 }
+const TTS_LOCALES = {en:"en-US",de:"de-DE",hi:"hi-IN",te:"te-IN",
+  ta:"ta-IN",kn:"kn-IN",ml:"ml-IN",mr:"mr-IN",bn:"bn-IN",
+  gu:"gu-IN",pa:"pa-IN",or:"or-IN",as:"as-IN",ur:"ur-PK",sa:"sa-IN"};
+function trustPanelEl(panel) {
+  if (!panel) return null;
+  const box = el("div", "trust-panel level-" + (panel.level || "medium"));
+  box.setAttribute("aria-label", "Trust Panel");
+  const head = el("div", "trust-head");
+  head.appendChild(el("span", "", "🛡 Trust Panel"));
+  head.appendChild(el("span", "", panel.summary || ""));
+  box.appendChild(head);
+  if (panel.verdict)
+    box.appendChild(el("div", "trust-verdict", panel.verdict +
+      (panel.abstain_recommended && !panel.abstained
+        ? " · Decision engine suggests caution." : "")));
+  box.title = panel.method || "";
+  return box;
+}
+async function exportAnswer(format, data, question, btn) {
+  try {
+    const res = await apiFetch("/api/export", { method: "POST",
+      body: JSON.stringify({ format: format, question: question || "",
+        answer: data.answer || "", agent: data.active_agent || "",
+        trust_panel: data.trust_panel || null,
+        citations: data.citations || [] }) });
+    const ex = res.export;
+    let blob;
+    if (ex.content_base64) {
+      const bin = atob(ex.content_base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      blob = new Blob([bytes], { type: ex.mime });
+    } else blob = new Blob([ex.content], { type: ex.mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = ex.filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    btn.textContent = "✓ Exported";
+  } catch (e) { btn.textContent = "Export failed"; }
+}
 function finalizeBot(shell, data, question, sourceOverride) {
   const col = shell.col;
   renderMarkdown(shell.bodyEl, data.answer);
@@ -2567,6 +2708,11 @@ function finalizeBot(shell, data, question, sourceOverride) {
     meta.appendChild(el("span", "route-chip privacy-on",
       "🔒 Privacy Mode — not saved"));
   col.appendChild(meta);
+  if (data.personalization && data.personalization.banner)
+    col.appendChild(el("div", "personal-banner",
+      "✨ " + data.personalization.banner));
+  const panelEl = trustPanelEl(data.trust_panel);
+  if (panelEl) col.appendChild(panelEl);
   addGallery(col, data.generated_images, "generated");
   addGallery(col, data.images, "retrieved");
   if (data.citations && data.citations.length) {
@@ -2658,8 +2804,7 @@ function finalizeBot(shell, data, question, sourceOverride) {
     speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(
       String(data.answer || "").slice(0, 600));
-    utter.lang = data.reply_language === "te" ? "te-IN"
-      : data.reply_language === "de" ? "de-DE" : "en-US";
+    utter.lang = TTS_LOCALES[data.reply_language] || "en-US";
     speechSynthesis.speak(utter);
   });
   actions.appendChild(ttsBtn);
@@ -2671,6 +2816,15 @@ function finalizeBot(shell, data, question, sourceOverride) {
     regen.addEventListener("click", () => ask(question, sourceOverride, true));
     actions.appendChild(regen);
   }
+  [["markdown", "⬇ MD"], ["pdf", "⬇ PDF"],
+   ["share_card", "⬇ Share card"]].forEach(([fmt, label]) => {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.title = "Export this answer as " + fmt.replace("_", " ");
+    b.setAttribute("aria-label", "Export answer as " + fmt);
+    b.addEventListener("click", () => exportAnswer(fmt, data, question, b));
+    actions.appendChild(b);
+  });
   col.appendChild(actions);
   if (data.mode !== "error") {
     const follow = el("div", "followups");
@@ -2691,6 +2845,92 @@ function finalizeBot(shell, data, question, sourceOverride) {
     col.appendChild(follow);
   }
   scrollChat();
+}
+
+/* ---------- v9 Agent Team + Compare ---------- */
+let teamMode = false;
+let compareMode = false;
+function syncTeamCompareChips() {
+  const t = $("chip-team"), c = $("chip-compare");
+  if (t) t.setAttribute("aria-pressed", String(teamMode));
+  if (c) c.setAttribute("aria-pressed", String(compareMode));
+}
+async function askTeamOrCompare(question) {
+  if (asking) return;
+  asking = true;
+  showView("chat");
+  ensureChat();
+  addUser(question);
+  sendBtn.disabled = true;
+  const shell = botShell();
+  const nameEl = shell.col.querySelector(".bot-name");
+  if (nameEl) nameEl.textContent = teamMode ? "Agent Team" : "Compare Agents";
+  shell.bodyEl.appendChild(el("div", "helper", teamMode
+    ? "🤝 ResearchMind → Documind → CodeMind → VisionMind working…"
+    : "⚖ Asking agents side by side…"));
+  chatInner.appendChild(shell.box);
+  scrollChat();
+  const payload = {
+    session_id: sessionId,
+    reply_language: localStorage.getItem("documind_reply_language") || "auto",
+    privacy_mode: localStorage.getItem("documind_privacy") === "1"
+  };
+  try {
+    if (teamMode) {
+      const data = await apiFetch("/api/team", { method: "POST",
+        body: JSON.stringify({ ...payload, task: question }) });
+      const team = data.team;
+      renderMarkdown(shell.bodyEl, team.final_answer || "");
+      const panelEl = trustPanelEl(team.trust_panel);
+      if (panelEl) shell.col.appendChild(panelEl);
+      const steps = el("div", "team-steps");
+      steps.setAttribute("aria-label", "Agent Team steps");
+      team.steps.forEach(step => {
+        const card = el("div", "team-step");
+        card.appendChild(el("div", "step-status",
+          "Step " + step.step + " · " + step.role + " · " + step.status));
+        card.appendChild(el("h4", "", step.agent));
+        const body = el("div", "");
+        renderMarkdown(body, step.answer || "");
+        card.appendChild(body);
+        const p = trustPanelEl(step.trust_panel);
+        if (p) card.appendChild(p);
+        steps.appendChild(card);
+      });
+      shell.col.appendChild(steps);
+    } else {
+      const data = await apiFetch("/api/compare", { method: "POST",
+        body: JSON.stringify({ ...payload, question: question,
+          agents: ["documind-1b", "researchmind-1b"] }) });
+      const cmp = data.compare;
+      renderMarkdown(shell.bodyEl,
+        "Side-by-side answers. Best Trust Panel: **" +
+        (cmp.best_trust_agent || "—") + "**");
+      const grid = el("div", "compare-grid");
+      grid.setAttribute("aria-label", "Compare agents side by side");
+      cmp.results.forEach(result => {
+        const card = el("div", "compare-card" +
+          (result.agent === cmp.best_trust_agent ? " best" : ""));
+        card.appendChild(el("h4", "", result.agent +
+          (result.agent === cmp.best_trust_agent ? " · best trust" : "")));
+        const body = el("div", "");
+        renderMarkdown(body, result.answer || "");
+        card.appendChild(body);
+        const p = trustPanelEl(result.trust_panel);
+        if (p) card.appendChild(p);
+        grid.appendChild(card);
+      });
+      shell.col.appendChild(grid);
+    }
+  } catch (e) {
+    shell.bodyEl.replaceChildren(el("div", "notice",
+      "Error: " + (e.message || "request failed")));
+  }
+  asking = false;
+  sendBtn.disabled = false;
+  updateSend();
+  scrollChat();
+  q.focus();
 }
 
 /* ---------- ask (SSE streaming, /api/ask fallback) ---------- */
@@ -2843,6 +3083,13 @@ function updateSend() {
   sendBtn.disabled = asking || !q.value.trim();
 }
 q.addEventListener("input", () => { autoGrow(); updateSend(); });
+q.addEventListener("keyup", updateSend);
+q.addEventListener("change", updateSend);
+q.addEventListener("paste", () => setTimeout(updateSend, 0));
+/* v9.1 watchdog: Send can never stay stuck disabled while text exists
+   (covers autofill, programmatic value sets, missed input events). */
+setInterval(updateSend, 1000);
+updateSend();
 q.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
@@ -2856,7 +3103,8 @@ form.addEventListener("submit", e => {
   q.value = "";
   autoGrow();
   updateSend();
-  ask(question);
+  if (teamMode || compareMode) askTeamOrCompare(question);
+  else ask(question);
 });
 function syncImagesState() {
   $("images-state").textContent = $("images").checked ? "on" : "off";
@@ -3146,6 +3394,24 @@ $("chip-research").addEventListener("click", () => {
   applyAgentMode();
   q.focus();
 });
+$("chip-team").addEventListener("click", () => {
+  teamMode = !teamMode;
+  if (teamMode) compareMode = false;
+  syncTeamCompareChips();
+  uploadStatus(teamMode
+    ? "Agent Team on — all agents collaborate on your next message."
+    : "Agent Team off.", true);
+  q.focus();
+});
+$("chip-compare").addEventListener("click", () => {
+  compareMode = !compareMode;
+  if (compareMode) teamMode = false;
+  syncTeamCompareChips();
+  uploadStatus(compareMode
+    ? "Compare on — Documind vs ResearchMind side by side."
+    : "Compare off.", true);
+  q.focus();
+});
 $("chip-image").addEventListener("click", () => {
   const prefix = "Generate an image of ";
   if (!q.value.startsWith(prefix)) q.value = prefix + q.value;
@@ -3299,6 +3565,25 @@ function renderDocumentsView() {
           ": key points, important details and conclusions.",
           currentUser ? null : "__uploads__"));
     row.appendChild(askBtn);
+    const actions = el("div", "doc-actions");
+    [["🖼 Poster", "Make a poster from the document " + docName(d) +
+        ": headline, key points and a generated image."],
+     ["🎓 Exam", "Make exam flashcards and a quiz from the document " +
+        docName(d) + "."],
+     ["🎯 CV Match", "Match my CV document " + docName(d) +
+        " against a Werkstudent job and list missing skills."],
+     ["🔎 X-Ray", "X-Ray the document " + docName(d) +
+        ": summary, dates, risks and missing items."]
+    ].forEach(([label, prompt]) => {
+      const b = el("button", "chip", label);
+      b.type = "button";
+      b.title = label + " — one click from this document";
+      b.setAttribute("aria-label", label + " for " + docName(d));
+      b.addEventListener("click", () =>
+        ask(prompt, currentUser ? null : "__uploads__"));
+      actions.appendChild(b);
+    });
+    row.appendChild(actions);
     const del = el("button", "chat-del", "×");
     del.type = "button";
     del.title = currentUser && d.id !== undefined
@@ -3948,6 +4233,18 @@ $("poster-btn").addEventListener("click", () =>
           ") — copy is ready above."));
       }
     }));
+$("team-btn").addEventListener("click", () => {
+  const task = $("team-task").value.trim();
+  if (!task) { $("team-out").textContent = "Enter a task first."; return; }
+  teamMode = true; compareMode = false; syncTeamCompareChips();
+  askTeamOrCompare(task);
+});
+$("compare-btn").addEventListener("click", () => {
+  const question = $("compare-q").value.trim();
+  if (!question) { $("compare-out").textContent = "Enter a question first."; return; }
+  compareMode = true; teamMode = false; syncTeamCompareChips();
+  askTeamOrCompare(question);
+});
 $("timeline-btn").addEventListener("click", async () => {
   const out = $("timeline-out");
   out.textContent = "Loading…";
@@ -3972,11 +4269,21 @@ $("timeline-btn").addEventListener("click", async () => {
     });
   }
   const rl = $("reply-language");
-  if (rl) {
-    rl.value = localStorage.getItem("documind_reply_language") || "auto";
-    rl.addEventListener("change", () =>
-      localStorage.setItem("documind_reply_language", rl.value));
-  }
+  const rlQuick = $("reply-language-quick");
+  const savedLang = localStorage.getItem("documind_reply_language") || "auto";
+  [rl, rlQuick].forEach(sel => {
+    if (!sel) return;
+    sel.value = savedLang;
+    sel.addEventListener("change", () => {
+      localStorage.setItem("documind_reply_language", sel.value);
+      [rl, rlQuick].forEach(other => {
+        if (other && other !== sel) other.value = sel.value;
+      });
+      uploadStatus(sel.value === "auto"
+        ? "Reply language: Auto (detect my language)."
+        : "Reply language set — replies, voice and suggestions follow it.", true);
+    });
+  });
   /* voice input via browser SpeechRecognition when available */
   const mic = $("mic-btn");
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -3987,8 +4294,8 @@ $("timeline-btn").addEventListener("click", async () => {
     mic.addEventListener("click", () => {
       const rec = new SR();
       const rlVal = localStorage.getItem("documind_reply_language");
-      rec.lang = rlVal === "te" ? "te-IN" : rlVal === "de" ? "de-DE"
-        : lang === "de" ? "de-DE" : "en-US";
+      rec.lang = TTS_LOCALES[rlVal] ||
+        (lang === "de" ? "de-DE" : "en-US");
       rec.interimResults = false;
       mic.title = "Listening…";
       rec.onresult = e => {

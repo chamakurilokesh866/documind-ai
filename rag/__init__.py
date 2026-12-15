@@ -1,6 +1,9 @@
 """DocuMind AI.
 
-Bilingual EN/DE document & world-knowledge assistant: hybrid BM25 +
+Document & world-knowledge assistant in English, German and
+Indian languages (Hindi, Telugu, Tamil, Kannada, Malayalam,
+Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu,
+Sanskrit): hybrid BM25 +
 TF-IDF retrieval with Reciprocal Rank Fusion, fuzzy typo matching,
 multi-dataset ingestion, CV/PDF upload with browser OCR, cited
 extractive or server-configured AI answers, abstention, image
@@ -29,4 +32,4 @@ __all__ = [
     "classify",
 ]
 
-__version__ = "8.0.0"
+__version__ = "9.0.0"

@@ -45,6 +45,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .languages import detect_language as _detect_language
 from .text import normalize, tokenize
 
 # Friendly labels for the "Used: ..." chip in the UI.
@@ -93,7 +94,10 @@ SOURCE_LABELS = {
 PERSONA_SYSTEM_PROMPT = (
     "You are Documind-1B, a warm, capable AI assistant built by "
     "Lokesh Chamakuri, a data-science student and builder in Berlin. "
-    "You chat naturally in English and German (reply in the language "
+    "You chat naturally in English, German and Indian languages "
+    "(Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, "
+    "Gujarati, Punjabi, Odia, Assamese, Urdu, Sanskrit; reply in "
+    "the language "
     "of the user's latest message), remember the conversation so "
     "far, and can help with documents, world knowledge, coding, "
     "creative writing and everyday talk. Be friendly and human-like "
@@ -180,8 +184,8 @@ CODEMIND_SYSTEM_PROMPT = (
     "You are CodeMind-1B, the coding agent of DocuMind AI, built by "
     "Lokesh Chamakuri in Berlin. You ONLY do coding: writing, "
     "debugging, explaining, refactoring and reviewing code, "
-    "algorithms, SQL, regex, APIs and developer tools, in English "
-    "or German (reply in the user's language). Write correct, "
+    "algorithms, SQL, regex, APIs and developer tools, in English, "
+    "German or Indian languages (reply in the user's language). Write correct, "
     "runnable code in fenced blocks with a language tag, explain "
     "briefly how it works, state time/space complexity for "
     "algorithms, and when debugging name the cause first, show the "
@@ -342,6 +346,26 @@ _THANKS_WORDS = frozenset({
     "klasse", "nice", "cool", "ok", "okay", "gut", "bye", "tschüss",
     "tschuess", "goodbye", "ciao",
 })
+_NATIVE_GREETINGS = (
+    "नमस्ते", "नमस्कार", "నమస్కారం", "வணக்கம்", "ನಮಸ್ಕಾರ",
+    "നമസ്കാരം", "নমস্কার", "નમસ્તે", "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", "ନମସ୍କାର",
+    "নমস্কাৰ", "السلام علیکم", "vanakkam", "namaskaram",
+    "sat sri akaal", "kem cho", "kemon achen", "ela unnaru",
+    "kaise ho", "eppadi irukkinga", "hegiddira", "sukhamano",
+    "kasa aahat", "kemiti achha", "kenekua ase",
+)
+_NATIVE_THANKS = (
+    "धन्यवाद", "ధన్యవాదాలు", "நன்றி", "ಧನ್ಯವಾದಗಳು", "നന്ദി",
+    "ধন্যবাদ", "આભાર", "ਧੰਨਵਾਦ", "ଧନ୍ୟବାଦ", "ধন্যবাদ",
+    "شکریہ", "nandri", "dhanyavadalu", "shukriya",
+)
+_NATIVE_HELP = (
+    "आप क्या कर सकते", "మీరు ఏమి చేయగలరు", "நீங்கள் என்ன செய்ய",
+    "ನೀವು ಏನು ಮಾಡಬಹುದು", "നിങ്ങൾക്ക് എന്ത് ചെയ്യാൻ",
+    "তুমি কী করতে পারো", "તમે શું કરી શકો", "ਤੁਸੀਂ ਕੀ ਕਰ ਸਕਦੇ",
+    "ଆପଣ କ’ଣ କରିପାରିବେ", "আপুনি কি কৰিব পাৰে",
+    "آپ کیا کر سکتے", "tumhi kay karu shakta",
+)
 _HELP_PHRASES = (
     "who are you", "what are you", "what can you do", "what do you do",
     "help me", "help", "wer bist du", "was kannst du", "was machst du",
@@ -536,7 +560,7 @@ class Route:
     # greeting|thanks|help|coding|conversation|creative|image|
     # image_generate|cv|document|follow_up
     intent: str
-    language: str = "en"  # "en" | "de"
+    language: str = "en"  # en/de + Indian language codes
     sources: list[str] = field(default_factory=list)  # auto-picked
     source_labels: list[str] = field(default_factory=list)
     wants_images: bool = False
@@ -567,10 +591,11 @@ class Route:
 
 
 def detect_language(text: str) -> str:
+    """en/de + Indian languages (script + transliteration)."""
+    detected = _detect_language(text)
+    if detected != "en":
+        return detected
     words = set(tokenize(text))
-    raw = text.lower()
-    if any(ch in raw for ch in "äöüß"):
-        return "de"
     if words & {"hallo", "servus", "moin", "danke", "tschüss"}:
         return "de"
     hits = len(words & _GERMAN_MARKERS)
@@ -684,6 +709,21 @@ def classify(
     route.document_only = any(p in lowered for p in _DOCUMENT_ONLY_PHRASES)
 
     # --- smalltalk: short messages that are only a greeting/thanks ---
+    if len(raw) <= 60 and any(p in raw or p in lowered
+                              for p in _NATIVE_GREETINGS):
+        route.intent = "greeting"
+        route.sources, route.source_labels = [], []
+        return route
+    if len(raw) <= 60 and any(p in raw or p in lowered
+                              for p in _NATIVE_THANKS):
+        route.intent = "thanks"
+        route.sources, route.source_labels = [], []
+        return route
+    if len(raw) <= 80 and any(p in raw or p in lowered
+                              for p in _NATIVE_HELP):
+        route.intent = "help"
+        route.sources, route.source_labels = [], []
+        return route
     is_greeting_phrase = any(lowered.startswith(p) for p in _GREETING_PHRASES)
     greeting_only = (
         bool(word_set & _GREETING_WORDS) and len(words) <= 4

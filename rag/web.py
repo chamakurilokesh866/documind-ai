@@ -116,10 +116,19 @@ from .features import (
     detect_language,
     document_xray,
     exam_cards,
+    export_markdown,
+    export_pdf,
+    export_share_card,
     parse_whatsapp_payload,
     poster_copy,
     smart_suggestions,
+    trust_panel,
     truth_score,
+)
+from .languages import (
+    INDIAN_LANGUAGE_CODES,
+    LANGUAGE_CODES,
+    public_languages,
 )
 from .research import (
     RESEARCHMIND_ID,
@@ -498,7 +507,14 @@ class RagWebApp:
                 "agent_team_poster": True,
                 "memory_timeline": True,
                 "citation_graph": True,
-                "languages": ["en", "de", "te"],
+                "languages": list(LANGUAGE_CODES),
+                "indian_languages": list(INDIAN_LANGUAGE_CODES),
+                "language_options": public_languages(),
+                "agent_team": True,
+                "compare_agents": True,
+                "trust_panel": True,
+                "export_answer": ["markdown", "pdf", "share_card"],
+                "personalization": True,
                 "privacy_mode": True,
                 # WhatsApp is a webhook stub until Meta setup is
                 # done by the owner (see README) — never faked.
@@ -1110,9 +1126,10 @@ class RagWebApp:
         if privacy_mode:
             user = None
         reply_language = payload.get("reply_language")
-        if reply_language not in (None, "auto", "en", "de", "te"):
+        if reply_language not in (None, "auto", *LANGUAGE_CODES):
             return None, (400, {
-                "error": "Field 'reply_language' must be auto/en/de/te."})
+                "error": "Field 'reply_language' must be 'auto' or "
+                         "one of: " + ", ".join(LANGUAGE_CODES) + "."})
         model_id, model_error = validate_model(payload)
         if model_error:
             return None, model_error
@@ -1219,10 +1236,10 @@ class RagWebApp:
             route.intent = "research"
             route.wants_images = False
         detected = detect_language(question)
-        if reply_language in ("en", "de", "te"):
+        if reply_language in LANGUAGE_CODES:
             route.language = reply_language
-        elif detected == "te":
-            route.language = "te"
+        elif detected != "en":
+            route.language = detected
         # VisionMind-1B manual mode is image-only: a plain
         # description ("a cat in Berlin") is an image prompt;
         # questions/coding/chat redirect to the other agents.
@@ -1466,6 +1483,7 @@ class RagWebApp:
             "agent_mode": prep["agent_mode"],
             "perplexity": perplexity_config() is not None,
             "decider": decider_enabled(),
+            "reply_language": prep.get("reply_language"),
         }, sort_keys=True)
         return hashlib.sha1(raw.encode()).hexdigest()
 
@@ -1623,6 +1641,27 @@ class RagWebApp:
             "title": d.get("title") or d.get("source"),
             "characters": d.get("characters"),
         } for d in prep.get("uploads") or []]
+        panel = trust_panel(
+            truth, decision_confidence=decision_confidence,
+            memory_used=prep.get("memory_used") or [],
+            abstain_recommended=abstain_recommended,
+            active_agent=prep["active_agent"])
+        memory_used = prep.get("memory_used") or []
+        context_used = prep.get("context_used") or {}
+        personalization = None
+        if memory_used or context_used.get("documents") or \
+                context_used.get("past_messages"):
+            personalization = {
+                "banner": "Personalised from your memory"
+                          + (f" ({len(memory_used)} remembered)"
+                             if memory_used else "")
+                          + " — manage it in Settings.",
+                "memory_count": len(memory_used),
+                "documents_used": int(
+                    context_used.get("documents") or 0),
+                "past_messages_used": int(
+                    context_used.get("past_messages") or 0),
+            }
         return {
             # Prep routing is authoritative for the agent identity
             # (Answer defaults to Documind-1B).
@@ -1665,6 +1704,9 @@ class RagWebApp:
             "abstain_recommended": abstain_recommended,
             "research_sources": research_sources,
             "research_engine": prep.get("research_engine"),
+            # v9: combined Trust Panel + personalization banner.
+            "trust_panel": panel,
+            "personalization": personalization,
         }
 
     def _widen_if_needed(self, prep: dict) -> None:
@@ -1772,6 +1814,194 @@ class RagWebApp:
             **copy, "image": image, "image_error": image_error,
             "agents": ["Documind-1B", "VisionMind-1B"],
         }}
+
+    # -- v9: Agent Team, Compare, Export ---------------------------
+
+    def _agent_ask(self, user, payload, model_id, question):
+        """One agent's answer body for Team/Compare (no chat save)."""
+        body_payload = {
+            "question": question,
+            "model": model_id,
+            "images": False,
+            "session_id": payload.get("session_id"),
+            "reply_language": payload.get("reply_language") or "auto",
+            "privacy_mode": payload.get("privacy_mode") is True,
+        }
+        status, body = self.ask(body_payload, user)
+        if status != 200:
+            return {"agent": model_id, "status": "error",
+                    "answer": body.get("error") or "Unavailable.",
+                    "trust_panel": None, "mode": "error"}
+        status_label = "done"
+        if model_id == VISIONMIND_ID and \
+                not (body.get("generated_images") or []):
+            status_label = "fallback"
+        return {
+            "agent": body.get("active_agent") or model_id,
+            "status": status_label,
+            "answer": body.get("answer") or "",
+            "mode": body.get("mode"),
+            "abstained": bool(body.get("abstained")),
+            "citations": body.get("citations") or [],
+            "trust_panel": body.get("trust_panel"),
+            "truth_score": body.get("truth_score"),
+            "suggestions": body.get("suggestions") or [],
+            "generated_images": body.get("generated_images") or [],
+            "reply_language": body.get("reply_language"),
+        }
+
+    def team(self, user, payload):
+        """Agent Team: agents collaborate with visible steps.
+
+        ResearchMind gathers evidence, Documind synthesises,
+        CodeMind adds implementation when the task is build/code
+        shaped, VisionMind adds a visual when the task asks for
+        one (otherwise the step is shown as skipped, honestly).
+        """
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        task = str(payload.get("task") or payload.get("question")
+                   or "").strip()
+        if not task:
+            return 400, {"error": "Field 'task' is required."}
+        if len(task) > MAX_QUESTION_CHARS:
+            return 400, {"error": "Task is too long."}
+        lowered = task.lower()
+        wants_code = bool(re.search(
+            r"\b(code|coding|app|build|website|function|script|"
+            r"program|api|python|javascript|sql|develop|software|"
+            r"tool)\b", lowered))
+        wants_visual = bool(re.search(
+            r"\b(image|poster|picture|logo|design|visual|banner|"
+            r"illustration|photo)\b", lowered))
+        steps = []
+        research = self._agent_ask(
+            user, payload, RESEARCHMIND_ID,
+            f"Research this task and report evidence, options and "
+            f"risks: {task}")
+        steps.append({"step": 1, "role": "Research evidence",
+                      **research})
+        synthesis_q = (
+            f"Task: {task}\n\nResearch findings:\n"
+            f"{research['answer'][:2500]}\n\n"
+            "Give the final, practical answer/plan for the task, "
+            "grounded in the findings above.")
+        synthesis = self._agent_ask(
+            user, payload, MODEL_ID, synthesis_q)
+        steps.append({"step": 2, "role": "Synthesis",
+                      **synthesis})
+        if wants_code:
+            code = self._agent_ask(
+                user, payload, CODEMIND_ID,
+                f"Write the implementation code for this task, "
+                f"with brief explanation: {task}")
+            steps.append({"step": 3, "role": "Implementation",
+                          **code})
+        else:
+            steps.append({
+                "step": 3, "role": "Implementation",
+                "agent": CODEMIND_NAME, "status": "skipped",
+                "answer": "No coding needed for this task — "
+                          "CodeMind-1B standing by.",
+                "trust_panel": None})
+        if wants_visual:
+            visual = self._agent_ask(
+                user, payload, VISIONMIND_ID,
+                f"Generate an image for this task: {task}")
+            steps.append({"step": 4, "role": "Visual", **visual})
+        else:
+            steps.append({
+                "step": 4, "role": "Visual",
+                "agent": VISIONMIND_NAME, "status": "skipped",
+                "answer": "No visual requested — ask for a poster "
+                          "or image and VisionMind-1B joins in.",
+                "trust_panel": None})
+        scores = [s["trust_panel"]["score"] for s in steps
+                  if s.get("trust_panel")]
+        return 200, {"team": {
+            "task": task,
+            "agents": [MODEL_NAME, CODEMIND_NAME, VISIONMIND_NAME,
+                       RESEARCHMIND_NAME],
+            "steps": steps,
+            "final_answer": synthesis["answer"],
+            "trust_panel": synthesis.get("trust_panel"),
+            "average_truth_score": (
+                round(sum(scores) / len(scores)) if scores else None),
+        }}
+
+    def compare(self, user, payload):
+        """Same question, agents side by side (Compare mode)."""
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        question = str(payload.get("question") or "").strip()
+        if not question:
+            return 400, {"error": "Field 'question' is required."}
+        if len(question) > MAX_QUESTION_CHARS:
+            return 400, {"error": "Question is too long."}
+        requested = payload.get("agents") or [
+            MODEL_ID, RESEARCHMIND_ID]
+        allowed = {MODEL_ID: MODEL_NAME, CODEMIND_ID: CODEMIND_NAME,
+                   VISIONMIND_ID: VISIONMIND_NAME,
+                   RESEARCHMIND_ID: RESEARCHMIND_NAME}
+        agents = []
+        for item in requested:
+            key = str(item).strip().lower()
+            if key in allowed and key not in agents:
+                agents.append(key)
+        if not agents:
+            return 400, {"error": "No valid agents requested."}
+        results = [self._agent_ask(user, payload, agent_id, question)
+                   for agent_id in agents[:4]]
+        ranked = sorted(
+            (r for r in results if r.get("trust_panel")),
+            key=lambda r: r["trust_panel"]["score"], reverse=True)
+        return 200, {"compare": {
+            "question": question,
+            "results": results,
+            "best_trust_agent": (ranked[0]["agent"]
+                                 if ranked else None),
+        }}
+
+    def export(self, user, payload):
+        """Export one answer as Markdown / PDF / share card."""
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        fmt = str(payload.get("format") or "markdown").strip().lower()
+        if fmt not in ("markdown", "pdf", "share_card"):
+            return 400, {"error": "Field 'format' must be "
+                                  "markdown, pdf or share_card."}
+        question = str(payload.get("question") or "").strip()[:500]
+        answer = str(payload.get("answer") or "").strip()
+        if not answer:
+            return 400, {"error": "Field 'answer' is required."}
+        if len(answer) > 50_000:
+            return 400, {"error": "Answer is too long to export."}
+        agent = str(payload.get("agent") or MODEL_NAME)[:60]
+        trust = payload.get("trust_panel") \
+            if isinstance(payload.get("trust_panel"), dict) else None
+        citations = payload.get("citations") \
+            if isinstance(payload.get("citations"), list) else []
+        slug = re.sub(r"[^a-z0-9]+", "-",
+                      (question or "documind-answer").lower()
+                      ).strip("-")[:48] or "documind-answer"
+        if fmt == "markdown":
+            return 200, {"export": {
+                "format": fmt, "filename": f"{slug}.md",
+                "mime": "text/markdown",
+                "content": export_markdown(
+                    question, answer, agent=agent, trust=trust,
+                    citations=citations)}}
+        if fmt == "share_card":
+            return 200, {"export": {
+                "format": fmt, "filename": f"{slug}.html",
+                "mime": "text/html",
+                "content": export_share_card(
+                    question, answer, agent=agent, trust=trust)}}
+        pdf = export_pdf(question, answer, agent=agent, trust=trust)
+        return 200, {"export": {
+            "format": fmt, "filename": f"{slug}.pdf",
+            "mime": "application/pdf",
+            "content_base64": base64.b64encode(pdf).decode()}}
 
     def timeline(self, user):
         """Memory Timeline: memories/chats/documents, chronological."""
@@ -2040,7 +2270,8 @@ class RagWebApp:
         # Signed-in / chat / direct / image answers are personal or
         # non-deterministic: never serve or store them in the cache.
         cacheable = (
-            prep.get("user") is None and prep.get("chat_id") is None
+            not prep.get("history")
+            and prep.get("user") is None and prep.get("chat_id") is None
             and prep.get("direct_answer") is None
             and prep["route"].intent not in ("image_generate", "research")
         )
@@ -2712,7 +2943,8 @@ def make_handler(app: RagWebApp):
         def do_POST(self):  # noqa: N802 - stdlib handler API
             path = urlparse(self.path).path
             bucket = (
-                "ask" if path in ("/api/ask", "/api/ask/stream")
+                "ask" if path in ("/api/ask", "/api/ask/stream",
+                                  "/api/team", "/api/compare")
                 else "upload" if path == "/api/upload"
                 else "auth" if path in ("/api/auth/signup",
                                         "/api/auth/login")
@@ -2849,6 +3081,12 @@ def make_handler(app: RagWebApp):
                               lambda payload: app.exam(user, payload)),
                 "/api/poster": (MAX_ASK_BODY_BYTES,
                                 lambda payload: app.poster(user, payload)),
+                "/api/team": (MAX_ASK_BODY_BYTES,
+                              lambda payload: app.team(user, payload)),
+                "/api/compare": (MAX_ASK_BODY_BYTES,
+                                 lambda payload: app.compare(user, payload)),
+                "/api/export": (MAX_ASK_BODY_BYTES,
+                                lambda payload: app.export(user, payload)),
                 "/api/whatsapp/webhook": (
                     MAX_SMALL_BODY_BYTES,
                     lambda payload: app.whatsapp_webhook(payload)),

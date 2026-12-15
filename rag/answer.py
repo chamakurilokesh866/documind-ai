@@ -21,6 +21,7 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from .ingest import split_sentences
+from .languages import language_name, suggestions_for, template
 from .model import calibrated_threshold
 from .retrieval import HybridRetriever, SearchResult
 from .router import (
@@ -903,7 +904,7 @@ def ai_suggestions(question: str, answer_text: str, *,
     config = env_llm_config()
     if config is None:
         return None
-    lang = {"de": "German", "te": "Telugu"}.get(language, "English")
+    lang = language_name(language)
     try:
         text = call_ai(config, [
             {"role": "system", "content": (
@@ -991,11 +992,22 @@ _SUGGESTIONS = {
 }
 
 
+def _suggestions(language: str) -> list[str]:
+    if language in _SUGGESTIONS:
+        return list(_SUGGESTIONS[language])
+    return suggestions_for(language)
+
+
 def chat_answer(question: str, route: Route) -> Answer:
     """Friendly smalltalk/help reply — never an abstention."""
-    text = _CHAT_TEXTS.get(
-        (route.intent, route.language), _CHAT_TEXTS[("greeting", "en")]
-    )
+    if route.language not in ("en", "de"):
+        text = template(route.language, route.intent
+                        if route.intent in ("greeting", "thanks", "help")
+                        else "greeting")
+    else:
+        text = _CHAT_TEXTS.get(
+            (route.intent, route.language),
+            _CHAT_TEXTS[("greeting", "en")])
     return Answer(
         question=question,
         text=text,
@@ -1004,7 +1016,7 @@ def chat_answer(question: str, route: Route) -> Answer:
         mode="chat",
         route=route.to_dict(),
         sources_used=[],
-        suggestions=list(_SUGGESTIONS[route.language]),
+        suggestions=_suggestions(route.language),
     )
 
 
@@ -1070,7 +1082,7 @@ def _offline_chat_fallback(question: str, route: Route) -> Answer:
     but still be warm and useful (a joke, support, a short original
     piece) instead of abstaining like a search box.
     """
-    lang = route.language
+    lang = route.language if route.language in ("en", "de") else "en"
     lowered = question.lower()
     if route.intent == "creative":
         text = (
@@ -1139,7 +1151,7 @@ def _offline_chat_fallback(question: str, route: Route) -> Answer:
     return Answer(
         question=question, text=text, confidence=1.0, abstained=False,
         mode="chat", route=route.to_dict(), sources_used=[],
-        suggestions=list(_SUGGESTIONS[lang]),
+        suggestions=_suggestions(route.language),
     )
 
 
@@ -1232,7 +1244,7 @@ def _offline_coding_fallback(
     return Answer(
         question=question, text=note + template, confidence=0.5,
         abstained=False, mode="chat", route=route.to_dict(),
-        sources_used=[], suggestions=list(_SUGGESTIONS[route.language]),
+        sources_used=[], suggestions=_suggestions(route.language),
         ai_error=ai_error, ai_error_detail=ai_error_detail,
         llm_error=_ai_unavailable_note(ai_error) if ai_error else None,
     )
@@ -1333,7 +1345,7 @@ def _ai_chat_answer(
                 if active_agent == CODEMIND_NAME
                 else AI_LABELS.get(route.intent, GENERAL_LABEL)
             ),
-            suggestions=list(_SUGGESTIONS[route.language]),
+            suggestions=_suggestions(route.language),
         )
     if route.intent == "research":
         return _offline_research_fallback(retriever, question, route)
@@ -1383,7 +1395,7 @@ def _answer_question_impl(
             ),
             confidence=0.0, abstained=False, mode="chat",
             route=route.to_dict(),
-            suggestions=list(_SUGGESTIONS[route.language]),
+            suggestions=_suggestions(route.language),
         )
     results = retriever.search(
         retrieval_query or question,
