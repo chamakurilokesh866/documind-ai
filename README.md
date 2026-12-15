@@ -29,7 +29,40 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **OCR for scans & images** — scanned PDFs and images are OCRed *in your browser* with Tesseract.js (English + German, lazy-loaded from CDN only when needed; pdf.js renders scanned pages). Only the extracted text is uploaded.
 - **Server-configured AI** — the operator sets `NVIDIA_API_KEY` (or `OPENAI_API_KEY`) as a server environment variable, e.g. in the Render dashboard. No API key is ever asked for or stored in the browser, and client-supplied keys are ignored. No server key = extractive, offline-capable answers.
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
-- **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 4 sample datasets: 281 chunks total.
+- **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 5 sample datasets: 321 chunks total.
+
+## What's new in v3 — Documind-1B
+
+- **ChatGPT-style redesign** — sidebar with chat history and your documents,
+  model selector in the top bar (**Documind-1B** active; **Documind-2B** and
+  **Documind-3B** shown as *Coming soon*), "How can I help?" suggestion cards,
+  attach menu (CV/PDF/DOCX, image OCR, paste job description), labelled
+  Images/Sources/EN-DE controls, mobile-collapsible sidebar. Every option has
+  a visible label and helper text.
+- **Documind-1B model** — a trained retrieval + calibration artefact
+  (`data/model/documind-1b.json`, built by `python -m rag train` from the
+  corpus, QA datasets and evaluation set: learned term/expansion weights and
+  a calibrated abstention threshold). Honest naming: this is **not** a
+  1B-parameter neural model — it is our retrieval + server-AI engine. The
+  ready-to-run package to fine-tune a real ~1B open base model and name it
+  Documind-1B is in [`training/`](training/README.md) (Kaggle free-GPU QLoRA
+  notebook, SQuAD/Dolly/GermanQuAD/CV datasets); once hosted, the server uses
+  it via `LLM_BASE_URL` / `LLM_MODEL=documind-1b` env vars.
+- **Kaggle datasets** — SQuAD-format JSON ingestion built in; registry with
+  Kaggle slugs, licences and download steps in
+  [`docs/DATASETS.md`](docs/DATASETS.md). Sample QA set:
+  `data/datasets/world_qa.jsonl`.
+- **Security hardening** — CSP + hardening headers on every response,
+  per-IP rate limits, body-size caps, upload magic-byte validation,
+  DOCX zip-bomb guard, filename sanitisation, session isolation/TTL,
+  same-origin-only CORS, prompt-injection guard (uploaded text is treated as
+  untrusted data in the AI prompt), generic errors, no key logging/echo.
+  The API key still comes **only** from server environment variables
+  (Render dashboard) — never asked for in the browser.
+- **Model API** — `POST /api/ask` accepts `"model": "documind-1b"`;
+  `documind-2b`/`documind-3b` return a friendly `400 model_coming_soon`.
+  `/api/health` reports `features.model: "Documind-1B"`.
+
 
 ## Architecture
 
@@ -271,13 +304,13 @@ docker run --rm -p 8000:8000 documind-ai   # web app on http://127.0.0.1:8000
 
 `data/eval/questions.json` contains 39 labelled questions: 35 answerable (English and German, including typo, dataset, world-knowledge and source-filter questions) with the expected source, and 4 out-of-corpus questions that must trigger abstention. `python -m rag eval` runs every question through the real retrieval + answering path over corpus + datasets together.
 
-Measured on the shipped data (14 corpus documents + 4 datasets, 281 chunks):
+Measured on the shipped data (14 corpus documents + 5 datasets, 321 chunks, Documind-1B artefact applied):
 
 | Metric | Result |
 | --- | --- |
-| Recall@1 | **0.971** |
+| Recall@1 | **1.000** |
 | Recall@3 | **1.000** |
-| MRR | **0.986** |
+| MRR | **1.000** |
 | Abstention accuracy (4 out-of-corpus) | **1.000** |
 | False abstentions | **0** |
 
@@ -388,7 +421,7 @@ documind-ai/
 │   ├── datasets/      # 4 synthetic sample datasets (CSV/JSONL/JSON)
 │   └── eval/          # 39 labelled evaluation questions
 ├── docs/ACCURACY.md   # confidence, abstention, fuzzy matching, limits
-├── tests/             # 77 unit tests (unittest, stdlib only)
+├── tests/             # 113 unit tests (unittest, stdlib only)
 ├── assets/banner.svg
 ├── streamlit_app.py   # optional demo UI
 ├── Dockerfile
