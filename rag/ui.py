@@ -411,18 +411,22 @@ details.cites summary{font-size:12px;font-weight:600;color:var(--muted)}
 .composer{background:transparent;padding:6px 20px 12px}
 .composer-box{display:flex;flex-direction:column;align-items:stretch;gap:2px;
   background:var(--composer);border:1px solid var(--line);border-radius:18px;
-  padding:10px 10px 8px;box-shadow:none}
+  padding:8px 8px 6px;box-shadow:none;position:relative}
 .composer-box:focus-within{border-color:rgba(255,255,255,.28)}
-#q{width:100%;padding:2px 6px 6px;font-size:15.5px;min-height:26px}
-.composer-row{display:flex;align-items:center;gap:5px}
-.composer-spacer{flex:1}
-.icon-btn{width:32px;height:32px;font-size:19px}
+#q{width:100%;flex:0 1 auto;padding:2px 6px 4px;font-size:15.5px;
+  min-height:26px;max-height:180px;overflow-y:auto}
+.composer-row{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;
+  gap:5px;width:100%;min-height:32px}
+.composer-row>*{flex:0 0 auto}
+.composer-spacer{flex:1 1 auto;min-width:8px}
+.icon-btn{width:32px;height:32px;font-size:19px;flex:0 0 auto}
 .icon-btn:hover:not(:disabled){background:rgba(255,255,255,.08)}
-#send-btn{width:32px;height:32px;background:#ececec;color:#171717}
+#send-btn{width:32px;height:32px;flex:0 0 auto;background:#ececec;color:#171717}
 #send-btn:disabled{opacity:.3}
-.model-wrap{position:relative}
+.model-wrap{position:relative;flex:0 1 auto;min-width:0}
 .model-pill{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);
-  font-weight:600;font-size:12.5px;border-radius:999px;padding:5px 11px;white-space:nowrap}
+  font-weight:600;font-size:12.5px;border-radius:999px;padding:5px 11px;white-space:nowrap;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .model-pill:hover{background:rgba(255,255,255,.10);filter:none}
 body.agent-codemind .model-pill{background:rgba(46,160,67,.14);border-color:rgba(46,160,67,.45);color:#9fd8ae}
 body.agent-codemind .logo-mark{background:#2c5c38}
@@ -435,7 +439,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
 .menu-item .mi-sub{font-size:12px}
 .badge-soon{background:rgba(255,255,255,.08);color:var(--muted);border-color:var(--line);font-size:10px}
 .auto-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;
-  color:var(--muted);cursor:pointer;padding:4px 2px;white-space:nowrap}
+  color:var(--muted);cursor:pointer;padding:4px 2px;white-space:nowrap;flex:0 0 auto}
 .switch-small{width:34px;height:20px}
 .switch-small .track::after{left:2px;top:2px;width:14px;height:14px;background:#bdbdbd}
 .switch-small input:checked+.track{background:#6d5ca8}
@@ -446,8 +450,15 @@ body.agent-codemind .logo-mark{background:#2c5c38}
   .composer{padding:6px 10px 10px}
   .top-agent-sub{display:none}
   #mic-btn{display:none}
-  .model-pill{max-width:44vw;overflow:hidden;text-overflow:ellipsis}
+  .model-pill{max-width:42vw;overflow:hidden;text-overflow:ellipsis}
   .auto-toggle{gap:5px}
+}
+@media(max-width:480px){
+  .composer-row{flex-wrap:wrap;row-gap:2px}
+  .composer-spacer{display:none}
+  .model-pill{max-width:52vw}
+  .auto-toggle{margin-left:auto}
+  #auto-label{display:none}
 }
 </style>
 </head>
@@ -856,10 +867,9 @@ body.agent-codemind .logo-mark{background:#2c5c38}
           <p class="menu-foot">Auto picks Documind-1B for documents/chat and
             CodeMind-1B for coding. Product names, not parameter-count
             claims. Documind-2B/3B are in training, not selectable yet.</p>
-        </div>
-      </div>
             </div>
-            <div class="composer-spacer"></div>
+            </div>
+            <div class="composer-spacer" aria-hidden="true"></div>
             <label class="auto-toggle" title="Auto switch agents per message — on: coding goes to CodeMind-1B automatically; off: locked to the selected model">
               <span id="auto-label">Auto</span>
               <span class="switch switch-small">
