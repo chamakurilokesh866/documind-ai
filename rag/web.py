@@ -97,6 +97,8 @@ from .answer import (
     format_citations,
     general_messages,
     online_answer,
+    deepseek_status,
+    set_requested_provider,
     stream_chat_text,
 )
 from .db import (
@@ -157,7 +159,8 @@ from .decider import (
     local_routing_decision,
     routing_question,
 )
-from .router import AI_LABELS, SOURCE_LABELS, classify, resolve_agent
+from .router import (AI_LABELS, SOURCE_LABELS, classify,
+                     is_complex_reasoning, resolve_agent)
 from .text import tokenize
 from .images import search_images, wants_images
 from .model import (
@@ -166,6 +169,8 @@ from .model import (
     VISIONMIND_ID,
     VISIONMIND_NAME,
     COMING_SOON_MODELS,
+    DEEPSEEK_ID,
+    DEEPSEEK_NAME,
     MODEL_ID,
     MODEL_NAME,
 )
@@ -302,12 +307,13 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
             "error": f"Unknown model. Available: auto, {MODEL_NAME} ({MODEL_ID}), "
                 f"{CODEMIND_NAME} ({CODEMIND_ID}), "
                 f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
-                f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}).",
+                f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}), "
+                f"{DEEPSEEK_NAME} ({DEEPSEEK_ID}).",
             "code": "unknown_model",
         })
     model_id = raw.strip().lower()
     if model_id in ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID,
-                    RESEARCHMIND_ID):
+                    RESEARCHMIND_ID, DEEPSEEK_ID):
         return model_id, None
     if model_id in COMING_SOON_MODELS:
         name = COMING_SOON_MODELS[model_id]
@@ -325,7 +331,8 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
             f"Available: auto, {MODEL_NAME} ({MODEL_ID}), "
             f"{CODEMIND_NAME} ({CODEMIND_ID}), "
             f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
-            f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID})."
+            f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}), "
+                f"{DEEPSEEK_NAME} ({DEEPSEEK_ID})."
         ),
         "code": "unknown_model",
     })
@@ -514,7 +521,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v14.1",
+            "version": "v14.2",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -528,7 +535,8 @@ class RagWebApp:
                 "images": True,
                 "auto_routing": True,
                 "agents": ["auto", MODEL_NAME, CODEMIND_NAME,
-                           VISIONMIND_NAME, RESEARCHMIND_NAME],
+                           VISIONMIND_NAME, RESEARCHMIND_NAME,
+                           DEEPSEEK_NAME],
                 "auto_switch": True,
                 "coding": True,
                 "conversation": True,
@@ -582,7 +590,7 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v14.1",
+                "version": "v14.2",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
@@ -608,6 +616,7 @@ class RagWebApp:
                 # v14 language/context/verification/honest trust.
                 "correction_detection": True,
                 "natural_self_correction": True,
+                "deepseek_provider": True,
                 "answer_verification": True,
                 "honest_trust_metrics": True,
                 "knowledge_routing": ["general", "document",
@@ -1414,6 +1423,21 @@ class RagWebApp:
             want_images = wants_images(question)
 
         active_agent, auto_switched = resolve_agent(model_id, route.intent)
+        # v14.2 DeepSeek request-scoped provider (manual, or Auto
+        # complex reasoning when configured). Always set/reset so
+        # reused handler threads never leak the override.
+        _want_ds = model_id == DEEPSEEK_ID or (
+            model_id == "auto"
+            and os.environ.get("DEEPSEEK_AUTO", "1") != "0"
+            and route.intent not in ("image_generate", "greeting",
+                                     "language", "correction")
+            and (route.intent != "coding"
+                 or os.environ.get("DEEPSEEK_AUTO_CODING") == "1")
+            and is_complex_reasoning(question, route.intent)
+            and deepseek_status()["deepseek_configured"])
+        set_requested_provider("deepseek" if _want_ds else None)
+        if _want_ds and model_id == "auto":
+            active_agent, auto_switched = DEEPSEEK_NAME, True
 
         # v8 Decision Engine: Decider (when explicitly enabled with
         # DECIDER_API_KEY / DECIDER_ENABLED / DECIDER_MODEL) scores
@@ -1479,7 +1503,7 @@ class RagWebApp:
         direct_answer = None
         memory_text = extract_memory(question)
         if model_id not in (CODEMIND_ID, VISIONMIND_ID,
-                            RESEARCHMIND_ID) \
+                            RESEARCHMIND_ID, DEEPSEEK_ID) \
                 and route.intent not in ("image_generate", "research",
                                          "correction", "language"):
             if memory_text and user is not None and self.db is not None:
@@ -1508,7 +1532,8 @@ class RagWebApp:
             if memory_saved and memory_saved not in saved["memory_used"]:
                 saved["memory_used"] = [memory_saved] + saved["memory_used"]
             if direct_answer is None and model_id not in (
-                        CODEMIND_ID, VISIONMIND_ID, RESEARCHMIND_ID) \
+                        CODEMIND_ID, VISIONMIND_ID, RESEARCHMIND_ID,
+                        DEEPSEEK_ID) \
                     and route.intent != "research":
                 lowered = question.lower()
                 if any(phrase in lowered for phrase in _RECALL_PHRASES):
@@ -2045,6 +2070,7 @@ class RagWebApp:
         elif not isinstance(requested, list):
             return 400, {"error": "Field 'agents' must be a list."}
         allowed = {MODEL_ID: MODEL_NAME, CODEMIND_ID: CODEMIND_NAME,
+                   DEEPSEEK_ID: DEEPSEEK_NAME,
                    VISIONMIND_ID: VISIONMIND_NAME,
                    RESEARCHMIND_ID: RESEARCHMIND_NAME}
         agents = []
@@ -2905,7 +2931,7 @@ class RagWebApp:
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/14.1"
+        server_version = "DocuMindAI/14.2"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name

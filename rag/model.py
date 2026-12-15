@@ -30,8 +30,10 @@ VISIONMIND_NAME = "VisionMind-1B"  # image generation agent (v6.1)
 VISIONMIND_ID = "visionmind-1b"
 RESEARCHMIND_NAME = "ResearchMind-1B"  # research agent (v8)
 RESEARCHMIND_ID = "researchmind-1b"
+DEEPSEEK_NAME = "DeepSeek (third-party)"  # external provider, v14.2
+DEEPSEEK_ID = "deepseek"
 AGENT_MODES = ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID,
-               RESEARCHMIND_ID)
+               RESEARCHMIND_ID, DEEPSEEK_ID)
 COMING_SOON_MODELS = {"documind-2b": "Documind-2B", "documind-3b": "Documind-3B"}
 
 DEFAULT_MODEL_PATH = (

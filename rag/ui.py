@@ -1165,6 +1165,12 @@ body.light .studio-card textarea{background:#fff}
               <small>Research agent — latest, compare, evidence reports</small></span>
             </label>
             <label class="model-radio">
+              <input type="radio" name="model-radio" value="deepseek"
+                aria-label="DeepSeek third-party model">
+              <span><strong>DeepSeek</strong><span class="rec-badge">Third-party</span>
+              <small>Deep reasoning · via Hugging Face / NVIDIA</small></span>
+            </label>
+            <label class="model-radio">
               <input type="radio" name="model-radio" value="auto"
                 aria-label="Auto Mode">
               <span><strong>Auto Mode</strong>
@@ -1734,6 +1740,17 @@ body.light .studio-card textarea{background:#fff}
             </span>
             <span class="check" aria-hidden="true">✓</span>
           </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="deepseek"
+            title="DeepSeek — third-party provider via Hugging Face / NVIDIA"
+            aria-label="DeepSeek, third-party provider. Deep reasoning and complex coding">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></span>
+            <span>
+              <span class="mi-title">DeepSeek <span class="badge-soon">Third-party</span></span>
+              <span class="mi-sub">Deep reasoning · HF / NVIDIA provider</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
           <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
             aria-disabled="true" data-model="documind-2b"
             title="Documind-2B — coming soon, not available yet"
@@ -1865,14 +1882,14 @@ const MODEL_ID = "documind-1b";
    Auto ON  -> payload model "auto" (server switches per message).
    Auto OFF -> locked to the selected Documind-1B / CodeMind-1B. */
 const _legacyAgent = localStorage.getItem("documind_agent");
-let selectedAgent = ["documind-1b", "codemind-1b", "visionmind-1b", "researchmind-1b"].includes(
+let selectedAgent = ["documind-1b", "codemind-1b", "visionmind-1b", "researchmind-1b", "deepseek"].includes(
   localStorage.getItem("documind_selected_agent"))
   ? localStorage.getItem("documind_selected_agent")
-  : ["codemind-1b", "visionmind-1b", "researchmind-1b"].includes(_legacyAgent)
+  : ["codemind-1b", "visionmind-1b", "researchmind-1b", "deepseek"].includes(_legacyAgent)
     ? _legacyAgent : "documind-1b";
 let autoSwitch = localStorage.getItem("documind_auto_switch") !== null
   ? localStorage.getItem("documind_auto_switch") === "1"
-  : !["documind-1b", "codemind-1b", "visionmind-1b", "researchmind-1b"].includes(_legacyAgent);
+  : !["documind-1b", "codemind-1b", "visionmind-1b", "researchmind-1b", "deepseek"].includes(_legacyAgent);
 let agentMode = autoSwitch ? "auto" : selectedAgent;
 const AGENT_UI = {
   "auto": { name: "Auto", sub: "Auto-switches Documind / CodeMind / VisionMind / ResearchMind",
@@ -1888,7 +1905,10 @@ const AGENT_UI = {
             pill: "✦ VisionMind-1B" },
   "researchmind-1b": { name: "ResearchMind-1B",
             sub: "Research Agent · evidence reports",
-            pill: "✦ ResearchMind-1B" }
+            pill: "✦ ResearchMind-1B" },
+  "deepseek": { name: "DeepSeek (third-party)",
+            sub: "Third-party · deep reasoning via HF / NVIDIA",
+            pill: "✦ DeepSeek" }
 };
 function agentPlaceholder() {
   if (!autoSwitch && selectedAgent === "codemind-1b")
@@ -1897,6 +1917,8 @@ function agentPlaceholder() {
     return "Describe an image for VisionMind-1B...";
   if (!autoSwitch && selectedAgent === "researchmind-1b")
     return "Ask ResearchMind-1B to investigate...";
+  if (!autoSwitch && selectedAgent === "deepseek")
+    return "Ask DeepSeek (third-party) a hard question...";
   return "Message Documind-1B…";
 }
 function applyAgentMode() {

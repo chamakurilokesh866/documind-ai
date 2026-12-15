@@ -203,8 +203,9 @@ DOCUMIND_NAME = "Documind-1B"
 CODEMIND_NAME = "CodeMind-1B"
 VISIONMIND_NAME = "VisionMind-1B"
 RESEARCHMIND_NAME = "ResearchMind-1B"
+DEEPSEEK_NAME = "DeepSeek (third-party)"
 AGENT_MODES = ("auto", "documind-1b", "codemind-1b", "visionmind-1b",
-               "researchmind-1b")
+               "researchmind-1b", "deepseek")
 
 CODEMIND_SYSTEM_PROMPT = (
     "You are CodeMind-1B, the coding agent of DocuMind AI, built by "
@@ -243,6 +244,28 @@ _SYSTEM_PROMPTS["researchmind"] = RESEARCH_SYSTEM_PROMPT
 _SYSTEM_PROMPTS["research_general"] = RESEARCH_GENERAL_SYSTEM_PROMPT
 
 
+_COMPLEX_MARKERS = (
+    "prove", "proof", "derive", "step by step reasoning", "logic puzzle",
+    "complex reasoning", "think deeply", "deep reasoning", "optimise",
+    "optimize", "algorithm complexity", "dynamic programming",
+    "probability", "combinatorics", "integral", "differential equation",
+    "debug this complex", "architecture trade-off", "tradeoff analysis",
+)
+
+def is_complex_reasoning(question: object, intent: str = "") -> bool:
+    """Heuristic for optional DeepSeek auto-routing (v14.2).
+
+    Only genuinely reasoning-heavy prompts qualify; ordinary chat,
+    translation, greetings and document lookup never auto-switch.
+    Coding stays with CodeMind unless DEEPSEEK_AUTO_CODING=1 (web/
+    answer layer checks that flag).
+    """
+    text = str(question or "").lower()
+    if len(text) < 40:
+        return False
+    hits = sum(1 for m in _COMPLEX_MARKERS if m in text)
+    return hits >= 1 and (len(text) >= 120 or hits >= 2 or intent == "coding")
+
 def normalize_agent_mode(value: object) -> str:
     """Requested agent mode; unknown/missing -> documind-1b."""
     mode = str(value or "").strip().lower()
@@ -264,6 +287,8 @@ def resolve_agent(requested: object, intent: str) -> tuple[str, bool]:
         return VISIONMIND_NAME, False
     if mode == "researchmind-1b":
         return RESEARCHMIND_NAME, False
+    if mode == "deepseek":
+        return DEEPSEEK_NAME, False
     if mode == "auto" and intent == "coding":
         return CODEMIND_NAME, True
     if mode == "auto" and intent == "image_generate":

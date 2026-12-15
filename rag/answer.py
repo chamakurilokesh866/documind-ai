@@ -11,6 +11,7 @@ grounded prompt; any failure falls back to the extractive path.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import re
@@ -34,12 +35,14 @@ from .router import (
     CREATIVE_SYSTEM_PROMPT,
     GENERAL_SYSTEM_PROMPT as _ROUTER_GENERAL_PROMPT,
     CODEMIND_NAME,
+    DEEPSEEK_NAME,
     DOCUMIND_NAME,
     RESEARCHMIND_NAME,
     PERSONA_SYSTEM_PROMPT,
     SOURCE_LABELS,
     Route,
     classify,
+    is_complex_reasoning,
     normalize_agent_mode,
     resolve_agent,
     system_prompt_for,
@@ -73,6 +76,25 @@ CONFIDENCE_THRESHOLD = calibrated_threshold()
 # on integrate.api.nvidia.com), as was meta/llama-3.3-70b-instruct.
 # Nemotron 3.5 Lightning is the current serving model.
 NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+# v14.2 DeepSeek third-party provider. HF Inference Providers expose
+# an OpenAI-compatible router; model is operator-configurable.
+# User-specified DeepSeek-V4.1-Flash-1214 is used where available:
+# on NVIDIA NIM its id is deepseek-ai/deepseek-v4.1-flash (already
+# in the NVIDIA fallback chain); on HF it is the default id and a
+# model_not_found/provider failure falls back to NVIDIA DeepSeek.
+DEEPSEEK_HF_BASE_URL = "https://router.huggingface.co/v1"
+DEEPSEEK_HF_DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+DEEPSEEK_NVIDIA_MODEL = "deepseek-ai/deepseek-v4.1-flash"
+_requested_provider: contextvars.ContextVar[str | None] = \
+    contextvars.ContextVar("documind_requested_provider", default=None)
+
+def set_requested_provider(name: str | None):
+    """Request-scoped provider override (e.g. "deepseek")."""
+    return _requested_provider.set(name)
+
+def reset_requested_provider(token) -> None:
+    _requested_provider.reset(token)
 
 
 @dataclass
@@ -430,6 +452,48 @@ def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig
                      provider=prefix.lower())
 
 
+def deepseek_config() -> LLMConfig | None:
+    """DeepSeek via HF Inference (HF_TOKEN), else NVIDIA DeepSeek.
+
+    Env: HF_TOKEN (or HUGGINGFACE_API_KEY), optional DEEPSEEK_MODEL
+    / HF_DEEPSEEK_MODEL / DEEPSEEK_BASE_URL. Without HF token, an
+    NVIDIA_API_KEY serves deepseek-ai/deepseek-v4.1-flash on NIM.
+    Keys are server-env only, never logged/echoed.
+    """
+    token = (os.environ.get("HF_TOKEN", "").strip()
+             or os.environ.get("HUGGINGFACE_API_KEY", "").strip())
+    if token and len(token) <= 500:
+        base = (os.environ.get("DEEPSEEK_BASE_URL", "").strip().rstrip("/")
+                or DEEPSEEK_HF_BASE_URL)
+        model = (os.environ.get("DEEPSEEK_MODEL", "").strip()
+                 or os.environ.get("HF_DEEPSEEK_MODEL", "").strip()
+                 or DEEPSEEK_HF_DEFAULT_MODEL)
+        parsed = urllib.parse.urlparse(base)
+        if parsed.scheme == "https" and parsed.hostname \
+                and not parsed.username and not parsed.password \
+                and len(model) <= 200:
+            return LLMConfig(base_url=_normalise_base_url(base),
+                             model=model, api_key=token,
+                             provider="deepseek-hf")
+    nvidia = _env_config("NVIDIA", "https://integrate.api.nvidia.com/v1",
+                         NVIDIA_DEFAULT_MODEL)
+    if nvidia is not None:
+        return LLMConfig(base_url=nvidia.base_url,
+                         model=DEEPSEEK_NVIDIA_MODEL,
+                         api_key=nvidia.api_key, provider="deepseek-nvidia")
+    return None
+
+def deepseek_status() -> dict:
+    """Safe DeepSeek diagnostics for health — names only, no key."""
+    config = deepseek_config()
+    return {
+        "deepseek_configured": config is not None,
+        "deepseek_provider": config.provider if config else None,
+        "deepseek_model": config.model if config else None,
+        "deepseek_third_party": True,
+        "deepseek_auto": os.environ.get("DEEPSEEK_AUTO", "1") != "0",
+    }
+
 def env_llm_config() -> LLMConfig | None:
     """AI config from server environment variables only, if set.
 
@@ -438,6 +502,8 @@ def env_llm_config() -> LLMConfig | None:
     LLM_*, then external fallbacks NVIDIA_*, then OPENAI_*.
     Returns None when nothing is configured (extractive answering).
     """
+    if _requested_provider.get() == "deepseek":
+        return deepseek_config()
     for prefix, default_base, default_model in _ENV_PROVIDERS:
         config = _env_config(prefix, default_base, default_model)
         if config is not None:
@@ -605,6 +671,7 @@ def ai_status() -> dict:
             "ai_model": None,
             "ai_provider": None,
             "own_model": False,
+            **deepseek_status(),
         }
     chain = _model_chain(config)
     return {
@@ -616,6 +683,7 @@ def ai_status() -> dict:
         "last_ai_error_detail": last_error_detail,
         # First live (non-retired) model that would be tried next.
         "ai_model": model_in_use or (chain[0] if chain else config.model),
+        **deepseek_status(),
     }
 
 
@@ -628,9 +696,16 @@ def _model_chain(config: LLMConfig) -> list[str]:
     with _ai_state_lock:
         cached = _ai_state["model_in_use"]
         dead = set(_ai_state["dead_models"])
+    # A cached working model from another provider must not hijack
+    # a pinned DeepSeek request (and vice versa).
+    if config.provider.startswith("deepseek") and cached not in (
+            config.model, DEEPSEEK_NVIDIA_MODEL,
+            DEEPSEEK_HF_DEFAULT_MODEL):
+        cached = None
     candidates = [cached, config.model]
     host = (urllib.parse.urlparse(config.base_url).hostname or "").lower()
-    if host == "integrate.api.nvidia.com":
+    if host == "integrate.api.nvidia.com" \
+            and config.provider != "deepseek-nvidia":
         candidates.extend(NVIDIA_FALLBACK_MODELS)
     for model in candidates:
         if model and model not in chain and model not in dead:
@@ -884,9 +959,20 @@ def call_ai(
             _record_ai_error(exc.category, exc.http_status)
             if exc.category in _FALLBACK_CATEGORIES:
                 continue
-            raise
+            break
         _record_ai_success(model)
         return text
+    # HF DeepSeek unavailable (model id not served / auth / quota):
+    # fall back once to NVIDIA DeepSeek-V4.1-Flash where available.
+    if config.provider == "deepseek-hf":
+        nvidia = _env_config(
+            "NVIDIA", "https://integrate.api.nvidia.com/v1",
+            NVIDIA_DEFAULT_MODEL)
+        if nvidia is not None:
+            fallback = LLMConfig(
+                base_url=nvidia.base_url, model=DEEPSEEK_NVIDIA_MODEL,
+                api_key=nvidia.api_key, provider="deepseek-nvidia")
+            return call_ai(fallback, messages, timeout=timeout)
     raise last_error
 
 
@@ -1453,7 +1539,9 @@ def _ai_chat_answer(
             else "general-ai", route=route.to_dict(),
             sources_used=[],
             label=(
-                "CodeMind-1B coding answer — not from documents"
+                "DeepSeek (third-party) answer — not from documents"
+                if active_agent == DEEPSEEK_NAME
+                else "CodeMind-1B coding answer — not from documents"
                 if active_agent == CODEMIND_NAME
                 else RESEARCH_GENERAL_LABEL
                 if route.intent == "research"
@@ -1678,9 +1766,31 @@ def _answer_question_routed(
                          has_history=bool(history))
     mode = normalize_agent_mode(agent)
     active_agent, auto_switched = resolve_agent(mode, route.intent)
+    # v14.2 DeepSeek: manual selector always; Auto only for complex
+    # reasoning (coding only if DEEPSEEK_AUTO_CODING=1), and only
+    # when a DeepSeek provider is actually configured.
+    _provider_token = None
+    _want_deepseek = mode == "deepseek" or (
+        mode == "auto"
+        and os.environ.get("DEEPSEEK_AUTO", "1") != "0"
+        and route.intent not in ("image_generate", "greeting",
+                                 "language", "correction")
+        and (route.intent != "coding"
+             or os.environ.get("DEEPSEEK_AUTO_CODING") == "1")
+        and is_complex_reasoning(question, route.intent)
+        and deepseek_config() is not None)
+    if _want_deepseek:
+        _provider_token = set_requested_provider("deepseek")
+        if mode == "auto":
+            active_agent, auto_switched = DEEPSEEK_NAME, True
 
     def _stamp(answer: Answer) -> Answer:
+        if _provider_token is not None:
+            reset_requested_provider(_provider_token)
         answer.active_agent = active_agent
+        if active_agent == DEEPSEEK_NAME and answer.mode != "extractive":
+            answer.label = ("DeepSeek (third-party) answer — "
+                            "provider disclosed, not Documind")
         answer.agent_mode = mode
         answer.auto_switched = auto_switched
         return answer
@@ -1978,7 +2088,17 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
             _record_ai_error(exc.category, exc.http_status)
             if exc.category in _FALLBACK_CATEGORIES:
                 continue
-            raise
+            break
+    if config.provider == "deepseek-hf":
+        nvidia = _env_config(
+            "NVIDIA", "https://integrate.api.nvidia.com/v1",
+            NVIDIA_DEFAULT_MODEL)
+        if nvidia is not None:
+            fallback = LLMConfig(
+                base_url=nvidia.base_url, model=DEEPSEEK_NVIDIA_MODEL,
+                api_key=nvidia.api_key, provider="deepseek-nvidia")
+            yield from stream_chat_text(fallback, messages)
+            return
     raise last_error
 
 
