@@ -521,7 +521,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v14.2",
+            "version": "v14.3",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -590,7 +590,7 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v14.2",
+                "version": "v14.3",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
@@ -1651,6 +1651,28 @@ class RagWebApp:
         return public
 
     def _body_from_answer(self, prep: dict, answer, images: list) -> dict:
+        route = prep["route"]
+        if (getattr(route, "intent", "") == "image"
+                and getattr(answer, "abstained", False)):
+            # v14.3: "show me pictures of Berlin" is an image request,
+            # not a document question - never answer "I don't have
+            # reliable evidence" next to a gallery of real pictures.
+            subject = (prep.get("image_query") or "").strip() or "that"
+            german = (prep.get("reply_language") or route.language) == "de"
+            if images:
+                answer.text = (
+                    f"Hier sind einige frei lizenzierte Bilder zu {subject}."
+                    if german else
+                    f"Here are some openly licensed pictures of {subject}. "
+                    "Each one links to its original source and credit.")
+                answer.abstained = False
+            else:
+                answer.text = (
+                    "Ich konnte gerade keine passenden Bilder laden - "
+                    "bitte versuch es gleich noch einmal."
+                    if german else
+                    "I couldn't load matching pictures right now - "
+                    "please try again in a moment.")
         data = answer.to_dict()
         body = data["answer"].split("\n\nSources:")[0].strip()
         route = prep["route"]
@@ -1846,6 +1868,9 @@ class RagWebApp:
         """
         if not prep["auto_routed"]:
             return
+        if getattr(prep["route"], "uploads_only", False):
+            # v14.3: "summarise my CV" must stay on the upload.
+            return
         if prep["route"].intent in ("greeting", "thanks", "help",
                                     "coding", "conversation", "creative",
                                     "image_generate", "research"):
@@ -1972,7 +1997,40 @@ class RagWebApp:
             "suggestions": body.get("suggestions") or [],
             "generated_images": body.get("generated_images") or [],
             "reply_language": body.get("reply_language"),
+            "ai_error": body.get("ai_error"),
         }
+
+    @staticmethod
+    def _dedupe_team_steps(steps: list[dict]) -> None:
+        """v14.3: never show identical canned text for two agents.
+
+        Without server AI, several agents fell back to the same
+        offline template (CodeMind and Documind returned the same
+        is_prime snippet). A repeated answer is replaced by an honest
+        note pointing at the step that already said it.
+        """
+        def _norm(text: str) -> str:
+            text = (text or "").split(chr(10) * 2 + "Sources:")[0]
+            return " ".join(text.lower().split())[:600]
+
+        seen: dict[str, int] = {}
+        for step in steps:
+            if step.get("status") == "skipped":
+                continue
+            key = _norm(step.get("answer") or "")
+            if not key:
+                continue
+            if key in seen:
+                step["status"] = "duplicate"
+                step["answer"] = (
+                    f"{step.get('agent') or 'This agent'} had nothing "
+                    f"new to add beyond step {seen[key]}. Server AI is "
+                    "not responding right now, so the agents cannot "
+                    "generate distinct work - please try the team "
+                    "again in a minute.")
+                step["citations"] = []
+            else:
+                seen[key] = step.get("step")
 
     def team(self, user, payload):
         """Agent Team: agents collaborate with visible steps.
@@ -2040,13 +2098,21 @@ class RagWebApp:
                 "answer": "No visual requested — ask for a poster "
                           "or image and VisionMind-1B joins in.",
                 "trust_panel": None})
+        self._dedupe_team_steps(steps)
+        final_answer = synthesis["answer"]
+        if steps[1].get("status") == "duplicate" or synthesis.get("abstained"):
+            usable = [st for st in steps
+                      if st.get("status") in ("done", "fallback")
+                      and not st.get("abstained") and st.get("answer")]
+            if usable:
+                final_answer = usable[0]["answer"]
         scores = []  # v14: no fabricated truth scores to average
         return 200, {"team": {
             "task": task,
             "agents": [MODEL_NAME, CODEMIND_NAME, VISIONMIND_NAME,
                        RESEARCHMIND_NAME],
             "steps": steps,
-            "final_answer": synthesis["answer"],
+            "final_answer": final_answer,
             "trust_panel": synthesis.get("trust_panel"),
             "average_truth_score": (
                 round(sum(scores) / len(scores)) if scores else None),

@@ -242,7 +242,10 @@ class TestAiFallbackDiagnostics(V4Base):
         self.assertIn("AI unavailable (auth)", body["llm_error"])
         features = health["features"]
         self.assertTrue(features["ai_configured"])
-        self.assertEqual(features["ai_status"], "configured")
+        # v14.3: honest health - a provider that just failed auth is
+        # reported as failing/unreachable, not merely "configured".
+        self.assertEqual(features["ai_status"], "failing")
+        self.assertIs(features["ai_reachable"], False)
         self.assertEqual(features["last_ai_error"], "auth")
         self.assertTrue(features["ai_model"])
         self.assertNotIn("secret-key-value", json.dumps(health))

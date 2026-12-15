@@ -115,6 +115,7 @@ def decider_status() -> dict:
         "decider_working_model": working,
         "decider_attempted_models": attempted,
         "decider_last_error": last_error,
+        **decider_breaker_status(),
         "decision_engine": (
             "perplexity-decider-v1.3"
             if decider_enabled() and _api_key() else "local-router"),
@@ -127,6 +128,8 @@ def reset_decider_state() -> None:
         _state["attempted_models"] = []
         _state["last_error"] = None
         _state["dead_models"] = set()
+        _breaker["failures"] = 0
+        _breaker["open_until"] = 0.0
 
 
 def _model_chain() -> list[str]:
@@ -421,17 +424,81 @@ _FALLBACK_CATEGORIES = frozenset({
 })
 
 
+# v14.3 non-blocking Decider: a circuit breaker skips the Decider
+# for a cooldown after a network/timeout/provider failure (it timed
+# out on every request in production, adding up to 2 x 6s per
+# answer), and a hard wall-clock cap runs the call in a daemon thread
+# so a slow-dripping socket can never hold an answer hostage.
+_BREAKER_ERRORS = frozenset({"timeout", "network", "provider_error",
+                             "rate_limited", "auth", "bad_response"})
+_breaker = {"failures": 0, "open_until": 0.0}
+
+
+def _breaker_cooldown(failures: int) -> float:
+    return min(600.0, 60.0 * (2 ** max(0, failures - 1)))
+
+
+def reset_decider_breaker() -> None:
+    with _state_lock:
+        _breaker["failures"] = 0
+        _breaker["open_until"] = 0.0
+
+
+def decider_breaker_status() -> dict:
+    with _state_lock:
+        retry = max(0.0, _breaker["open_until"] - time.time())
+        return {"decider_circuit_open": retry > 0,
+                "decider_retry_in_s": int(retry)}
+
+
 def decide(state: str, questions: list[dict],
            *, timeout: float = 4.0) -> dict:
     """Run Decider; return {answers, model, provider}.
 
-    Raises DeciderError when disabled/unconfigured/unavailable —
-    callers must fall back to the local router/heuristic.
+    Raises DeciderError when disabled/unconfigured/unavailable or
+    while its circuit is open - callers must fall back to the local
+    router/heuristic. Never blocks longer than the deadline.
     """
     if not _api_key():
         raise DeciderError("not_configured")
     if not decider_enabled():
         raise DeciderError("not_enabled")
+    with _state_lock:
+        if _breaker["open_until"] > time.time():
+            raise DeciderError("circuit_open")
+    hard_deadline = max(timeout, 6.0) + 1.0
+    box: dict = {}
+
+    def _run() -> None:
+        try:
+            box["result"] = _decide_impl(state, questions, timeout=timeout)
+        except DeciderError as exc:
+            box["error"] = exc
+        except Exception:  # never let a bug escape the thread
+            box["error"] = DeciderError("provider_error")
+
+    worker = threading.Thread(target=_run, name="decider", daemon=True)
+    worker.start()
+    worker.join(hard_deadline)
+    if worker.is_alive():
+        box["error"] = DeciderError("timeout")
+    error = box.get("error")
+    with _state_lock:
+        if error is None:
+            _breaker["failures"] = 0
+            _breaker["open_until"] = 0.0
+        elif error.category in _BREAKER_ERRORS:
+            _breaker["failures"] += 1
+            _breaker["open_until"] = (
+                time.time() + _breaker_cooldown(_breaker["failures"]))
+            _state["last_error"] = error.category
+    if error is not None:
+        raise error
+    return box["result"]
+
+
+def _decide_impl(state: str, questions: list[dict],
+                 *, timeout: float = 4.0) -> dict:
     chain = _model_chain()
     if not chain:
         raise DeciderError("model_retired", 410)
