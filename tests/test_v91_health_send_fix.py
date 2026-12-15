@@ -8,7 +8,7 @@ class TestHealthSendFix(unittest.TestCase):
     def test_health_fetch_has_timeout_and_retry(self):
         self.assertIn("fetchHealthWithTimeout", HTML)
         self.assertIn("AbortController", HTML)
-        self.assertIn("controller.abort(), 8000", HTML)
+        self.assertIn("controller.abort(), 3000", HTML)
         self.assertIn('cache: "no-store"', HTML)
 
     def test_health_error_state_not_checking(self):

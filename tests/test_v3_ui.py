@@ -73,7 +73,7 @@ class TestV3Layout(unittest.TestCase):
             "Paste job description",
         ):
             self.assertIn(label, INDEX_HTML)
-        self.assertIn("Voice coming soon", INDEX_HTML)
+        self.assertIn('id="chip-voice"', INDEX_HTML)  # v10: voice wired to mic
         self.assertIn('aria-label="Send message"', INDEX_HTML)
 
     def test_labelled_toggles(self):
@@ -90,8 +90,11 @@ class TestV3Layout(unittest.TestCase):
         self.assertIn('role="progressbar"', INDEX_HTML)
 
     def test_mobile_bottom_nav_no_sidebar_toggle(self):
-        # v6: sidebar toggle icon removed; mobile uses bottom nav.
-        self.assertNotIn('id="menu-btn"', INDEX_HTML)
+        # v10 audit: sidebar was unreachable on mobile (no touch
+        # path to history/profile/Tools), so a menu button returns;
+        # bottom nav remains the primary mobile navigation.
+        self.assertIn('id="menu-btn"', INDEX_HTML)
+        self.assertIn('data-view="tools"', INDEX_HTML)
         self.assertIn('class="mobile-nav"', INDEX_HTML)
         self.assertIn("max-width:860px", INDEX_HTML)
 

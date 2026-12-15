@@ -130,8 +130,9 @@ class TestV7Endpoints(unittest.TestCase):
             "text": "Berlin is the capital city of Germany. "
                     "The Spree river flows through Berlin city."})
         self.assertTrue(body["exam"]["flashcards"])
+        # v10: built-in corpus is not extractable via tools.
         status, body = self.app.xray(None, {"source": "berlin.md"})
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 400)
 
     def test_poster_pipeline_honest_without_image_key(self):
         status, body = self.app.poster(
