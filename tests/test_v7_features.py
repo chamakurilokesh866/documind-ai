@@ -35,7 +35,9 @@ class TestFeatures(unittest.TestCase):
             mode="extractive", confidence=0.9,
             citations=[{"source": "a.md"}], abstained=False,
             answer="Berlin is the capital.")
-        self.assertGreaterEqual(grounded["score"], 90)
+        self.assertIsNone(grounded["score"])  # v14: no fabricated %
+        self.assertEqual(grounded["metrics"]["grounding"]["status"],
+                         "pass")
         self.assertEqual(grounded["source_count"], 1)
         abstained = truth_score(
             mode="extractive", confidence=0.0, citations=[],
@@ -44,7 +46,9 @@ class TestFeatures(unittest.TestCase):
         general = truth_score(
             mode="general-ai", confidence=1.0, citations=[],
             abstained=False, answer="Something.")
-        self.assertEqual(general["grounded_pct"], 0)
+        self.assertIsNone(general["grounded_pct"])
+        self.assertEqual(general["metrics"]["grounding"]["status"],
+                         "unknown")
 
     def test_xray(self):
         x = document_xray(
@@ -221,7 +225,7 @@ class TestV7Endpoints(unittest.TestCase):
         for marker in ("view-tools", "Document X-Ray",
                        "CV-to-Job Match", "Exam Mode",
                        "Agent Team Poster", "Memory Timeline",
-                       "Truth Score", "Citation Graph",
+                       "Trust Panel", "Citation Graph",
                        "Offline Privacy Mode", "reply-language",
                        "తెలుగు", "SpeechRecognition",
                        "speechSynthesis", "documind_srs",

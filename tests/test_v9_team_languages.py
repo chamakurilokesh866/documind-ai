@@ -87,18 +87,18 @@ class TrustExportTests(unittest.TestCase):
         panel = trust_panel(truth, decision_confidence=0.8,
                             memory_used=["fact"],
                             active_agent="Documind-1B")
-        self.assertEqual(panel["level"], "high")
+        self.assertEqual(panel["level"], "cited")
         self.assertEqual(panel["decision_confidence_pct"], 80)
         self.assertEqual(panel["memory_count"], 1)
-        self.assertIn("Truth", panel["summary"])
-        self.assertIn("Decision 80%", panel["summary"])
+        self.assertIn("1 citation(s)", panel["summary"])
+        self.assertIn("Routing confidence 80%", panel["summary"])
         self.assertNotIn(".md", panel["summary"])
 
     def test_exports(self):
         md = export_markdown("Q?", "Answer.", trust={
-            "summary": "Truth 90%", "verdict": "Grounded"})
+            "summary": "1 citation(s)", "verdict": "Grounded"})
         self.assertIn("# Q?", md)
-        self.assertIn("Truth 90%", md)
+        self.assertIn("1 citation(s)", md)
         pdf = export_pdf("Q?", "Hello (world) " * 60)
         self.assertTrue(pdf.startswith(b"%PDF-1.4"))
         self.assertIn(b"%%EOF", pdf)

@@ -120,7 +120,7 @@ class TestHiddenBackend(V8Base):
                        "world-geography", "german_work_vocab"):
             self.assertNotIn(banned, INDEX_HTML)
         self.assertIn("sources_used", INDEX_HTML)
-        self.assertIn("Decision confidence", INDEX_HTML)
+        self.assertIn("Routing confidence", INDEX_HTML)
 
 
 class TestSuggestions(V8Base):
@@ -335,16 +335,15 @@ class TestDecider(V8Base):
               "min": 0, "max": 100}])
         self.assertEqual(out["truth_score"]["score"], 100.0)
 
-    def test_ask_decider_truth_blend_no_probabilities(self):
+    def test_ask_decider_abstention_no_probabilities(self):
         os.environ["DECIDER_API_KEY"] = "dec-secret"
         calls = []
 
         def fake(request, timeout=None):
             calls.append(request.full_url)
             payload = json.loads(request.data.decode())
-            if "truth_score" in payload["questions"]:
+            if "should_abstain" in payload["questions"]:
                 return FakeResponse({"answers": {
-                    "truth_score": {"score": 100, "confidence": 0.9},
                     "should_abstain": {"noul": "no",
                                        "confidence": 0.9}}})
             return FakeResponse({"answers": {
@@ -356,8 +355,9 @@ class TestDecider(V8Base):
                 "question": "What is the capital of France?",
                 "model": "auto", "images": False})
         self.assertTrue(calls)
-        self.assertIn("Decider scoring",
+        self.assertIn("Decider abstention check",
                       body["truth_score"]["method"])
+        self.assertIsNone(body["truth_score"]["score"])
         self.assertAlmostEqual(body["decision_confidence"], 0.9)
         self.assertFalse(body["abstain_recommended"])
         blob = json.dumps(body)
