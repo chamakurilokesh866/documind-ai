@@ -17,6 +17,7 @@ from rag.imagegen import (
     env_image_config,
     generate_image,
     image_status,
+    reset_image_slug_state,
 )
 from rag.ingest import Chunk
 from rag.retrieval import HybridRetriever
@@ -46,8 +47,10 @@ class NvidiaImageGenBase(unittest.TestCase):
         self._saved = {k: os.environ.get(k) for k in ENV_KEYS}
         for key in ENV_KEYS:
             os.environ.pop(key, None)
+        reset_image_slug_state()
 
     def tearDown(self):
+        reset_image_slug_state()
         for key, value in self._saved.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -138,7 +141,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
         self.assertEqual(calls[1], {"prompt": "a cat"})
         self.assertTrue(result["generated"])
 
-    def test_fallback_to_sd35_on_provider_error(self):
+    def test_fallback_to_next_slug_on_provider_error(self):
         urls = []
 
         def fake_urlopen(request, timeout=None):
@@ -152,9 +155,9 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
                         fake_urlopen):
             result = generate_image("a cat")
         self.assertTrue(urls[-1].endswith(
-            "stabilityai/stable-diffusion-3.5-large"))
+            "black-forest-labs/flux1-schnell"))
         self.assertEqual(result["model"],
-                         "stabilityai/stable-diffusion-3.5-large")
+                         "black-forest-labs/flux1-schnell")
 
     def test_explicit_model_has_no_fallback(self):
         os.environ["IMAGE_MODEL"] = "black-forest-labs/flux.1-dev"

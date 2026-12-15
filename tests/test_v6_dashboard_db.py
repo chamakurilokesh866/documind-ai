@@ -405,7 +405,10 @@ class TestImageGeneration(V6Base):
         self.assertEqual(body["image_generation"],
                          {"configured": False,
                           "status": "not_configured",
-                          "provider": None, "model": None})
+                          "provider": None, "model": None,
+                          "working_model": None,
+                          "attempted_models": [],
+                          "candidate_models": []})
         self.assertEqual(body["images"][0]["generated"], False)
         self.assertEqual(body["images"][0]["retrieved"], True)
         self.assertIn("not AI-generated", body["answer"])
