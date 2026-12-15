@@ -31,6 +31,208 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
 - **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 5 sample datasets: 321 chunks total.
 
+## What's new in v10 — full-app audit + declutter
+
+Every endpoint and view was audited and the interface simplified:
+mobile menu button + Tools in the bottom nav (the sidebar was
+unreachable on phones), toast feedback in every view, honest labels
+(Images, Uploads), one-shot Agent Team/Compare, confirmations for
+destructive actions, multi-file upload, and a spacing/typography
+cleanup with 360px overflow fixes. Security fixes: guests can no
+longer claim the signed-in `user-<id>` session namespace, rate
+limits use the proxy-appended forwarded IP, health/tools no longer
+expose the backend corpus inventory, malformed inputs return 400
+(not 500), and the WhatsApp webhook no longer echoes messages.
+306 tests pass.
+
+## What's new in v9 — Agent Team, Trust Panel, Indian languages
+
+- **Agent Team mode** (`POST /api/team`, composer chip + Tools):
+  ResearchMind-1B gathers evidence → Documind-1B synthesises →
+  CodeMind-1B implements when the task is build/code shaped →
+  VisionMind-1B adds a visual when one is requested. Every step
+  is visible with its own Trust Panel; unneeded agents show as
+  honestly skipped, unavailable image generation as fallback.
+- **Compare Agents** (`POST /api/compare`, composer chip + Tools):
+  the same question answered side by side by multiple agents,
+  best Trust Panel highlighted.
+- **Trust Panel** on every answer: Truth Score + Decision
+  Confidence + grounded % + memory use + verdict in one compact
+  panel (colour by level). Backend datasets stay hidden.
+- **Personalization banner**: when saved memory/documents inform
+  an answer, the UI says so and points to Settings to manage it.
+- **Export answer** (`POST /api/export`): Markdown, PDF
+  (stdlib-generated; Markdown keeps full Unicode scripts) or a
+  self-contained HTML share card.
+- **One-click document actions**: every uploaded document gets
+  Poster / Exam / CV Match / X-Ray actions.
+- **Indian languages**: Hindi, Telugu, Tamil, Kannada, Malayalam,
+  Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu and
+  Sanskrit plus English/German — script + transliteration
+  detection, localised greeting/help/suggestions, compact reply-
+  language picker (composer + Settings), Telugu-first mode,
+  voice/TTS locale per language. Fluent answers come from the
+  configured server AI instructed in the reply language; the
+  fine-tune plan to make it ours is in
+  [`training/INDIAN_LANGUAGES.md`](training/INDIAN_LANGUAGES.md)
+  (AI4Bharat Sangraha/IndicCorp/IndicTrans, FLORES eval-only,
+  Kaggle QLoRA v3 data mix).
+
+## What's new in v8 — hidden backend, ResearchMind-1B, Decision Engine, VS Code code
+
+- **Backend datasets hidden from users** — the Library shows only
+  documents *you* uploaded; Quick Stats show your chats/documents/
+  messages/memories; answer chips say "Sources checked" / "Your
+  documents"; citations name your documents or web sources, never
+  backend corpus/dataset filenames, kinds, passage counts or row
+  ids. `/api/sources` returns your Library only. `/api/health`
+  remains the owner-facing technical endpoint.
+- **Smart follow-up suggestions after every reply** — 4 contextual,
+  tappable next prompts (AI-improvised for AI/research answers when
+  server AI is configured, smart intent/topic templates otherwise;
+  disable AI suggestions with `DOCUMIND_AI_SUGGESTIONS=0`).
+- **VS Code-style code interface** — editor tab with filename +
+  language, line-number gutter, Dark+ syntax colours
+  (keywords/strings/numbers/comments/functions/types), diff
+  add/remove highlighting, Copy / Download / Wrap toggle, and a
+  sandboxed Run preview for JavaScript/HTML (`sandbox=
+  "allow-scripts"`, no same-origin access). Python is Copy/Download
+  only, honestly labelled.
+- **ResearchMind-1B (research agent)** — Auto mode routes
+  latest/current/compare/investigate questions to ResearchMind-1B
+  (also lockable in the selector/right panel/Research chip). It
+  answers as an evidence report (Answer / Evidence /
+  Contradictions & uncertainty / What to verify next) with Truth
+  Score, your memory/documents and credited images — the
+  combination Perplexity/ChatGPT do not offer. Engine, honestly:
+  **Perplexity Sonar is not on NVIDIA NIM** — it is a separate paid
+  API. Set `PERPLEXITY_API_KEY` (optional `PERPLEXITY_MODEL`,
+  default `sonar`) in Render to use Sonar with web citations;
+  without it ResearchMind falls back to the configured server AI
+  (NVIDIA Nemotron by default) + DocuMind retrieval, then to a
+  retrieval-only report. The active engine is disclosed in
+  Settings and `/api/health` (`researchmind_engine`).
+- **Decision Engine — Perplexity Decider V1.3 on NVIDIA** —
+  structured choice/noul/score decisions used for agent routing
+  probabilities, Truth Score scoring and answer/abstain
+  recommendations, with local-router fallback when unavailable.
+  Users see only a small "Decision confidence" percentage.
+  Setup (Render dashboard only, never chat/UI): set
+  `DECIDER_API_KEY` (separate Decider key; `NVIDIA_API_KEY` is the
+  fallback when absent). Setting `DECIDER_API_KEY` enables it;
+  with only the shared NVIDIA key, also set `DECIDER_ENABLED=1`.
+  `DECIDER_MODEL` optionally overrides the model (default
+  `perplexity-ai/pplx-decider-v1.3` via
+  `POST https://integrate.api.nvidia.com/v1/decisions` with
+  `state` + structured `questions`); `DECIDER_BASE_URL` may
+  override the base. Health reports `decider_*` status.
+
+## What's new in v7 — all-in-one tools
+
+- **Truth Score** on every answer: grounded %, source/citation
+  counts, contradiction heuristic and an honest verdict (abstention
+  scores as honest, general AI is labelled ungrounded). It is a
+  heuristic breakdown, not an external fact check.
+- **Document X-Ray** (Tools view / `POST /api/xray`): extractive
+  summary, dates, entities, amounts, risk sentences, missing
+  items (date/contact/signature/amounts) and answerable questions.
+- **CV-to-Job Match** (`POST /api/cv-match`): skill-lexicon match %,
+  present/missing skills, bullet rewrites and interview prep.
+- **Tri-lingual EN / DE / Telugu**: Telugu script and common
+  transliteration are detected, reply-language selector in
+  Settings, voice input via browser SpeechRecognition (where the
+  browser supports it) and a Listen (TTS) button per answer.
+- **Agent Team Poster** (`POST /api/poster`): Documind-1B writes
+  the copy, VisionMind-1B generates the image, combined card with
+  download. If no image engine is configured the copy still
+  returns with an honest error category.
+- **Memory Timeline** (`GET /api/timeline`): signed-in memories,
+  chats and documents in chronological order.
+- **Exam Mode** (`POST /api/exam`): cloze flashcards with flip,
+  multiple-choice quiz with score, and simple spaced repetition
+  (SM-2-style intervals in localStorage).
+- **Offline Privacy Mode** (Settings toggle): local-only guest
+  flow — nothing is saved to the database or memory, answers are
+  labelled "Privacy Mode — not saved".
+- **Citation Graph**: per-answer SVG of answer → source nodes;
+  clicking a node highlights the citation.
+- **WhatsApp-ready webhook (stub, needs your Meta setup)**:
+  `GET/POST /api/whatsapp/webhook` implements the Meta verify
+  handshake (`WHATSAPP_VERIFY_TOKEN` env) and parses incoming
+  messages. It is **not connected** until you create a Meta app,
+  add a WhatsApp number, set the webhook URL + verify token, and
+  set `WHATSAPP_ACCESS_TOKEN` + `WHATSAPP_PHONE_NUMBER_ID` in
+  Render for replies. Health reports `whatsapp_webhook` honestly.
+
+## What's new in v6 — dark dashboard, Supabase DB + user memory, image generation
+
+- **Dark dashboard UI** — left nav (Home, Chat, Documents, Knowledge Base,
+  Templates, Projects, Settings), top search (Ctrl+K), Upload Document,
+  compact welcome hero, functional feature cards, Recent Activity, right
+  panel with model radios (Documind-1B Recommended / CodeMind-1B / Auto
+  Mode) and real Quick Stats, bottom composer with model pill + Auto
+  toggle and Attach File / Web Search / Code Mode / Voice / Generate Image
+  chips. Reduced visuals, professional compact dark theme (light toggle
+  available), mobile bottom nav (no sidebar toggle icon). Every button is
+  functional or honestly disabled with a tooltip — no fake usage numbers.
+- **Database: Supabase Postgres (primary)** — chats, messages, documents,
+  memories and sessions persist per user via the Supabase PostgREST API
+  (stdlib `urllib`, server-side only). Setup: (1) create a Supabase
+  project; (2) run [`supabase/schema.sql`](supabase/schema.sql) in the
+  Supabase SQL Editor; (3) copy the Project URL and **service_role** key
+  from Settings → API; (4) set `SUPABASE_URL` and
+  `SUPABASE_SERVICE_ROLE_KEY` in the Render dashboard environment
+  (never in the browser, git or chat); (5) redeploy and verify
+  `GET /api/health` → `features.db == "supabase"`. RLS is enabled with no
+  anon/authenticated policies; only the server's service-role key can
+  access the tables, and every query is filtered by `user_id`.
+- **SQLite fallback for local/dev** — with no Supabase env vars the same
+  store interface uses stdlib `sqlite3` at `DOCUMIND_DB_PATH`
+  (default `data/documind.db`). Note: Render's free disk is ephemeral, so
+  SQLite data there does not survive redeploys — use Supabase in
+  production (or a persistent disk / managed Postgres later).
+- **Accounts + memory** — email/password signup & login (PBKDF2-HMAC-SHA256
+  hashed passwords, hashed session tokens, HttpOnly SameSite cookie, CSRF
+  header on mutations, auth rate limiting). Signed-in users get persistent
+  chats/documents, Recent Activity and Quick Stats from real data, and a
+  memory the model retrieves: say *"remember that I prefer short answers"*
+  and relevant memories, past messages and your own documents are injected
+  as labelled context into answers. View/delete memories in Settings;
+  data is isolated per user. Guest mode still works via localStorage.
+- **VisionMind-1B (image generation agent)** — *"Generate an image
+  of …"* is routed separately from *"show me pictures of …"*
+  (retrieval): Auto mode auto-switches to **VisionMind-1B** (chip
+  shown, like CodeMind-1B for coding), and VisionMind-1B can be
+  locked manually in the model selector / right panel (image-only;
+  questions redirect to Documind-1B). VisionMind-1B is our agent
+  brand; its generation engine today is **NVIDIA NIM**.
+  `IMAGE_API_KEY` is the primary image key (paste the same NVIDIA
+  key value there in Render); `NVIDIA_API_KEY` is the fallback.
+  Default chain, newest catalog first:
+  `black-forest-labs/flux-3-image-klein` →
+  `black-forest-labs/flux.2-klein-4b` →
+  `black-forest-labs/flux_1-schnell` →
+  `black-forest-labs/flux.1-schnell` → `qwen/qwen-image` →
+  `stabilityai/stable-diffusion-3.5-large` (+ underscore/dev
+  variants), via `POST https://ai.api.nvidia.com/v1/genai/{slug}`.
+  `IMAGE_MODEL` overrides the slug; `IMAGE_PROVIDER=openai`
+  switches to an OpenAI-compatible images provider (default
+  `nvidia` when `IMAGE_BASE_URL` is absent) — swapping in our own trained LoRA endpoint later is an
+  env change only, no UI change (engine disclosed in Settings and
+  `/api/health` as `visionmind_engine`). All keys are server env
+  only, never asked for in the browser. NVIDIA's Developer Program offers free prototyping access
+  to hosted NIM APIs with rate limits and trial terms — good for
+  development/demo, not a guaranteed free production service;
+  production needs NVIDIA AI Enterprise / NIM licensing plus the
+  model licence (FLUX.1 schnell is commercial-safe; SD3.5 Large is
+  non-commercial-ready and needs a Stability AI licence for
+  commercial use). If no provider is configured the app says so
+  honestly and falls back to retrieved images with attribution,
+  clearly labelled — it never fakes a generated image. Training our
+  own diffusion model (Stable Diffusion LoRA on Kaggle) is roadmap
+  only, see [`training/IMAGE_MODEL.md`](training/IMAGE_MODEL.md) —
+  not trained yet.
+
 ## What's new in v4 — intent routing, working AI, reference UI
 
 - **It understands the message first** (`rag/router.py`) — every message is
