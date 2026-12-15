@@ -37,6 +37,12 @@ ABSTAIN_MESSAGE = (
 # artefact is present; 0.32 is the built-in fallback.
 CONFIDENCE_THRESHOLD = calibrated_threshold()
 
+# Default NVIDIA NIM model (v4.2). The previous default,
+# meta/llama-3.1-8b-instruct, was retired by NVIDIA (HTTP 410 Gone
+# on integrate.api.nvidia.com), as was meta/llama-3.3-70b-instruct.
+# Nemotron 3.5 Lightning is the current serving model.
+NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+
 
 @dataclass
 class Citation:
@@ -64,6 +70,7 @@ class Answer:
     # echoed back (they could reflect request data).
     llm_error: str | None = None
     # Safe diagnostics: error *category* only (auth, model_not_found,
+    # model_retired,
     # rate_limited, timeout, network, provider_error, bad_response).
     ai_error: str | None = None
     # Safe detail for ai_error: {"category": ..., "http_status": ...}
@@ -315,7 +322,7 @@ class LLMConfig:
 # (env prefix, default base URL, default model), in precedence order:
 # NVIDIA wins over OpenAI, which wins over the generic LLM_* names.
 _ENV_PROVIDERS = (
-    ("NVIDIA", "https://integrate.api.nvidia.com/v1", "meta/llama-3.1-8b-instruct"),
+    ("NVIDIA", "https://integrate.api.nvidia.com/v1", NVIDIA_DEFAULT_MODEL),
     ("OPENAI", "https://api.openai.com/v1", "gpt-4o-mini"),
     ("LLM", "https://api.openai.com/v1", "gpt-4o-mini"),
 )
@@ -426,13 +433,17 @@ def _provider_request(config: LLMConfig, path: str, payload: dict | None):
 # exposed via /api/health and answer metadata.
 # ---------------------------------------------------------------------------
 
-# Known-good instruct models on integrate.api.nvidia.com, tried in
-# order when the configured model is not found (HTTP 404, or a 400
-# that names the model). Documented in README "AI diagnostics".
+# Known-good models on integrate.api.nvidia.com, tried in order
+# when the configured model is not found (HTTP 404, or a 400 that
+# names the model), retired (HTTP 410 Gone — NVIDIA NIM's signal
+# that a model reached end-of-life), or errors provider-side.
+# Retired Llama 3.1/3.3 ids were removed in v4.2; do not re-add
+# them. Documented in README "AI diagnostics".
 NVIDIA_FALLBACK_MODELS = (
-    "meta/llama-3.1-8b-instruct",
-    "meta/llama-3.3-70b-instruct",
-    "nvidia/llama-3.1-nemotron-70b-instruct",
+    NVIDIA_DEFAULT_MODEL,
+    "nvidia/nemotron-3-super-120b-a12b",
+    "z-ai/glm-5.3",
+    "deepseek-ai/deepseek-v4.1-flash",
 )
 
 AI_TIMEOUT_SECONDS = 30
@@ -457,7 +468,7 @@ class AIError(Exception):
 
 _ai_state_lock = threading.Lock()
 _ai_state: dict = {"last_error": None, "last_error_detail": None,
-                   "model_in_use": None}
+                   "model_in_use": None, "dead_models": set()}
 
 
 def _record_ai_success(model: str) -> None:
@@ -465,6 +476,21 @@ def _record_ai_success(model: str) -> None:
         _ai_state["last_error"] = None
         _ai_state["last_error_detail"] = None
         _ai_state["model_in_use"] = model
+        _ai_state["dead_models"].discard(model)
+
+
+def _record_dead_model(model: str) -> None:
+    """Remember a retired (410) model so it is never retried.
+
+    In-process only: a restart re-probes once, gets 410 again, and
+    re-learns. This also covers a stale NVIDIA_MODEL left in the
+    Render dashboard pointing at a retired id — the first request
+    falls through to a live model and later ones skip the dead id.
+    """
+    with _ai_state_lock:
+        _ai_state["dead_models"].add(model)
+        if _ai_state["model_in_use"] == model:
+            _ai_state["model_in_use"] = None
 
 
 def _record_ai_error(category: str, http_status: int | None = None) -> None:
@@ -481,6 +507,7 @@ def reset_ai_state() -> None:
         _ai_state["last_error"] = None
         _ai_state["last_error_detail"] = None
         _ai_state["model_in_use"] = None
+        _ai_state["dead_models"] = set()
 
 
 def ai_status() -> dict:
@@ -498,31 +525,40 @@ def ai_status() -> dict:
             "last_ai_error_detail": None,
             "ai_model": None,
         }
+    chain = _model_chain(config)
     return {
         "ai_configured": True,
         "ai_status": "configured",
         "last_ai_error": last_error,
         "last_ai_error_detail": last_error_detail,
-        "ai_model": model_in_use or config.model,
+        # First live (non-retired) model that would be tried next.
+        "ai_model": model_in_use or (chain[0] if chain else config.model),
     }
 
 
 def _model_chain(config: LLMConfig) -> list[str]:
-    """Models to try: cached working model, configured, fallbacks."""
+    """Models to try: cached working, configured, fallbacks.
+
+    Models known retired (410 this process) are skipped entirely.
+    """
     chain: list[str] = []
     with _ai_state_lock:
         cached = _ai_state["model_in_use"]
+        dead = set(_ai_state["dead_models"])
     candidates = [cached, config.model]
     host = (urllib.parse.urlparse(config.base_url).hostname or "").lower()
     if host == "integrate.api.nvidia.com":
         candidates.extend(NVIDIA_FALLBACK_MODELS)
     for model in candidates:
-        if model and model not in chain:
+        if model and model not in chain and model not in dead:
             chain.append(model)
     return chain
 
 
 def _categorise_http_error(exc: urllib.error.HTTPError) -> str:
+    if exc.code == 410:
+        # NVIDIA NIM: 410 Gone = model retired / end-of-life.
+        return "model_retired"
     if exc.code in (401, 403):
         return "auth"
     if exc.code == 404:
@@ -622,7 +658,7 @@ def _chat_completion(
 # request was rejected in a model-specific way (400). Auth, rate
 # limit, timeout and network failures stop immediately.
 _FALLBACK_CATEGORIES = frozenset(
-    {"model_not_found", "provider_error", "bad_request"}
+    {"model_not_found", "model_retired", "provider_error", "bad_request"}
 )
 
 
@@ -639,12 +675,19 @@ def call_ai(
     (retrying them against another model would not help and would
     burn quota).
     """
+    chain = _model_chain(config)
+    if not chain:
+        # Every candidate is known retired this process.
+        _record_ai_error("model_retired", 410)
+        raise AIError("model_retired", 410)
     last_error = AIError("provider_error")
-    for model in _model_chain(config):
+    for model in chain:
         try:
             text = _chat_completion(config, model, messages, timeout=timeout)
         except AIError as exc:
             last_error = exc
+            if exc.category == "model_retired":
+                _record_dead_model(model)
             _record_ai_error(exc.category, exc.http_status)
             if exc.category in _FALLBACK_CATEGORIES:
                 continue
@@ -1021,8 +1064,12 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
     Providers that ignore ``stream=true`` and return plain JSON are
     handled by yielding the full text once.
     """
+    chain = _model_chain(config)
+    if not chain:
+        _record_ai_error("model_retired", 410)
+        raise AIError("model_retired", 410)
     last_error = AIError("provider_error")
-    for model in _model_chain(config):
+    for model in chain:
         try:
             yield from _stream_once(config, model, messages)
             return
@@ -1035,6 +1082,8 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
                 except AIError as retry_exc:
                     exc = retry_exc
             last_error = exc
+            if exc.category == "model_retired":
+                _record_dead_model(model)
             _record_ai_error(exc.category, exc.http_status)
             if exc.category in _FALLBACK_CATEGORIES:
                 continue
