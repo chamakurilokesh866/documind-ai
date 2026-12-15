@@ -70,7 +70,7 @@ class TestV12Studios(unittest.TestCase):
                         "UPI is an instant payment system in India.",
                         0, {})]
         health = RagWebApp(HybridRetriever(chunks)).health()
-        self.assertEqual(health["version"], "v12")
+        self.assertEqual(health["version"], "v13")
         features = health["features"]
         self.assertIn("image", features["studios"])
         self.assertIs(features["pinned_chats"], True)
