@@ -1,5 +1,5 @@
 {
-  "description": "Retrieval evaluation set over the world/Berlin corpus + datasets. expected_source is the document/dataset that should be retrieved; null means out of corpus and the system must abstain. Includes EN/DE, typo, dataset, world-knowledge and source-filter questions.",
+  "description": "Retrieval evaluation set over the world/Berlin corpus + datasets. expected_source is the document/dataset that should be retrieved; null means out of corpus and the system must abstain. Includes EN/DE, typo, dataset, world-knowledge, mathematics, economics, psychology, Europe, India/Telangana, programming/data-science, German-learning, study-skills and source-filter questions. Author-labelled sample set, not a general accuracy claim.",
   "questions": [
     {
       "expected_source": "werkstudent-basics.md",
@@ -195,6 +195,211 @@
     },
     {
       "question": "What are tomorrow's winning lottery numbers?",
+      "language": "en",
+      "expected_source": null
+    },
+    {
+      "question": "What is a prime number and is 1 prime?",
+      "language": "en",
+      "expected_source": "mathematics-and-logic.md"
+    },
+    {
+      "question": "How does the quadratic formula solve an equation and what is the discriminant?",
+      "language": "en",
+      "expected_source": "mathematics-and-logic.md"
+    },
+    {
+      "question": "Was ist der Satz des Pythagoras im rechtwinkligen Dreieck?",
+      "language": "de",
+      "expected_source": "mathematics-and-logic.md"
+    },
+    {
+      "question": "What is the difference between mean median and mode?",
+      "language": "en",
+      "expected_source": "mathematics-and-logic.md"
+    },
+    {
+      "question": "How do supply and demand determine the equilibrium price?",
+      "language": "en",
+      "expected_source": "economics-and-business.md"
+    },
+    {
+      "question": "Was macht die Europäische Zentralbank und was ist Inflation?",
+      "language": "de",
+      "expected_source": "economics-and-business.md"
+    },
+    {
+      "question": "What is a minimum viable product MVP and product-market fit?",
+      "language": "en",
+      "expected_source": "economics-and-business.md"
+    },
+    {
+      "question": "What is compound interest and diversification in investing?",
+      "language": "en",
+      "expected_source": "economics-and-business.md"
+    },
+    {
+      "question": "Why does spaced repetition improve long-term memory retention?",
+      "language": "en",
+      "expected_source": "psychology-and-learning.md"
+    },
+    {
+      "question": "What is confirmation bias and the availability heuristic?",
+      "language": "en",
+      "expected_source": "psychology-and-learning.md"
+    },
+    {
+      "question": "Was sind die Big Five Persönlichkeitsmerkmale?",
+      "language": "de",
+      "expected_source": "psychology-and-learning.md"
+    },
+    {
+      "question": "How do habits form with cue routine and reward?",
+      "language": "en",
+      "expected_source": "psychology-and-learning.md"
+    },
+    {
+      "question": "What are the capitals of Poland Czechia and Austria?",
+      "language": "en",
+      "expected_source": "geography-europe.md"
+    },
+    {
+      "question": "Welche Flüsse fließen durch Deutschland Rhein Donau und Elbe?",
+      "language": "de",
+      "expected_source": "geography-europe.md"
+    },
+    {
+      "question": "How many Bundesländer does Germany have and which state is largest?",
+      "language": "en",
+      "expected_source": "geography-europe.md"
+    },
+    {
+      "question": "What is the Schengen Area and which currency do Germany and France use?",
+      "language": "en",
+      "expected_source": "geography-europe.md"
+    },
+    {
+      "question": "When was Telangana formed and what is Hyderabad known for?",
+      "language": "en",
+      "expected_source": "india-and-telangana.md"
+    },
+    {
+      "question": "What is the Charminar and which language is spoken in Telangana?",
+      "language": "en",
+      "expected_source": "india-and-telangana.md"
+    },
+    {
+      "question": "Wann wurde Indien unabhängig und was ist die Hauptstadt?",
+      "language": "de",
+      "expected_source": "india-and-telangana.md"
+    },
+    {
+      "question": "What is a blocked account Sperrkonto for Indian students in Germany?",
+      "language": "en",
+      "expected_source": "india-and-telangana.md"
+    },
+    {
+      "question": "What is the difference between a Python list tuple dictionary and set?",
+      "language": "en",
+      "expected_source": "programming-and-data-science.md"
+    },
+    {
+      "question": "How do SQL JOIN and GROUP BY work in a database query?",
+      "language": "en",
+      "expected_source": "programming-and-data-science.md"
+    },
+    {
+      "question": "Was ist Overfitting beim maschinellen Lernen und wie hilft ein Train-Test-Split?",
+      "language": "de",
+      "expected_source": "programming-and-data-science.md"
+    },
+    {
+      "question": "What are precision recall and the F1 score in classification?",
+      "language": "en",
+      "expected_source": "programming-and-data-science.md"
+    },
+    {
+      "question": "In German A1 grammar, when does der change to den in the accusative case?",
+      "language": "en",
+      "expected_source": "german-language-learning.md"
+    },
+    {
+      "question": "Was bedeutet halb acht und wie fragt man nach der Uhrzeit?",
+      "language": "de",
+      "expected_source": "german-language-learning.md"
+    },
+    {
+      "question": "Where does the conjugated verb stand in a German main clause with a modal verb?",
+      "language": "en",
+      "expected_source": "german-language-learning.md"
+    },
+    {
+      "question": "How do you introduce yourself in German ich heiße ich komme aus ich wohne?",
+      "language": "en",
+      "expected_source": "german-language-learning.md"
+    },
+    {
+      "question": "What is the Pomodoro technique for focused study intervals?",
+      "language": "en",
+      "expected_source": "study-skills-and-exams.md"
+    },
+    {
+      "question": "Wie viele ECTS Credits hat ein volles Studienjahr in Europa?",
+      "language": "de",
+      "expected_source": "study-skills-and-exams.md"
+    },
+    {
+      "question": "What is plagiarism and why do citations and paraphrasing matter?",
+      "language": "en",
+      "expected_source": "study-skills-and-exams.md"
+    },
+    {
+      "question": "What is the STAR method Situation Task Action Result in interviews?",
+      "language": "en",
+      "expected_source": "interview_qa.jsonl"
+    },
+    {
+      "question": "What is 15 percent of 240 worked out step by step?",
+      "language": "en",
+      "expected_source": "math_qa.jsonl"
+    },
+    {
+      "question": "What does Fahrkarte mean in English train ticket vocabulary?",
+      "language": "en",
+      "expected_source": "german_vocab_2.csv"
+    },
+    {
+      "question": "What is a p-value and a confidence interval in statistics?",
+      "language": "en",
+      "expected_source": "data_science_qa.jsonl"
+    },
+    {
+      "question": "What is the current Bitcoin price in euros right now?",
+      "language": "en",
+      "expected_source": null
+    },
+    {
+      "question": "Who will win the next Formula 1 race this Sunday?",
+      "language": "en",
+      "expected_source": null
+    },
+    {
+      "question": "Wie backe ich eine Schwarzwälder Kirschtorte Schritt für Schritt?",
+      "language": "de",
+      "expected_source": null
+    },
+    {
+      "question": "What is my landlord's private mobile phone number?",
+      "language": "en",
+      "expected_source": null
+    },
+    {
+      "question": "Which horse should I bet on tomorrow to win money?",
+      "language": "en",
+      "expected_source": null
+    },
+    {
+      "question": "What are the exact lyrics of the newest chart song?",
       "language": "en",
       "expected_source": null
     }
