@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .ingest import Chunk
+from .model import ModelArtefact, default_model
 from .text import expand_query, fuzzy_corrections, normalize, tokenize
 
 
@@ -154,9 +155,29 @@ class HybridRetriever:
         {"skills", "required", "role", "company", "fintech"}
     )
 
-    def __init__(self, chunks: list[Chunk]):
+    # Documind-1B learned weights are a gentle nudge, never a
+    # ranking override: at most +4% fused score from term weights,
+    # and only strong learned expansions join the query.
+    TERM_WEIGHT_BOOST_CAP = 0.04
+    EXPANSION_MIN_WEIGHT = 0.34
+    EXPANSIONS_PER_TERM = 2
+
+    def __init__(
+        self, chunks: list[Chunk],
+        model: ModelArtefact | dict | None = None,
+    ):
+        """``model``: None loads the shipped Documind-1B artefact;
+        pass ``{}`` to disable learned weights (plain BM25+TF-IDF,
+        used by training itself), or a ModelArtefact/dict to apply
+        a specific artefact."""
         if not chunks:
             raise ValueError("Cannot build a retriever over zero chunks")
+        if model is None:
+            self.model = default_model()
+        elif isinstance(model, dict):
+            self.model = ModelArtefact.from_dict(model) if model else None
+        else:
+            self.model = model
         self.chunks = chunks
         self.bm25 = BM25(chunks)
         self.tfidf = Tfidf(chunks)
@@ -179,6 +200,21 @@ class HybridRetriever:
         """
         terms = expand_query(query)
         seen = set(terms)
+        # Documind-1B learned expansions: terms that co-occurred with
+        # this question term in training answers (see rag/train.py).
+        if self.model and self.model.expansions:
+            for token in tokenize(query):
+                added = 0
+                for target, weight in self.model.expansions.get(token, []):
+                    if added >= self.EXPANSIONS_PER_TERM:
+                        break
+                    if weight < self.EXPANSION_MIN_WEIGHT:
+                        continue
+                    if target in seen or target not in self.vocabulary:
+                        continue
+                    seen.add(target)
+                    terms.append(target)
+                    added += 1
         corrections: list[str] = []
         for token in tokenize(query):
             for correction in fuzzy_corrections(token, self.vocabulary):
@@ -267,10 +303,19 @@ class HybridRetriever:
                 if structured_intent and chunk_text.startswith("role:")
                 else 1.0
             )
+            term_weight_boost = 1.0
+            if self.model and self.model.term_weights:
+                learned = sum(
+                    self.model.term_weights.get(term, 0.0)
+                    for term in matched
+                )
+                term_weight_boost = 1.0 + min(
+                    self.TERM_WEIGHT_BOOST_CAP, 0.01 * learned
+                )
             results.append(
                 SearchResult(
                     chunk=self.chunks[doc_index],
-                    score=fused_score * boost * phrase_boost * definition_boost * structured_boost * (
+                    score=fused_score * boost * phrase_boost * definition_boost * structured_boost * term_weight_boost * (
                         self.DATASET_PRIOR
                         if self.chunks[doc_index].metadata.get("kind") == "dataset"
                         else 1.25  # the user's own uploads (CV etc.) first

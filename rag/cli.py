@@ -1,4 +1,4 @@
-"""Command-line interface: ask / ingest / eval / datasets / serve."""
+"""Command-line interface: ask / ingest / eval / datasets / train / serve."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from .answer import answer_question, env_llm_config
 from .evaluate import load_questions, run_evaluation
 from .ingest import ingest_many, load_many
+from .model import DEFAULT_MODEL_PATH, MODEL_NAME, default_model
 from .retrieval import HybridRetriever
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -123,6 +124,12 @@ def _cmd_serve_info(args: argparse.Namespace) -> int:
     stats = _source_stats(args)
     info = {
         "name": "DocuMind AI",
+        "model": MODEL_NAME,
+        "model_artefact": (
+            f"v{default_model().version} "
+            f"(threshold {default_model().abstention_threshold})"
+            if default_model() else "not loaded (built-in defaults)"
+        ),
         "corpus": str(args.corpus),
         "datasets": str(args.datasets),
         "sources": len(stats),
@@ -139,6 +146,44 @@ def _cmd_serve_info(args: argparse.Namespace) -> int:
     else:
         for key, value in info.items():
             print(f"{key}: {value}")
+    return 0
+
+
+def _cmd_train(args: argparse.Namespace) -> int:
+    from .train import train
+
+    artefact = train(
+        args.corpus, args.datasets or None, args.questions,
+        output_path=args.output or None,
+    )
+    counts = artefact["training_counts"]
+    calibration = counts["calibration"]
+    if args.json:
+        print(json.dumps({
+            "model": artefact["model"],
+            "version": artefact["version"],
+            "output": str(args.output or DEFAULT_MODEL_PATH),
+            "abstention_threshold": artefact["abstention_threshold"],
+            "term_weights": len(artefact["term_weights"]),
+            "expansions": len(artefact["expansions"]),
+            "training_counts": counts,
+        }, indent=2))
+    else:
+        print(f"Trained {artefact['model']} v{artefact['version']} "
+              f"-> {args.output or DEFAULT_MODEL_PATH}")
+        print("  (learned retrieval weights + abstention calibration; "
+              "not a neural language model — see rag/train.py)")
+        print(f"  chunks={counts['chunks']} sources={counts['sources']} "
+              f"qa_pairs={counts['qa_pairs']} "
+              f"(jsonl={counts['jsonl_qa_pairs']}, squad={counts['squad_qa_pairs']})")
+        print(f"  term_weights={len(artefact['term_weights'])} "
+              f"expansions={len(artefact['expansions'])}")
+        print(f"  abstention_threshold={artefact['abstention_threshold']} "
+              f"({calibration['method']}; "
+              f"answerable={calibration['answerable']}, "
+              f"unanswerable={calibration['unanswerable']}, "
+              f"false_abstentions={calibration['false_abstentions_at_threshold']}, "
+              f"abstention_accuracy={calibration['abstention_accuracy_at_threshold']})")
     return 0
 
 
@@ -199,6 +244,17 @@ def build_parser() -> argparse.ArgumentParser:
     serve_info = sub.add_parser("serve-info", help="show runtime configuration")
     common(serve_info)
     serve_info.set_defaults(func=_cmd_serve_info)
+
+    train_parser = sub.add_parser(
+        "train",
+        help="train Documind-1B (learned retrieval weights + "
+             "abstention calibration) and write data/model/documind-1b.json",
+    )
+    train_parser.add_argument("--questions", default=str(DEFAULT_QUESTIONS))
+    train_parser.add_argument("--output", default=None,
+                              help="artefact path (default: data/model/documind-1b.json)")
+    common(train_parser)
+    train_parser.set_defaults(func=_cmd_train)
 
     serve = sub.add_parser("serve", help="start the web UI + JSON API")
     serve.add_argument("--host", default="127.0.0.1")

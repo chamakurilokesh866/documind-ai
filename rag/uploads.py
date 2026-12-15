@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
 
-from .ingest import Chunk, Document, chunk_document
+from .ingest import Chunk, Document, chunk_document, is_squad_payload, squad_documents
 from .retrieval import HybridRetriever
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB per file
@@ -43,6 +43,12 @@ SESSION_TTL_SECONDS = 2 * 60 * 60
 MAX_SESSIONS = 50
 MAX_DOCS_PER_SESSION = 20
 MAX_CHUNKS_PER_SESSION = 2000
+# DOCX zip-bomb guards: a real .docx has a handful of entries and a
+# document.xml well under a few MB uncompressed.
+MAX_DOCX_ENTRIES = 500
+MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_DOCX_ENTRY_BYTES = 20 * 1024 * 1024
+MAX_FILENAME_CHARS = 120
 
 TEXT_SUFFIXES = {".txt", ".md", ".csv", ".json", ".jsonl"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
@@ -60,14 +66,84 @@ def valid_session_id(session_id: object) -> bool:
 
 
 def safe_filename(filename: object) -> str:
-    """Basename only, no path traversal, sane length and characters."""
+    """Basename only, no path traversal, sane length and characters.
+
+    Strips directory components (``../../etc/passwd.txt`` ->
+    ``passwd.txt``), control characters and anything outside a small
+    allowlist, and caps the length while preserving the suffix so
+    the file type survives truncation.
+    """
     if not isinstance(filename, str) or not filename.strip():
         raise UploadError("Field 'filename' must be a non-empty string.")
     name = Path(filename.strip().replace("\\", "/")).name
+    name = "".join(ch for ch in name if ord(ch) >= 32 and ord(ch) != 127)
     name = re.sub(r"[^A-Za-z0-9._ ()-]", "_", name).strip(" .")
+    name = re.sub(r"\.{2,}", ".", name)  # no ".." sequences left
     if not name:
         raise UploadError("Filename is not usable.")
-    return name[:120]
+    if len(name) > MAX_FILENAME_CHARS:
+        suffix = Path(name).suffix
+        stem = name[: MAX_FILENAME_CHARS - len(suffix)].rstrip(" .")
+        name = (stem or "file") + suffix
+    return name
+
+
+# Magic-byte signatures per image suffix. The extension alone is
+# never trusted: a renamed executable must not pass as an image/PDF.
+_IMAGE_SIGNATURES: dict[str, tuple[bytes, ...]] = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".bmp": (b"BM",),
+    ".tif": (b"II*\x00", b"MM\x00*"),
+    ".tiff": (b"II*\x00", b"MM\x00*"),
+}
+
+
+def _signature_matches(data: bytes, signatures: tuple[bytes, ...]) -> bool:
+    # Accept a truncated-but-consistent prefix (tiny test fixtures,
+    # partial headers) but never a contradicting one.
+    return any(
+        data[: len(sig)] == sig[: len(data)] and len(data) >= min(4, len(sig))
+        for sig in signatures
+    )
+
+
+def validate_upload_bytes(filename: str, data: bytes) -> None:
+    """Extension allowlist + magic-byte check. Raises UploadError.
+
+    Text formats must decode as UTF-8 (BOM allowed); binary formats
+    must carry their real signature. This runs before any parsing,
+    so a mislabelled file is rejected cheaply and generically.
+    """
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise UploadError(
+            f"Unsupported file type '{suffix or filename}'. Supported: "
+            "PDF, DOCX, TXT, MD, CSV, JSON, JSONL and images (OCR)."
+        )
+    if not data:
+        raise UploadError("That file is empty.")
+    if suffix == ".pdf":
+        if not data.startswith(b"%PDF-"):
+            raise UploadError("That file does not look like a PDF.")
+    elif suffix == ".docx":
+        if not data.startswith(b"PK\x03\x04"):
+            raise UploadError("That file does not look like a .docx document.")
+    elif suffix == ".webp":
+        if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+            raise UploadError("That file does not look like a WebP image.")
+    elif suffix in IMAGE_SUFFIXES:
+        if not _signature_matches(data, _IMAGE_SIGNATURES.get(suffix, ())):
+            raise UploadError("That file does not look like the image type it claims to be.")
+    else:  # text formats
+        try:
+            data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise UploadError(
+                "That file is not valid UTF-8 text. Re-save it as UTF-8 and try again."
+            ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +364,7 @@ def extract_pdf_text(data: bytes) -> str:
 
     Returns "" for scanned/image-only PDFs — the signal to run OCR.
     """
-    if not data.startswith(b"%PDF"):
+    if not data.startswith(b"%PDF-"):
         raise UploadError("That file does not look like a PDF.")
     streams: list[bytes] = []
     for raw in _STREAM_RE.findall(data):
@@ -324,6 +400,14 @@ def extract_docx_text(data: bytes) -> str:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
         raise UploadError("That file does not look like a .docx document.") from exc
+    infos = archive.infolist()
+    if len(infos) > MAX_DOCX_ENTRIES:
+        raise UploadError("That .docx file has too many parts to process safely.")
+    total_uncompressed = sum(info.file_size for info in infos)
+    if total_uncompressed > MAX_DOCX_UNCOMPRESSED_BYTES or any(
+        info.file_size > MAX_DOCX_ENTRY_BYTES for info in infos
+    ):
+        raise UploadError("That .docx file expands to too much data to process safely.")
     names = [
         name for name in archive.namelist()
         if name == "word/document.xml"
@@ -375,18 +459,14 @@ def extract_upload_text(filename: str, data: bytes) -> str:
     means "no extractable text" (scanned PDF / image) -> OCR path.
     """
     suffix = Path(filename).suffix.lower()
+    validate_upload_bytes(filename, data)
     if suffix in IMAGE_SUFFIXES:
         return ""
     if suffix == ".pdf":
         return extract_pdf_text(data)
     if suffix == ".docx":
         return extract_docx_text(data)
-    if suffix not in TEXT_SUFFIXES:
-        raise UploadError(
-            f"Unsupported file type '{suffix or filename}'. Supported: "
-            "PDF, DOCX, TXT, MD, CSV, JSON, JSONL and images (OCR)."
-        )
-    raw = data.decode("utf-8-sig", errors="replace")
+    raw = data.decode("utf-8-sig")
     if suffix == ".csv":
         rows = list(csv.DictReader(io.StringIO(raw)))
         return _records_text(rows) or raw.strip()
@@ -404,6 +484,15 @@ def extract_upload_text(filename: str, data: bytes) -> str:
             payload = json.loads(raw)
         except ValueError:
             return raw.strip()
+        if is_squad_payload(payload):
+            # SQuAD upload: deduped contexts + QA records, rendered
+            # as indexable text (smaller caps than dataset-folder
+            # ingestion; the session text cap applies on top).
+            documents = squad_documents(
+                payload, source=filename, kind="upload",
+                max_contexts=500, max_qa=1000,
+            )
+            return "\n\n".join(doc.text for doc in documents).strip()
         if isinstance(payload, list):
             return _records_text(payload)
         if isinstance(payload, dict):

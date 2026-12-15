@@ -1,0 +1,134 @@
+"""Documind-1B artefact loading.
+
+Documind-1B is *not* a neural language model. It is a small JSON
+artefact of statistics learned from QA data by ``rag/train.py``
+(term weights, query-expansion weights and a calibrated abstention
+threshold) that the BM25 + TF-IDF retriever and the confidence gate
+apply at runtime. See ``rag/train.py`` for the honest description of
+what is learned and how.
+
+The shipped artefact lives at ``data/model/documind-1b.json`` and can
+be regenerated with ``python -m rag train``. Set the environment
+variable ``DOCUMIND_MODEL_PATH`` to load a different artefact, or to
+an empty string to disable the artefact entirely (plain v2 behaviour).
+A missing or malformed artefact is never fatal: the system falls
+back to the built-in defaults.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MODEL_NAME = "Documind-1B"
+MODEL_ID = "documind-1b"
+COMING_SOON_MODELS = {"documind-2b": "Documind-2B", "documind-3b": "Documind-3B"}
+
+DEFAULT_MODEL_PATH = (
+    Path(__file__).resolve().parent.parent / "data" / "model" / "documind-1b.json"
+)
+
+# Built-in abstention threshold, used when no artefact is present.
+DEFAULT_ABSTENTION_THRESHOLD = 0.32
+
+
+@dataclass(frozen=True)
+class ModelArtefact:
+    """Learned retrieval/calibration statistics (see rag/train.py)."""
+
+    model: str = MODEL_NAME
+    version: str = "0"
+    abstention_threshold: float = DEFAULT_ABSTENTION_THRESHOLD
+    term_weights: dict = field(default_factory=dict)
+    expansions: dict = field(default_factory=dict)
+    training_counts: dict = field(default_factory=dict)
+    trained_at: str = ""
+
+    @classmethod
+    def from_dict(cls, payload: object) -> "ModelArtefact | None":
+        if not isinstance(payload, dict):
+            return None
+        try:
+            threshold = float(payload.get("abstention_threshold",
+                                          DEFAULT_ABSTENTION_THRESHOLD))
+        except (TypeError, ValueError):
+            return None
+        if not 0.0 < threshold < 1.0:
+            return None
+        term_weights = payload.get("term_weights") or {}
+        expansions = payload.get("expansions") or payload.get("synonym_weights") or {}
+        if not isinstance(term_weights, dict) or not isinstance(expansions, dict):
+            return None
+        clean_weights = {}
+        for term, weight in term_weights.items():
+            try:
+                clean_weights[str(term)] = max(0.0, min(1.0, float(weight)))
+            except (TypeError, ValueError):
+                continue
+        clean_expansions: dict[str, list[tuple[str, float]]] = {}
+        for term, targets in expansions.items():
+            if not isinstance(targets, list):
+                continue
+            cleaned = []
+            for target in targets:
+                # Artefact shape: [term, weight] pairs (or bare terms).
+                if isinstance(target, (list, tuple)) and len(target) == 2:
+                    name, weight = target
+                else:
+                    name, weight = target, 0.5
+                try:
+                    cleaned.append((str(name), max(0.0, min(1.0, float(weight)))))
+                except (TypeError, ValueError):
+                    continue
+            if cleaned:
+                clean_expansions[str(term)] = cleaned
+        return cls(
+            model=str(payload.get("model") or MODEL_NAME),
+            version=str(payload.get("version") or "0"),
+            abstention_threshold=threshold,
+            term_weights=clean_weights,
+            expansions=clean_expansions,
+            training_counts=payload.get("training_counts") or {},
+            trained_at=str(payload.get("trained_at") or ""),
+        )
+
+
+def load_model(path: str | Path | None = None) -> ModelArtefact | None:
+    """Load an artefact from ``path`` (default: env var or shipped file).
+
+    Returns None when disabled, missing or malformed — callers then
+    use built-in defaults, so a bad artefact can never break serving.
+    """
+    if path is None:
+        env_path = os.environ.get("DOCUMIND_MODEL_PATH")
+        if env_path is not None:
+            if not env_path.strip():
+                return None  # explicitly disabled
+            path = env_path
+        else:
+            path = DEFAULT_MODEL_PATH
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return ModelArtefact.from_dict(payload)
+
+
+_CACHED: ModelArtefact | None = None
+_CACHE_LOADED = False
+
+
+def default_model() -> ModelArtefact | None:
+    """The shipped artefact, loaded once per process."""
+    global _CACHED, _CACHE_LOADED
+    if not _CACHE_LOADED:
+        _CACHED = load_model()
+        _CACHE_LOADED = True
+    return _CACHED
+
+
+def calibrated_threshold() -> float:
+    model = default_model()
+    return model.abstention_threshold if model else DEFAULT_ABSTENTION_THRESHOLD

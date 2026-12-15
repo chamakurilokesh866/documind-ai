@@ -7,6 +7,12 @@ Supported inputs, all standard-library:
   term/definition and generic key/value shapes)
 - ``.csv`` one row per record, rendered column-aware
   (``term: X. translation: Y. example: Z``)
+- SQuAD-format ``.json`` (detected by structure, not filename):
+  ``{"data": [{"title": ..., "paragraphs": [{"context": ...,
+  "qas": [{"question": ..., "answers": [{"text": ...}],
+  "is_impossible": bool}]}]}]}`` — unique contexts become documents
+  and answerable QA pairs become question/answer records. See
+  ``docs/DATASETS.md`` for the Kaggle SQuAD download steps.
 
 Dataset records keep ``dataset`` (file stem) and ``row_id`` metadata so
 citations can name the exact dataset file and row they came from.
@@ -115,6 +121,140 @@ def _record_text(record: dict) -> tuple[str, str]:
     return heading, ". ".join(parts) + ("." if parts else "")
 
 
+# Caps for SQuAD ingestion: the full Kaggle SQuAD train set has
+# ~19k paragraphs / ~88k questions, which would swamp this small
+# in-memory index. Ingestion is deterministic (file order), so the
+# caps simply take the first N unique contexts / QA pairs. Raise
+# them here if you run a bigger host. See docs/DATASETS.md.
+MAX_SQUAD_CONTEXTS = 2000
+MAX_SQUAD_QA = 5000
+
+
+def is_squad_payload(payload: object) -> bool:
+    """True when ``payload`` has the SQuAD structure (any filename).
+
+    Detection is structural: a dict whose ``data`` is a list of
+    articles, each with a ``paragraphs`` list whose entries carry a
+    string ``context``. A top-level list of articles is also accepted.
+    """
+    articles = payload.get("data") if isinstance(payload, dict) else payload
+    if not isinstance(articles, list) or not articles:
+        return False
+    checked = 0
+    for article in articles[:5]:
+        if not isinstance(article, dict):
+            return False
+        paragraphs = article.get("paragraphs")
+        if not isinstance(paragraphs, list) or not paragraphs:
+            return False
+        for paragraph in paragraphs[:3]:
+            if not isinstance(paragraph, dict):
+                return False
+            if not isinstance(paragraph.get("context"), str):
+                return False
+            checked += 1
+    return checked > 0
+
+
+def squad_qa_pairs(payload: object, *, limit: int | None = None) -> list[dict]:
+    """Flatten SQuAD into QA dicts (question/answer/title/is_impossible)."""
+    articles = payload.get("data") if isinstance(payload, dict) else payload
+    pairs: list[dict] = []
+    if not isinstance(articles, list):
+        return pairs
+    for article in articles:
+        if not isinstance(article, dict):
+            continue
+        title = str(article.get("title") or "SQuAD")
+        for paragraph in article.get("paragraphs") or []:
+            if not isinstance(paragraph, dict):
+                continue
+            context = str(paragraph.get("context") or "").strip()
+            for qa in paragraph.get("qas") or []:
+                if not isinstance(qa, dict):
+                    continue
+                question = str(qa.get("question") or "").strip()
+                if not question:
+                    continue
+                answers = qa.get("answers") or []
+                answer = ""
+                if answers and isinstance(answers[0], dict):
+                    answer = str(answers[0].get("text") or "").strip()
+                pairs.append({
+                    "question": question,
+                    "answer": answer,
+                    "title": title,
+                    "context": context,
+                    "is_impossible": bool(qa.get("is_impossible")) or not answer,
+                })
+                if limit is not None and len(pairs) >= limit:
+                    return pairs
+    return pairs
+
+
+def squad_documents(
+    payload: object, *, source: str, kind: str = "dataset",
+    max_contexts: int = MAX_SQUAD_CONTEXTS, max_qa: int = MAX_SQUAD_QA,
+) -> list[Document]:
+    """SQuAD -> documents: deduped contexts + answerable QA records.
+
+    Context documents carry the evidence text (citable); QA records
+    help question-phrased queries match. Unanswerable
+    (``is_impossible``) questions have no answer text to index, so
+    they are skipped here (training uses them as abstention examples).
+    """
+    articles = payload.get("data") if isinstance(payload, dict) else payload
+    documents: list[Document] = []
+    if not isinstance(articles, list):
+        return documents
+    seen_contexts: set[str] = set()
+    context_count = 0
+    qa_count = 0
+    for article in articles:
+        if not isinstance(article, dict):
+            continue
+        title = str(article.get("title") or "SQuAD").replace("_", " ").strip()
+        for paragraph in article.get("paragraphs") or []:
+            if not isinstance(paragraph, dict):
+                continue
+            context = str(paragraph.get("context") or "").strip()
+            if context and context not in seen_contexts \
+                    and context_count < max_contexts:
+                seen_contexts.add(context)
+                context_count += 1
+                documents.append(Document(
+                    source=source,
+                    title=title,
+                    text=f"# {title}\n\n{context}",
+                    metadata={"dataset": Path(source).stem,
+                              "row_id": context_count, "kind": kind,
+                              "squad": "context"},
+                ))
+            for qa in paragraph.get("qas") or []:
+                if qa_count >= max_qa or not isinstance(qa, dict):
+                    continue
+                if qa.get("is_impossible"):
+                    continue
+                question = str(qa.get("question") or "").strip()
+                answers = qa.get("answers") or []
+                answer = ""
+                if answers and isinstance(answers[0], dict):
+                    answer = str(answers[0].get("text") or "").strip()
+                if not question or not answer:
+                    continue
+                qa_count += 1
+                documents.append(Document(
+                    source=source,
+                    title=title,
+                    text=(f"# {title}\n\n## {question}\n\n"
+                          f"Question: {question} Answer: {answer}"),
+                    metadata={"dataset": Path(source).stem,
+                              "row_id": qa_count, "kind": kind,
+                              "squad": "qa"},
+                ))
+    return documents
+
+
 def _dataset_documents(path: Path, records: list[dict], kind: str) -> list[Document]:
     documents: list[Document] = []
     dataset = path.stem
@@ -149,6 +289,8 @@ def _load_file(path: Path, kind: str) -> list[Document]:
         return _dataset_documents(path, records, "dataset")
     if suffix == ".json":
         payload = json.loads(raw)
+        if is_squad_payload(payload):
+            return squad_documents(payload, source=path.name, kind="dataset")
         if isinstance(payload, list):
             return _dataset_documents(path, payload, "dataset")
         if isinstance(payload, dict):

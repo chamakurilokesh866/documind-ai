@@ -10,8 +10,21 @@ API:
 - ``GET  /``                     the app
 - ``GET  /api/health``           status, corpus size, feature flags
 - ``GET  /api/sources``          corpus/dataset sources (+ session uploads)
-- ``POST /api/ask``              {question, top_k, source, session_id, history, images}
+- ``POST /api/ask``              {question, model, top_k, source, session_id, history, images}
 - ``POST /api/ask/stream``       same body, SSE meta/delta/done events
+
+``model`` selects the Documind model: only ``documind-1b``
+(case-insensitive; missing defaults to it) is available;
+``documind-2b`` / ``documind-3b`` return HTTP 400 "coming soon" and
+unknown models return HTTP 400. ``GET /api/health`` reports the
+model and feature flags for the UI.
+
+Security: every response carries CSP + hardening headers (see
+``SECURITY_HEADERS``), requests are rate-limited per client IP
+(ask/stream 30/min, upload 10/min, general 120/min -> HTTP 429),
+bodies are size-capped, errors are generic JSON (no stack traces,
+no key echo), and CORS is same-origin only (no
+``Access-Control-Allow-Origin`` is ever emitted; OPTIONS -> 405).
 - ``POST /api/upload``           {session_id, filename, content_base64 | text}
 - ``DELETE /api/session``        ?session_id=... clears uploads
 - ``POST /api/session/clear``    {session_id}
@@ -31,6 +44,7 @@ import gzip
 import hashlib
 import html
 import json
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -49,6 +63,7 @@ from .answer import (
     stream_llm_text,
 )
 from .images import search_images, wants_images
+from .model import COMING_SOON_MODELS, MODEL_ID, MODEL_NAME
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
@@ -61,6 +76,7 @@ from .uploads import (
     extract_upload_text,
     safe_filename,
     valid_session_id,
+    validate_upload_bytes,
 )
 
 MAX_ASK_BODY_BYTES = 128 * 1024
@@ -68,6 +84,126 @@ MAX_ASK_BODY_BYTES = 128 * 1024
 MAX_UPLOAD_BODY_BYTES = int(MAX_UPLOAD_BYTES * 1.4) + 64 * 1024
 MAX_QUESTION_CHARS = 2000
 UPLOADS_SOURCE = "__uploads__"
+
+# Content-Security-Policy. The UI is one embedded HTML file with
+# inline <script>/<style>, so script-src/style-src need
+# 'unsafe-inline' (a nonce would require templating the embedded
+# page per request; user/document text is rendered via textContent,
+# never innerHTML, which is the actual XSS boundary). Everything
+# else is tight: only jsdelivr may serve scripts/workers (the lazily
+# loaded tesseract.js / pdf.js OCR libraries), tessdata may serve
+# OCR language data to the worker, and img-src allows https: because
+# Openverse thumbnails come from arbitrary source hosts (Wikimedia,
+# Flickr, WordPress, Pexels, ...) — images cannot execute script,
+# and restricting to a host list would break legitimate thumbnails.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https:; "
+    "font-src 'self' data:; "
+    "connect-src 'self' https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; "
+    "worker-src 'self' blob: https://cdn.jsdelivr.net; "
+    "media-src 'self' blob:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+# Per-IP fixed-window rate limits (requests per minute).
+DEFAULT_RATE_LIMITS = {"ask": 30, "upload": 10, "general": 120}
+
+
+class RateLimiter:
+    """Thread-safe in-memory per-IP rate limiter (fixed 60s windows).
+
+    Limits and clock are injectable for tests; ``reset()`` clears all
+    counters. ``check`` returns ``(allowed, retry_after_seconds)``.
+    """
+
+    def __init__(self, limits: dict | None = None, *, window_seconds: float = 60.0,
+                 clock=time.monotonic):
+        self.limits = dict(limits or DEFAULT_RATE_LIMITS)
+        self.window_seconds = window_seconds
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._buckets: dict[tuple[str, str], tuple[float, int]] = {}
+
+    def check(self, client: str, bucket: str) -> tuple[bool, int]:
+        limit = self.limits.get(bucket)
+        if limit is None:
+            return True, 0
+        now = self._clock()
+        key = (client, bucket)
+        with self._lock:
+            window_start, count = self._buckets.get(key, (now, 0))
+            if now - window_start >= self.window_seconds:
+                window_start, count = now, 0
+            count += 1
+            self._buckets[key] = (window_start, count)
+            # Opportunistic cleanup so the dict cannot grow unbounded.
+            if len(self._buckets) > 4096:
+                self._buckets = {
+                    k: v for k, v in self._buckets.items()
+                    if now - v[0] < self.window_seconds
+                }
+            if count > limit:
+                retry = int(self.window_seconds - (now - window_start)) + 1
+                return False, max(retry, 1)
+            return True, 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._buckets.clear()
+
+
+def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
+    """Resolve the requested Documind model (interface contract).
+
+    Missing model defaults to Documind-1B (back-compat). Only
+    ``documind-1b`` (case-insensitive) is available; 2B/3B are
+    "coming soon" (HTTP 400, friendly JSON); anything else is an
+    unknown-model 400.
+    """
+    raw = payload.get("model")
+    if raw is None:
+        return MODEL_ID, None
+    if not isinstance(raw, str) or not raw.strip():
+        return None, (400, {
+            "error": f"Unknown model. Available model: {MODEL_NAME} ({MODEL_ID}).",
+            "code": "unknown_model",
+        })
+    model_id = raw.strip().lower()
+    if model_id == MODEL_ID:
+        return MODEL_ID, None
+    if model_id in COMING_SOON_MODELS:
+        name = COMING_SOON_MODELS[model_id]
+        return None, (400, {
+            "error": (
+                f"{name} is coming soon and is not available yet. "
+                f"Please use {MODEL_NAME} ({MODEL_ID}) for now."
+            ),
+            "code": "model_coming_soon",
+            "model": name,
+        })
+    return None, (400, {
+        "error": (
+            f"Unknown model '{raw.strip()[:64]}'. "
+            f"Available model: {MODEL_NAME} ({MODEL_ID})."
+        ),
+        "code": "unknown_model",
+    })
 
 
 def escape_html(text: str) -> str:
@@ -90,6 +226,10 @@ class RagWebApp:
         # regenerate) answer instantly.
         self._cache: dict[str, tuple[float, dict]] = {}
         self._cache_lock = threading.Lock()
+        # Per-IP rate limiting (enforced in the HTTP handler, where
+        # the client address is known). Tests may tighten
+        # ``app.rate_limiter.limits`` or call ``.reset()``.
+        self.rate_limiter = RateLimiter()
 
     @classmethod
     def from_directories(
@@ -108,13 +248,16 @@ class RagWebApp:
     def health(self) -> dict:
         return {
             "status": "ok",
+            "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
             "sources": self._sources,
             "features": {
+                "model": MODEL_NAME,
+                "ai_configured": env_llm_config() is not None,
                 "upload": True,
                 "ocr": "browser",
-                "ai_configured": env_llm_config() is not None,
+                "images": True,
             },
         }
 
@@ -162,6 +305,10 @@ class RagWebApp:
                 return 400, {"error": "Field 'content_base64' is not valid base64."}
             if len(data) > MAX_UPLOAD_BYTES:
                 return 400, {"error": "File is too large (max 10 MB)."}
+            try:
+                validate_upload_bytes(filename, data)
+            except UploadError as exc:
+                return 400, {"error": str(exc)}
             if suffix in IMAGE_SUFFIXES:
                 return 200, {
                     "ok": False,
@@ -217,6 +364,9 @@ class RagWebApp:
         """Validate an ask payload once for /api/ask and /api/ask/stream."""
         if not isinstance(payload, dict):
             return None, (400, {"error": "Request body must be a JSON object."})
+        model_id, model_error = validate_model(payload)
+        if model_error:
+            return None, model_error
         question = payload.get("question")
         if not isinstance(question, str) or not question.strip():
             return None, (400, {"error": "Field 'question' must be a non-empty string."})
@@ -282,6 +432,7 @@ class RagWebApp:
             want_images = wants_images(question)
 
         return {
+            "model": MODEL_NAME,
             "question": question,
             "top_k": top_k,
             "session_id": session_id,
@@ -313,6 +464,7 @@ class RagWebApp:
         data = answer.to_dict()
         body = data["answer"].split("\n\nSources:")[0].strip()
         return {
+            "model": MODEL_NAME,
             "question": prep["question"],
             "answer": body,
             "answer_full": data["answer"],
@@ -389,7 +541,9 @@ class RagWebApp:
             source=prep["source"], allowed_sources=prep["allowed_sources"],
         )
         confidence = confidence_score(prep["retrieval_query"], results)
-        yield {"event": "meta", "data": {"confidence": round(confidence, 4)}}
+        yield {"event": "meta", "data": {
+            "model": MODEL_NAME, "confidence": round(confidence, 4),
+        }}
         answer = None
         if not results or confidence < prep["threshold"]:
             from .answer import ABSTAIN_MESSAGE, Answer
@@ -448,49 +602,108 @@ class RagWebApp:
         yield {"event": "done", "data": self._body_from_answer(prep, answer, images)}
 
 
-_CSP = (
-    "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "worker-src 'self' blob: https://cdn.jsdelivr.net; "
-    "connect-src 'self' https://cdn.jsdelivr.net; "
-    "img-src 'self' data: blob:; "
-    "style-src 'unsafe-inline'; "
-    "base-uri 'none'; form-action 'self'"
-)
-
-
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/2.0"
+        server_version = "DocuMindAI/3.0"
+        sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
             # Keep the console clean and never log request bodies or
             # headers (uploads and questions are private user data).
             pass
 
-        def _send_json(self, status: int, payload: dict) -> None:
+        # -- helpers ---------------------------------------------------
+
+        def _security_headers(self) -> None:
+            for name, value in SECURITY_HEADERS.items():
+                self.send_header(name, value)
+            # Same-origin only: no Access-Control-Allow-Origin is
+            # ever emitted, so cross-origin browser reads are blocked
+            # by the browser's same-origin policy.
+
+        def _send_json(self, status: int, payload: dict,
+                       extra_headers: dict | None = None) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self._security_headers()
+            for name, value in (extra_headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def send_error(self, code, message=None, explain=None):
+            # Generic JSON for malformed requests too — never the
+            # stdlib HTML error page, never internals.
+            try:
+                self._send_json(code, {"error": "Request could not be processed."})
+            except Exception:
+                pass
+
+        def _client_id(self) -> str:
+            # Behind the hosting proxy (Render) the socket address is
+            # the proxy, so honour the first X-Forwarded-For entry
+            # for rate-limit bucketing. Spoofing it only evades the
+            # spoofer's own limit; it grants no access.
+            forwarded = self.headers.get("X-Forwarded-For") or ""
+            first = forwarded.split(",")[0].strip()
+            if first and re.fullmatch(r"[0-9A-Fa-f:.]{3,45}", first):
+                return first
+            return self.client_address[0] if self.client_address else "unknown"
+
+        def _rate_limited(self, bucket: str | None = None) -> bool:
+            """True (and 429 already sent) when over the limit."""
+            client = self._client_id()
+            buckets = ["general"] + ([bucket] if bucket else [])
+            for name in buckets:
+                allowed, retry_after = app.rate_limiter.check(client, name)
+                if not allowed:
+                    self._send_json(
+                        429,
+                        {"error": (
+                            "Too many requests — please wait a moment "
+                            "and try again."
+                        ), "code": "rate_limited"},
+                        {"Retry-After": str(retry_after)},
+                    )
+                    return True
+            return False
 
         def _read_json(self, max_bytes: int):
+            if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
+                return None, (400, {"error": "Chunked request bodies are not supported."})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = 0
-            if length <= 0 or length > max_bytes:
-                return None, (400, {"error": "Invalid or oversized request body."})
+            if length <= 0:
+                return None, (400, {"error": "Invalid or empty request body."})
+            if length > max_bytes:
+                return None, (413, {"error": "Request body is too large."})
             raw = self.rfile.read(length)
+            if len(raw) != length:
+                return None, (400, {"error": "Request body was incomplete."})
             try:
                 return json.loads(raw.decode("utf-8")), None
             except (ValueError, UnicodeDecodeError):
                 return None, (400, {"error": "Request body must be valid JSON."})
 
+        # -- routes ------------------------------------------------------
+
         def do_GET(self):  # noqa: N802 - stdlib handler API
+            if self._rate_limited():
+                return
+            try:
+                self._handle_get()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:  # never leak stack traces (or keys)
+                self._send_json(500, {"error": "Internal error. Please try again."})
+
+        def _handle_get(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
             if path in ("/", "/index.html"):
@@ -501,11 +714,11 @@ def make_handler(app: RagWebApp):
                     body = gzip.compress(body, compresslevel=6)
                     self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("Content-Security-Policy", _CSP)
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Cache-Control", "no-cache")
+                self._security_headers()
                 self.end_headers()
-                self.wfile.write(body)
+                if self.command != "HEAD":
+                    self.wfile.write(body)
             elif path == "/api/health":
                 self._send_json(200, app.health())
             elif path == "/api/sources":
@@ -517,7 +730,12 @@ def make_handler(app: RagWebApp):
             else:
                 self._send_json(404, {"error": f"Not found: {path}"})
 
+        def do_HEAD(self):  # noqa: N802 - stdlib handler API
+            self.do_GET()
+
         def do_DELETE(self):  # noqa: N802 - stdlib handler API
+            if self._rate_limited():
+                return
             parsed = urlparse(self.path)
             if parsed.path == "/api/session":
                 session_id = parse_qs(parsed.query).get("session_id", [None])[0]
@@ -526,8 +744,27 @@ def make_handler(app: RagWebApp):
             else:
                 self._send_json(404, {"error": f"Not found: {parsed.path}"})
 
+        def _method_not_allowed(self) -> None:
+            # Includes OPTIONS: same-origin only, so no CORS
+            # preflight is ever granted.
+            self._send_json(
+                405, {"error": "Method not allowed."},
+                {"Allow": "GET, HEAD, POST, DELETE"},
+            )
+
+        do_OPTIONS = _method_not_allowed  # noqa: N815
+        do_PUT = _method_not_allowed  # noqa: N815
+        do_PATCH = _method_not_allowed  # noqa: N815
+
         def do_POST(self):  # noqa: N802 - stdlib handler API
             path = urlparse(self.path).path
+            bucket = (
+                "ask" if path in ("/api/ask", "/api/ask/stream")
+                else "upload" if path == "/api/upload"
+                else None
+            )
+            if self._rate_limited(bucket):
+                return
             routes = {
                 "/api/ask": (MAX_ASK_BODY_BYTES, app.ask),
                 "/api/upload": (MAX_UPLOAD_BODY_BYTES, app.upload),
@@ -543,13 +780,33 @@ def make_handler(app: RagWebApp):
                 if error:
                     self._send_json(*error)
                     return
+                # Peek at the first event so validation failures
+                # (e.g. model coming soon) are real HTTP 400s, not
+                # 200s with an SSE error event.
+                events = app.ask_stream(payload)
+                try:
+                    first = next(events)
+                except StopIteration:
+                    first = None
+                except Exception:
+                    self._send_json(500, {"error": "Internal error. Please try again."})
+                    return
+                if first is not None and first.get("event") == "error":
+                    self._send_json(400, first["data"])
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
-                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Accel-Buffering", "no")
+                self._security_headers()
                 self.end_headers()
                 try:
-                    for event in app.ask_stream(payload):
+                    def _all_events():
+                        if first is not None:
+                            yield first
+                        yield from events
+
+                    for event in _all_events():
                         chunk = (
                             f"event: {event['event']}\n"
                             f"data: {json.dumps(event['data'], ensure_ascii=False)}\n\n"
@@ -574,7 +831,6 @@ def make_handler(app: RagWebApp):
             self._send_json(status, body)
 
     return Handler
-
 
 def serve(
     corpus: str | Path,

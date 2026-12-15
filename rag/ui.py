@@ -1,10 +1,21 @@
-"""Embedded single-page app UI for DocuMind AI.
+"""Embedded single-page app UI for DocuMind AI (Documind-1B).
 
-No build step and no external assets for the core UI, so it works
-offline. The only CDN use is lazy: Tesseract.js (OCR, eng+deu) and
-pdf.js (rendering scanned PDF pages for OCR) load on demand when a
-user uploads an image or a scanned PDF. All user/document text is
-rendered through ``textContent`` — never ``innerHTML``.
+ChatGPT-style layout: sidebar with chats/documents, a model selector
+in the top bar (Documind-1B active; 2B/3B shown as coming soon), an
+empty state with suggestion cards, and a bottom composer with an
+attach menu. No build step and no external assets for the core UI, so
+it works offline. The only CDN use is lazy: Tesseract.js (OCR,
+eng+deu) and pdf.js (rendering scanned PDF pages for OCR) load on
+demand when a user uploads an image or a scanned PDF.
+
+Honesty note: "Documind-1B" is the product name of our retrieval +
+server AI engine, not a claim about parameter count; the UI says so.
+
+All user/document text is rendered through ``textContent`` and a safe
+markdown subset that builds DOM nodes -- user text is never injected
+as HTML. No API key is asked for, accepted or stored in the browser;
+AI generation is configured by the operator via server environment
+variables only, and ask payloads carry ``model: "documind-1b"``.
 """
 
 INDEX_HTML = r"""<!DOCTYPE html>
@@ -12,106 +23,163 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DocuMind AI — Bilingual RAG Assistant</title>
+<title>DocuMind AI — Documind-1B bilingual document assistant</title>
 <meta name="description" content="Ask in English or German. Upload your CV or PDF and get grounded guidance with citations. AI answers are configured on the server; no key is asked in the browser.">
 <style>
 :root{
-  --bg:#050f26;--bg2:#081a3d;--panel:rgba(13,34,72,.72);--panel2:rgba(18,44,92,.62);
+  --bg:#04101f;--bg2:#071a33;--panel:rgba(13,34,72,.72);--panel2:rgba(18,44,92,.55);
   --line:rgba(120,180,255,.18);--ink:#eaf2ff;--muted:#9db8dd;--teal:#2ddcbe;
   --blue:#2f7bff;--blue2:#0759f5;--amber:#ffb400;--red:#ff7a7a;--radius:16px;
-  --shadow:0 18px 50px rgba(0,0,0,.45);
+  --shadow:0 18px 50px rgba(0,0,0,.45);--composer:#0a2247;
 }
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   color:var(--ink);background:
-  radial-gradient(900px 500px at 85% -10%,rgba(0,180,200,.28),transparent 60%),
-  radial-gradient(800px 520px at -10% 110%,rgba(90,50,200,.30),transparent 60%),
-  linear-gradient(150deg,var(--bg),var(--bg2) 60%,#0a2a5e);}
+  radial-gradient(900px 500px at 85% -10%,rgba(0,180,200,.25),transparent 60%),
+  radial-gradient(800px 520px at -10% 110%,rgba(90,50,200,.26),transparent 60%),
+  linear-gradient(150deg,var(--bg),var(--bg2) 60%,#0a2a5e)}
 a{color:var(--teal)}
-button{font:inherit;cursor:pointer}
+button{font:inherit;cursor:pointer;color:inherit;background:none;border:0}
 input,select,textarea{font:inherit;color:var(--ink)}
-:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
-.app{display:grid;grid-template-columns:340px 1fr;min-height:100dvh}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:6px}
+[hidden]{display:none!important}
+.app{display:grid;grid-template-columns:302px 1fr;height:100dvh}
 /* ---------- sidebar ---------- */
-.sidebar{padding:20px 16px 28px;border-right:1px solid var(--line);
-  background:rgba(5,15,38,.55);backdrop-filter:blur(14px);
-  display:flex;flex-direction:column;gap:16px;overflow-y:auto;max-height:100dvh;position:sticky;top:0}
-.logo{display:flex;gap:12px;align-items:center}
-.logo-mark{width:52px;height:52px;border-radius:14px;flex:0 0 auto;position:relative;
+.sidebar{padding:18px 14px 22px;border-right:1px solid var(--line);
+  background:rgba(4,14,32,.72);backdrop-filter:blur(14px);
+  display:flex;flex-direction:column;gap:18px;overflow-y:auto}
+.logo{display:flex;gap:11px;align-items:center;padding:2px 4px}
+.logo-mark{width:44px;height:44px;border-radius:12px;flex:0 0 auto;position:relative;
   background:linear-gradient(140deg,#0a2a5e,#0096aa);box-shadow:var(--shadow)}
-.logo-mark::before{content:"";position:absolute;left:15px;top:11px;width:20px;height:26px;
-  background:#fff;border-radius:3px;box-shadow:inset 0 -14px 0 -8px #0a4d8f}
-.logo-mark::after{content:"";position:absolute;right:8px;bottom:8px;width:15px;height:15px;
-  border:4px solid var(--teal);border-radius:50%;background:radial-gradient(circle at center,var(--amber) 0 4px,transparent 5px)}
-.logo h1{font-size:23px;margin:0;letter-spacing:.2px}
+.logo-mark::before{content:"";position:absolute;left:13px;top:9px;width:17px;height:22px;
+  background:#fff;border-radius:3px;box-shadow:inset 0 -12px 0 -7px #0a4d8f}
+.logo-mark::after{content:"";position:absolute;right:7px;bottom:7px;width:13px;height:13px;
+  border:3.5px solid var(--teal);border-radius:50%;background:radial-gradient(circle at center,var(--amber) 0 3.5px,transparent 4.5px)}
+.logo h1{font-size:21px;margin:0;letter-spacing:.2px}
 .logo h1 span{color:var(--teal)}
-.logo p{margin:2px 0 0;color:var(--muted);font-size:12.5px;line-height:1.35}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
-  padding:15px;backdrop-filter:blur(10px)}
-.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--teal);
-  margin:0 0 10px}
-.card p.note{font-size:12.5px;color:var(--muted);line-height:1.5;margin:9px 0 0}
-.drop{border:1.5px dashed rgba(45,220,190,.55);border-radius:13px;padding:18px 12px;
-  text-align:center;color:var(--muted);font-size:13.5px;line-height:1.5;transition:.15s;background:rgba(45,220,190,.05)}
-.drop.over{border-color:var(--teal);background:rgba(45,220,190,.14);color:var(--ink)}
-.drop strong{color:var(--ink)}
+.logo p{margin:2px 0 0;color:var(--muted);font-size:12px;line-height:1.35}
 .btn{background:linear-gradient(120deg,var(--blue2),var(--blue));color:#fff;border:0;
   border-radius:11px;padding:10px 16px;font-weight:700;font-size:14px}
-.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--ink);font-weight:600}
 .btn.small{padding:7px 12px;font-size:13px;border-radius:9px}
-.btn.danger{background:rgba(255,90,90,.14);border:1px solid rgba(255,122,122,.4);color:#ffb3b3}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.status{font-size:13px;line-height:1.5;color:var(--muted);white-space:pre-wrap;word-break:break-word}
-.status.ok{color:#7df0d4}.status.err{color:var(--red)}
-.progress{height:8px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden;display:none;margin-top:9px}
-.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--teal));transition:width .25s}
+.btn.danger{background:rgba(255,90,90,.13);border:1px solid rgba(255,122,122,.4);color:#ffb3b3}
+#new-chat{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center}
+#new-chat small{font-weight:500;opacity:.85;font-size:12px}
+.side-section h2{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--teal);margin:0 4px 4px}
+.helper{font-size:12px;color:var(--muted);line-height:1.5;margin:0 4px 9px}
+.chat-list{display:flex;flex-direction:column;gap:3px}
+.chat-row{display:flex;align-items:center;gap:4px;border-radius:10px;padding:2px 2px 2px 10px}
+.chat-row:hover{background:rgba(255,255,255,.06)}
+.chat-row.active{background:rgba(45,220,190,.13);box-shadow:inset 0 0 0 1px rgba(45,220,190,.3)}
+.chat-open{flex:1;text-align:left;font-size:13.5px;padding:7px 2px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;min-width:0}
+.chat-del{flex:0 0 auto;width:28px;height:28px;border-radius:8px;color:var(--muted);font-size:15px;line-height:1}
+.chat-del:hover{color:#ffb3b3;background:rgba(255,90,90,.14)}
 .doc{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);
-  border-radius:10px;background:var(--panel2);font-size:13px;margin-top:8px;word-break:break-word}
+  border-radius:10px;background:var(--panel2);font-size:13px;margin-top:7px;word-break:break-word}
 .doc small{color:var(--muted);white-space:nowrap}
-.quick{display:grid;grid-template-columns:1fr;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.status{font-size:13px;line-height:1.5;color:var(--muted);white-space:pre-wrap;word-break:break-word;margin:8px 4px 0}
+.status:empty{margin:0}
+.status.ok{color:#7df0d4}.status.err{color:var(--red)}
+.quick{display:grid;grid-template-columns:1fr;gap:7px}
 .quick button{text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--ink);
-  border-radius:11px;padding:10px 12px;font-size:13.5px;line-height:1.4}
+  border-radius:11px;padding:9px 12px;font-size:13.5px;line-height:1.4}
+.quick button small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
 .quick button:hover:not(:disabled){border-color:var(--teal)}
 .quick button:disabled{opacity:.45;cursor:not-allowed}
 label.f{display:block;font-size:12px;font-weight:700;color:var(--muted);
-  text-transform:uppercase;letter-spacing:.05em;margin:12px 0 5px}
-label.f:first-of-type{margin-top:0}
-select,input[type=text],input[type=password],textarea{width:100%;background:rgba(4,14,34,.75);
+  text-transform:uppercase;letter-spacing:.05em;margin:12px 4px 5px}
+select,input[type=text],textarea{width:100%;background:rgba(4,14,34,.75);
   border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
-textarea{resize:vertical;min-height:74px;line-height:1.45}
-details.sources summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--teal);
-  text-transform:uppercase;letter-spacing:.08em}
-.src-list{margin-top:10px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted)}
+textarea{resize:vertical;min-height:70px;line-height:1.45}
+details.sources summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);
+  list-style:none;padding:4px}
+details.sources summary::-webkit-details-marker{display:none}
+details.sources summary small{display:block;color:var(--muted);font-weight:500;font-size:12px;margin-top:2px}
+.src-list{margin-top:8px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted);padding:0 4px}
 .src-list div{display:flex;justify-content:space-between;gap:8px;word-break:break-word}
 .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 11px;
   font-size:12px;font-weight:700;background:rgba(45,220,190,.14);color:#7df0d4;border:1px solid rgba(45,220,190,.35)}
 .pill.off{background:rgba(255,255,255,.07);color:var(--muted);border-color:var(--line)}
-/* ---------- main ---------- */
-.main{display:flex;flex-direction:column;min-width:0;max-height:100dvh}
-.topbar{padding:18px 24px 12px;border-bottom:1px solid var(--line);
-  background:rgba(5,15,38,.45);backdrop-filter:blur(12px)}
-.topbar .row{justify-content:space-between}
-.topbar h2{margin:0;font-size:19px}
-.topbar p{margin:4px 0 0;color:var(--muted);font-size:13.5px;line-height:1.45;max-width:760px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.footnote{font-size:11.5px;color:var(--muted);line-height:1.55;margin:auto 4px 0;padding-top:8px;
+  border-top:1px dashed var(--line)}
+.toggle-line{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;margin:10px 4px 0;cursor:pointer}
+.toggle-line small{display:block;color:var(--muted);font-size:12px;line-height:1.45}
+.toggle-line input{margin-top:3px;accent-color:var(--teal);width:16px;height:16px;flex:0 0 auto}
+/* ---------- main / top bar ---------- */
+.main{display:flex;flex-direction:column;min-width:0;height:100dvh}
+.topbar{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);
+  background:rgba(4,14,32,.5);backdrop-filter:blur(12px);position:relative;z-index:30}
+.menu-btn{display:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);
+  background:rgba(255,255,255,.06);font-size:18px;flex:0 0 auto}
+.model-wrap{position:relative}
+#model-btn{display:flex;align-items:center;gap:9px;padding:8px 13px;border-radius:12px;text-align:left}
+#model-btn:hover{background:rgba(255,255,255,.07)}
+#model-btn .model-name{font-size:16.5px;font-weight:750;line-height:1.15}
+#model-btn .model-sub{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+#model-btn .chev{color:var(--muted);font-size:13px}
+.topbar .spacer{flex:1}
+.menu{position:absolute;top:calc(100% + 8px);left:0;width:min(340px,88vw);z-index:60;
+  background:#0a2148;border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:7px}
+.menu-item{display:flex;gap:11px;align-items:flex-start;width:100%;text-align:left;
+  padding:11px 12px;border-radius:11px;font-size:14px;line-height:1.35}
+.menu-item:hover:not(.disabled){background:rgba(255,255,255,.07)}
+.menu-item .mi-icon{flex:0 0 auto;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+  background:rgba(45,220,190,.13);color:var(--teal)}
+.menu-item .mi-title{font-weight:700;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.menu-item .mi-sub{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;font-weight:400}
+.menu-item.disabled{opacity:.52;cursor:not-allowed}
+.menu-item .check{margin-left:auto;color:var(--teal);font-weight:800;flex:0 0 auto}
+.badge-soon{font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;
+  background:rgba(255,180,0,.16);color:#ffd28a;border:1px solid rgba(255,180,0,.4);
+  border-radius:999px;padding:2px 8px}
+.menu-foot{font-size:11.5px;color:var(--muted);line-height:1.5;padding:9px 12px 6px;
+  border-top:1px dashed var(--line);margin-top:5px}
+/* ---------- chat ---------- */
+.chat{flex:1;overflow-y:auto;padding:26px 20px 18px;display:flex;flex-direction:column;gap:20px}
+.chat-inner{width:100%;max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.empty{text-align:center;margin:4vh auto 0;max-width:760px;width:100%}
+.empty .logo-mark{width:58px;height:58px;border-radius:16px;margin:0 auto 16px}
+.empty h2{font-size:30px;margin:0 0 8px;font-weight:750}
+.empty>p{color:var(--muted);line-height:1.6;margin:0 auto 24px;max-width:560px;font-size:15px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:11px;text-align:left}
+.card-btn{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 15px;
+  text-align:left;line-height:1.4;backdrop-filter:blur(10px);transition:border-color .15s,transform .15s}
+.card-btn:hover{border-color:var(--teal);transform:translateY(-1px)}
+.card-btn .ci{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;
+  background:rgba(45,220,190,.13);color:var(--teal);margin-bottom:11px}
+.card-btn strong{display:block;font-size:14.5px;margin-bottom:3px}
+.card-btn small{color:var(--muted);font-size:12.5px;line-height:1.45;display:block}
+.chips-label{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
+  margin:26px 0 10px;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .chip{border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--ink);
   border-radius:999px;padding:7px 13px;font-size:13px;text-align:left}
 .chip:hover{border-color:var(--teal)}
-.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin-top:13px}
-.controls>div{min-width:170px}
-.controls label.f{margin:0 0 5px}
-.toggle{display:flex;gap:7px;align-items:center;font-size:13.5px;color:var(--muted);padding-bottom:10px}
-.chat{flex:1;overflow-y:auto;padding:22px 24px;display:flex;flex-direction:column;gap:15px}
-.empty{margin:auto;text-align:center;color:var(--muted);max-width:520px;line-height:1.6;font-size:15px}
-.empty strong{color:var(--ink);font-size:19px;display:block;margin-bottom:8px}
-.msg{border-radius:18px;padding:15px 17px;line-height:1.6;white-space:pre-wrap;word-wrap:break-word;font-size:15px}
+.msg{line-height:1.65;word-wrap:break-word;font-size:15.5px}
 .msg.user{align-self:flex-end;background:linear-gradient(120deg,var(--blue2),var(--blue));
-  color:#fff;max-width:78%;border-bottom-right-radius:6px;box-shadow:var(--shadow)}
-.msg.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--line);
-  max-width:92%;border-bottom-left-radius:6px;backdrop-filter:blur(10px)}
-.msg.loading{color:var(--muted);font-style:italic}
+  color:#fff;max-width:80%;border-radius:20px;border-bottom-right-radius:7px;
+  padding:12px 17px;box-shadow:var(--shadow);white-space:pre-wrap}
+.msg.bot{align-self:stretch;display:flex;gap:13px}
+.msg.bot .avatar{flex:0 0 auto;width:34px;height:34px;border-radius:10px;position:relative;margin-top:2px;
+  background:linear-gradient(140deg,#0a2a5e,#0096aa)}
+.msg.bot .avatar::before{content:"";position:absolute;left:10px;top:7px;width:13px;height:17px;
+  background:#fff;border-radius:2px;box-shadow:inset 0 -9px 0 -5px #0a4d8f}
+.msg.bot .avatar::after{content:"";position:absolute;right:5px;bottom:5px;width:10px;height:10px;
+  border:3px solid var(--teal);border-radius:50%}
+.msg.bot .bot-col{flex:1;min-width:0}
+.msg.bot .bot-name{font-size:12.5px;font-weight:750;color:var(--muted);margin-bottom:5px}
+.msg.bot .md p{margin:0 0 9px}.msg.bot .md p:last-child{margin-bottom:0}
+.msg.bot .md ul,.msg.bot .md ol{margin:6px 0 10px;padding-left:22px}
+.msg.bot .md li{margin:3px 0}
+.msg.bot .md code{background:rgba(255,255,255,.12);border-radius:5px;padding:1px 6px;font-size:13.5px}
+.msg.bot .md pre{background:rgba(4,14,34,.8);border:1px solid var(--line);border-radius:11px;
+  padding:12px;overflow-x:auto;white-space:pre-wrap}
+.msg.bot .md h3,.msg.bot .md h4{margin:12px 0 6px;font-size:16px;color:var(--teal)}
 .meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:13px;font-size:12px;color:var(--muted)}
 .badge{border-radius:999px;padding:3px 11px;font-weight:800;letter-spacing:.02em}
 .badge.extractive{background:rgba(45,220,190,.15);color:#7df0d4}
@@ -126,22 +194,9 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 .src,.chunk{font-size:13px;color:var(--muted);margin:7px 0;line-height:1.5;word-break:break-word}
 .chunk{background:rgba(4,14,34,.6);border:1px solid var(--line);border-radius:11px;
   padding:11px 13px;color:var(--ink);white-space:pre-wrap}
-.composer{padding:14px 24px 20px;border-top:1px solid var(--line);background:rgba(5,15,38,.5);backdrop-filter:blur(12px)}
-.composer form{display:flex;gap:10px}
-#q{flex:1;padding:15px 17px;border-radius:15px;font-size:16px;background:rgba(4,14,34,.85)}
-#ask{border-radius:15px;padding:0 28px;font-size:16px}
-.hint{font-size:12px;color:var(--muted);margin:9px 2px 0;line-height:1.5}
-.menu-btn{display:none}
-.msg.bot .md p{margin:0 0 9px}.msg.bot .md p:last-child{margin-bottom:0}
-.msg.bot .md ul,.msg.bot .md ol{margin:6px 0 10px;padding-left:22px}
-.msg.bot .md li{margin:3px 0}
-.msg.bot .md code{background:rgba(255,255,255,.12);border-radius:5px;padding:1px 6px;font-size:13.5px}
-.msg.bot .md pre{background:rgba(4,14,34,.8);border:1px solid var(--line);border-radius:11px;
-  padding:12px;overflow-x:auto;white-space:pre-wrap}
-.msg.bot .md h3,.msg.bot .md h4{margin:12px 0 6px;font-size:16px;color:var(--teal)}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
 .actions button{background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--muted);
-  border-radius:999px;padding:5px 12px;font-size:12.5px}
+  border-radius:999px;padding:5px 13px;font-size:12.5px}
 .actions button:hover{color:var(--ink);border-color:var(--teal)}
 .followups{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:11px;margin-top:13px}
@@ -150,150 +205,397 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 .gallery img{width:100%;height:118px;object-fit:cover;display:block;background:#0a1c3d}
 .gallery figcaption{font-size:11.5px;color:var(--muted);line-height:1.45;padding:8px 10px;word-break:break-word}
 .msg.user img.preview{max-width:260px;width:100%;border-radius:12px;display:block;margin-bottom:8px}
-.typing{display:inline-flex;gap:5px;align-items:center}
+.typing{display:inline-flex;gap:5px;align-items:center;padding:6px 0}
 .typing i{width:8px;height:8px;border-radius:50%;background:var(--teal);animation:blink 1.1s infinite}
 .typing i:nth-child(2){animation-delay:.18s}.typing i:nth-child(3){animation-delay:.36s}
 @keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
-@media(max-width:900px){
+/* ---------- composer ---------- */
+.composer{padding:8px 20px 14px;background:linear-gradient(transparent,rgba(4,14,32,.65) 30%)}
+.composer-inner{max-width:820px;margin:0 auto;position:relative}
+.progress{height:8px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden;display:none;margin:0 2px 8px}
+.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--teal));transition:width .25s}
+#composer-status{margin:0 4px 8px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 2px 9px;font-size:13px}
+.toolbar .tool{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.toolbar .tool>span{font-weight:700;color:var(--ink)}
+.toolbar select{width:auto;max-width:250px;padding:6px 9px;font-size:13px;border-radius:9px}
+.switch{position:relative;width:42px;height:24px;flex:0 0 auto}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch .track{position:absolute;inset:0;border-radius:999px;background:rgba(255,255,255,.16);
+  border:1px solid var(--line);transition:.15s;pointer-events:none}
+.switch .track::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;
+  border-radius:50%;background:#cfe2ff;transition:.15s}
+.switch input:checked+.track{background:rgba(45,220,190,.45)}
+.switch input:checked+.track::after{transform:translateX(18px);background:#fff}
+.switch input:focus-visible+.track{outline:2px solid var(--teal);outline-offset:2px}
+.switch input:disabled{cursor:not-allowed}
+.lang{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.lang button{padding:5px 13px;font-size:13px;font-weight:700;color:var(--muted)}
+.lang button[aria-pressed="true"]{background:rgba(45,220,190,.22);color:#7df0d4}
+.composer-box{display:flex;align-items:flex-end;gap:6px;background:var(--composer);
+  border:1px solid var(--line);border-radius:26px;padding:8px 8px 8px 10px;
+  box-shadow:var(--shadow);position:relative}
+.composer-box:focus-within{border-color:rgba(45,220,190,.55)}
+.icon-btn{flex:0 0 auto;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+  color:var(--muted);font-size:21px;line-height:1}
+.icon-btn:hover:not(:disabled){background:rgba(255,255,255,.09);color:var(--ink)}
+.icon-btn:disabled{opacity:.4;cursor:not-allowed}
+#q{flex:1;border:0;background:transparent;resize:none;min-height:24px;max-height:180px;
+  padding:9px 4px;font-size:16px;line-height:1.45;outline:none}
+#q::placeholder{color:var(--muted)}
+#send-btn{flex:0 0 auto;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(120deg,var(--blue2),var(--blue));color:#fff}
+#send-btn:disabled{opacity:.35;cursor:not-allowed}
+#attach-menu{left:0;top:auto;bottom:calc(100% + 10px)}
+.hint{font-size:12px;color:var(--muted);margin:9px 4px 0;line-height:1.55;text-align:center}
+.backdrop{display:none}
+.drop-overlay{position:fixed;inset:0;z-index:90;background:rgba(3,10,24,.82);
+  display:none;place-items:center;padding:24px}
+.drop-overlay.show{display:grid}
+.drop-box{border:2px dashed var(--teal);border-radius:24px;padding:52px 60px;text-align:center;
+  background:rgba(10,34,71,.85);max-width:560px}
+.drop-box strong{font-size:24px;display:block;margin-bottom:9px}
+.drop-box span{color:var(--muted);line-height:1.6;font-size:14.5px}
+@media(max-width:860px){
   .app{grid-template-columns:1fr}
-  .sidebar{position:fixed;inset:0 auto 0 0;width:min(88vw,350px);z-index:40;transform:translateX(-105%);
-    transition:transform .25s;background:#071633;max-height:100dvh}
+  .sidebar{position:fixed;inset:0 auto 0 0;width:min(88vw,320px);z-index:70;
+    transform:translateX(-105%);transition:transform .25s;background:#061831}
   .sidebar.open{transform:none;box-shadow:var(--shadow)}
-  .menu-btn{display:inline-block}
-  .chat{padding:16px}.topbar,.composer{padding-left:16px;padding-right:16px}
-  .msg.user,.msg.bot{max-width:96%}
-  .composer form{flex-direction:column}#ask{padding:14px}
+  .backdrop{display:block;position:fixed;inset:0;z-index:65;background:rgba(2,8,20,.6);
+    opacity:0;pointer-events:none;transition:opacity .25s}
+  .backdrop.show{opacity:1;pointer-events:auto}
+  .menu-btn{display:grid;place-items:center}
+  .chat{padding:18px 14px 12px}
+  .composer{padding:6px 10px 10px}
+  .topbar{padding:10px 12px}
+  .msg.user{max-width:92%}
+  .empty h2{font-size:25px}
+  .toolbar select{max-width:180px}
+  .topbar .pill{display:none}
 }
 </style>
 </head>
 <body>
 <div class="app">
-  <aside class="sidebar" id="sidebar">
+  <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+  <aside class="sidebar" id="sidebar" aria-label="Chats, documents and settings">
     <div class="logo">
       <div class="logo-mark" aria-hidden="true"></div>
       <div>
-        <h1>DocuMind <span>AI</span></h1>
-        <p>Bilingual EN/DE RAG assistant.<br>Grounded answers, citations, no guessing.</p>
+        <h1>Documind <span>AI</span></h1>
+        <p>Ask your documents and the world.<br>English · Deutsch · with citations.</p>
       </div>
     </div>
 
-    <section class="card" aria-label="Upload documents">
-      <h2>Upload CV / PDF / Docs</h2>
-      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload a document">
-        <strong>Drag &amp; drop your CV here</strong><br>
-        or click to browse<br>
-        <small>PDF · DOCX · TXT · MD · CSV · JSON · image (OCR) · max 10 MB</small>
-      </div>
-      <input type="file" id="file" hidden
-        accept=".pdf,.docx,.txt,.md,.csv,.json,.jsonl,.png,.jpg,.jpeg,.webp">
-      <div class="progress" id="progress"><div id="progress-fill"></div></div>
-      <p class="status" id="upload-status" aria-live="polite"></p>
+    <button class="btn" id="new-chat" type="button"
+      title="Start a new chat (your previous chats stay saved below)"
+      aria-label="New chat — start a fresh conversation">
+      <span>+ New chat</span><small>fresh conversation</small>
+    </button>
+
+    <section class="side-section" aria-label="Chat history">
+      <h2>Chats</h2>
+      <p class="helper">Saved in this browser only. Click a chat to reopen it, × to delete it.</p>
+      <div class="chat-list" id="chat-list"></div>
+      <p class="helper" id="chat-empty-note">No chats yet — ask your first question below.</p>
+    </section>
+
+    <section class="side-section" aria-label="Your uploaded documents">
+      <h2>Your documents</h2>
+      <p class="helper">Uploads stay in server memory for this session only
+        (auto-deleted after ~2 hours, never saved to disk). Use the + button
+        in the message box, or drag &amp; drop a file anywhere.</p>
       <div id="docs"></div>
-      <div class="row" style="margin-top:10px">
-        <button class="btn ghost small" id="paste-toggle" type="button">Paste text instead</button>
-        <button class="btn danger small" id="clear-docs" type="button">Clear my uploads</button>
+      <p class="helper" id="docs-empty">Nothing uploaded yet. Try your CV, a PDF or a photo of a document.</p>
+      <p class="status" id="upload-status" aria-live="polite"></p>
+      <div class="row" style="margin-top:9px">
+        <button class="btn ghost small" id="paste-toggle" type="button"
+          title="Paste CV or document text instead of uploading a file"
+          aria-label="Paste text instead of uploading a file">Paste text instead</button>
+        <button class="btn danger small" id="clear-docs" type="button"
+          title="Remove all your uploaded documents from server memory"
+          aria-label="Clear my uploads from server memory">Clear my uploads</button>
       </div>
       <div id="paste-box" hidden>
         <label class="f" for="paste-name">Document name</label>
         <input type="text" id="paste-name" value="pasted-text.txt">
-        <label class="f" for="paste-text">Text</label>
+        <label class="f" for="paste-text">Text to add</label>
         <textarea id="paste-text" placeholder="Paste your CV or any text here…"></textarea>
         <div class="row" style="margin-top:9px">
-          <button class="btn small" id="paste-add" type="button">Add pasted text</button>
+          <button class="btn small" id="paste-add" type="button"
+            aria-label="Add pasted text as a document">Add pasted text</button>
         </div>
       </div>
-      <p class="note">Privacy: uploads stay in server memory for your session only
-        (auto-deleted after ~2 hours). They are never saved to disk.
-        Scanned PDFs and images are OCRed <em>in your browser</em> — only the
-        extracted text is sent.</p>
     </section>
 
-    <section class="card" aria-label="CV guidance">
-      <h2>CV Guidance</h2>
+    <section class="side-section" aria-label="CV guidance">
+      <h2>CV guidance</h2>
+      <p class="helper" id="cv-helper">Upload your CV first — these buttons then ask about it for you.</p>
       <div class="quick">
-        <button type="button" data-cv="summary" disabled>Summarise my CV</button>
-        <button type="button" data-cv="skills" disabled>Skills in my CV</button>
-        <button type="button" data-cv="improve" disabled>Improve my CV for Werkstudent roles</button>
+        <button type="button" data-cv="summary" disabled
+          title="Summarise the CV you uploaded"
+          aria-label="Summarise my CV">Summarise my CV<small>Education, experience, skills, projects</small></button>
+        <button type="button" data-cv="skills" disabled
+          title="List the skills and tools in your uploaded CV"
+          aria-label="Skills in my CV">Skills in my CV<small>Tools, languages and technologies listed</small></button>
+        <button type="button" data-cv="improve" disabled
+          title="Improve your CV for Werkstudent (working student) roles in Berlin"
+          aria-label="Improve my CV for Werkstudent roles">Improve my CV for Werkstudent roles<small>Keywords and gaps vs. Berlin job guidance</small></button>
       </div>
       <label class="f" for="jd">Job description (for matching)</label>
       <textarea id="jd" placeholder="Paste a job description here, then match it against your CV…"></textarea>
       <div class="row" style="margin-top:9px">
-        <button class="btn small" id="match-jd" type="button" disabled>Match my CV to this job</button>
+        <button class="btn small" id="match-jd" type="button" disabled
+          title="Compare your uploaded CV with the job description above"
+          aria-label="Match my CV to this job description">Match my CV to this job</button>
       </div>
-      <p class="note">Upload your CV first. Guidance is grounded in your CV plus
-        the built-in Werkstudent/CV documents — fluent AI wording when
-        the server AI is configured below.</p>
     </section>
 
-    <section class="card" aria-label="AI status">
-      <h2>AI</h2>
-      <div class="row"><span class="pill off" id="ai-pill">AI: extractive mode</span></div>
-      <p class="note" id="ai-status-note">Checking server AI status…</p>
-      <p class="note">No API key is asked for or stored in this browser.
-        AI generation is configured by the operator on the server
-        (Render environment variables). Without it, answers stay
-        extractive, cited and offline-capable.</p>
-    </section>
-
-    <section class="card">
+    <section class="side-section" aria-label="Built-in knowledge">
+      <h2>Built-in knowledge</h2>
       <details class="sources">
-        <summary>Built-in sources</summary>
+        <summary id="src-summary">Built-in sources<small>Loading source list…</small></summary>
         <div class="src-list" id="src-list"></div>
       </details>
-      <p class="note">Built-in documents about the world, Berlin/Germany life,
-        world knowledge, Berlin/Germany life, jobs and careers. Not legal, tax or medical advice.</p>
+      <p class="helper">World knowledge, Berlin/Germany life, jobs and careers.
+        Not legal, tax or medical advice.</p>
     </section>
+
+    <section class="side-section" aria-label="Answer options">
+      <h2>Answer options</h2>
+      <label class="f" for="topk">Passages to search (top-k)</label>
+      <select id="topk" title="How many document passages each answer is grounded in"
+        aria-label="Passages to search, top-k">
+        <option value="3">3 — focused</option>
+        <option value="5" selected>5 — balanced (recommended)</option>
+        <option value="8">8 — broad</option>
+      </select>
+      <label class="toggle-line">
+        <input type="checkbox" id="debug">
+        <span>Show retrieved chunks<small>See the exact passages and scores behind each answer.</small></span>
+      </label>
+    </section>
+
+    <section class="side-section" aria-label="AI status">
+      <h2>AI status</h2>
+      <div class="row"><span class="pill off" id="ai-pill"><span class="dot"></span><span class="pill-text">AI: checking…</span></span></div>
+      <p class="helper" id="ai-status-note" style="margin-top:9px">Checking server AI status…</p>
+      <p class="helper">No API key is asked for or stored in this browser.
+        AI generation is configured by the operator on the server only.
+        Without it, answers stay extractive, cited and offline-capable.</p>
+    </section>
+
+    <p class="footnote">Documind-1B is our retrieval + server AI engine.
+      Answers cite their sources and say so when the documents do not
+      contain the answer, instead of guessing.</p>
   </aside>
 
   <main class="main">
     <div class="topbar">
-      <div class="row">
-        <div>
-          <h2>Ask your documents</h2>
-          <p>English or German — ask about the world, Berlin life, science, history,
-             jobs and careers, or upload your CV/document and ask about it.</p>
+      <button class="menu-btn" id="menu-btn" type="button"
+        title="Open sidebar — chats, documents and settings"
+        aria-label="Open sidebar" aria-expanded="false">☰</button>
+      <div class="model-wrap">
+        <button id="model-btn" type="button" aria-haspopup="menu" aria-expanded="false"
+          title="Choose model — Documind-1B is active; larger models are coming soon"
+          aria-label="Model selector, currently Documind-1B">
+          <span>
+            <span class="model-name" id="model-name">Documind-1B</span>
+            <span class="model-sub">Fast · documents + world knowledge</span>
+          </span>
+          <span class="chev" aria-hidden="true">▾</span>
+        </button>
+        <div class="menu" id="model-menu" role="menu" aria-label="Choose a model" hidden>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="true"
+            data-model="documind-1b"
+            title="Documind-1B — the active model"
+            aria-label="Documind-1B, selected. Fast, documents plus world knowledge">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></span>
+            <span>
+              <span class="mi-title">Documind-1B</span>
+              <span class="mi-sub">Fast · documents + world knowledge</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
+          <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
+            aria-disabled="true" data-model="documind-2b"
+            title="Documind-2B — coming soon, not available yet"
+            aria-label="Documind-2B, coming soon, not available yet">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <span>
+              <span class="mi-title">Documind-2B <span class="badge-soon">Coming soon</span></span>
+              <span class="mi-sub">Larger model, in training</span>
+            </span>
+          </button>
+          <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
+            aria-disabled="true" data-model="documind-3b"
+            title="Documind-3B — coming soon, not available yet"
+            aria-label="Documind-3B, coming soon, not available yet">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <span>
+              <span class="mi-title">Documind-3B <span class="badge-soon">Coming soon</span></span>
+              <span class="mi-sub">Larger model, in training</span>
+            </span>
+          </button>
+          <p class="menu-foot">Documind-1B is our retrieval + server AI engine —
+            a product name, not a parameter-count claim. 2B and 3B are in
+            training and cannot be selected yet.</p>
         </div>
-        <button class="btn ghost small menu-btn" id="menu-btn" type="button">☰ Upload &amp; AI status</button>
       </div>
-      <div class="chips" id="chips"></div>
-      <div class="controls">
-        <div>
-          <label class="f" for="source">Source filter</label>
-          <select id="source"><option value="">All sources (incl. my uploads)</option></select>
-        </div>
-        <div>
-          <label class="f" for="topk">Top-k chunks</label>
-          <select id="topk"><option>3</option><option selected>5</option><option>8</option></select>
-        </div>
-        <label class="toggle"><input type="checkbox" id="images" checked> Images</label>
-        <label class="toggle"><input type="checkbox" id="debug"> Show retrieved chunks</label>
-        <button class="btn ghost small" id="new-chat" type="button">＋ New chat</button>
-      </div>
+      <div class="spacer"></div>
+      <span class="pill off" id="ai-pill-top" title="Whether server AI generation is configured">
+        <span class="dot"></span><span class="pill-text">AI: checking…</span></span>
     </div>
 
     <div class="chat" id="chat" aria-live="polite">
-      <div class="empty" id="empty">
-        <strong>How can I guide you?</strong>
-        Try an example above or upload your CV for personal guidance —
-        always grounded in documents, with citations.
+      <div class="chat-inner" id="chat-inner">
+        <div class="empty" id="empty">
+          <div class="logo-mark" aria-hidden="true"></div>
+          <h2>How can I help?</h2>
+          <p>Ask about the world, Berlin life, science, jobs and careers —
+             or upload your CV or a document and ask about it.
+             Every answer is grounded in documents, with citations.</p>
+          <div class="cards">
+            <button class="card-btn" type="button" data-action="world"
+              title="Ask about the world — fills in an example question"
+              aria-label="Ask about the world">
+              <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg></span>
+              <strong>Ask about the world</strong>
+              <small>History, science, Berlin life, careers…</small>
+            </button>
+            <button class="card-btn" type="button" data-action="cv"
+              title="Upload your CV for summary, skills and job-match guidance"
+              aria-label="Upload your CV">
+              <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>
+              <strong>Upload your CV</strong>
+              <small>Summary, skills and job-match guidance</small>
+            </button>
+            <button class="card-btn" type="button" data-action="pdf"
+              title="Upload a PDF and get a summary of it"
+              aria-label="Summarise a PDF">
+              <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+              <strong>Summarise a PDF</strong>
+              <small>Upload a PDF, get the key points with citations</small>
+            </button>
+            <button class="card-btn" type="button" data-action="images"
+              title="Find images with source and licence credit"
+              aria-label="Find images">
+              <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg></span>
+              <strong>Find images</strong>
+              <small>Pictures with source &amp; licence attribution</small>
+            </button>
+          </div>
+          <p class="chips-label">Try an example · English / Deutsch</p>
+          <div class="chips" id="chips"></div>
+        </div>
       </div>
     </div>
 
     <div class="composer">
-      <form id="form">
-        <input id="q" type="text" maxlength="2000" autocomplete="off"
-          placeholder="Ask anything — world, Berlin, science, your CV…">
-        <button class="btn" id="ask" type="submit">Ask</button>
-      </form>
-      <p class="hint">Enter to send · Answers cite their sources and abstain instead of guessing ·
-        <span id="mode-hint">Extractive mode.</span></p>
+      <div class="composer-inner">
+        <p class="status" id="composer-status" aria-live="polite"></p>
+        <div class="progress" id="progress" role="progressbar" aria-label="Upload or OCR progress"
+          aria-valuemin="0" aria-valuemax="100"><div id="progress-fill"></div></div>
+        <div class="toolbar" aria-label="Answer settings">
+          <span class="tool">
+            <span id="images-label">Images</span>
+            <span class="switch">
+              <input type="checkbox" id="images" checked aria-labelledby="images-label"
+                title="Images on/off — include credited pictures in answers when relevant">
+              <span class="track" aria-hidden="true"></span>
+            </span>
+            <span id="images-state">on</span>
+          </span>
+          <label class="tool" for="source">
+            <span>Sources</span>
+            <select id="source" title="Limit answers to one source, or search everything"
+              aria-label="Source filter — which documents to search">
+              <option value="">All sources (incl. my uploads)</option>
+            </select>
+          </label>
+          <span class="tool">
+            <span id="lang-label">Language</span>
+            <span class="lang" role="group" aria-labelledby="lang-label">
+              <button type="button" id="lang-en" aria-pressed="true"
+                title="Answer language: English" aria-label="Language English">EN</button>
+              <button type="button" id="lang-de" aria-pressed="false"
+                title="Antwortsprache: Deutsch" aria-label="Language German, Deutsch">DE</button>
+            </span>
+          </span>
+        </div>
+        <form id="form">
+          <div class="composer-box">
+            <button class="icon-btn" id="attach-btn" type="button" aria-haspopup="menu" aria-expanded="false"
+              title="Attach — upload a CV/PDF/DOCX, an image for OCR, or paste a job description"
+              aria-label="Attach or add a document">+</button>
+            <div class="menu" id="attach-menu" role="menu" aria-label="Attach or add" hidden>
+              <button class="menu-item" type="button" role="menuitem" data-attach="doc"
+                title="Upload CV, PDF or DOCX"
+                aria-label="Upload CV, PDF or DOCX — add a document to ask questions about">
+                <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></span>
+                <span>
+                  <span class="mi-title">Upload CV / PDF / DOCX</span>
+                  <span class="mi-sub">Add a document to ask questions about · max 10 MB</span>
+                </span>
+              </button>
+              <button class="menu-item" type="button" role="menuitem" data-attach="image"
+                title="Upload an image for OCR — text is read in your browser"
+                aria-label="Upload image for OCR — photo or scan, text read in your browser">
+                <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg></span>
+                <span>
+                  <span class="mi-title">Upload image for OCR</span>
+                  <span class="mi-sub">Photo or scan · text is read in your browser (EN + DE)</span>
+                </span>
+              </button>
+              <button class="menu-item" type="button" role="menuitem" data-attach="jd"
+                title="Paste a job description to match against your CV"
+                aria-label="Paste job description — match it against your CV">
+                <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg></span>
+                <span>
+                  <span class="mi-title">Paste job description</span>
+                  <span class="mi-sub">Match its requirements against your CV</span>
+                </span>
+              </button>
+              <p class="menu-foot">Scanned PDFs and images are OCRed in your
+                browser — only the extracted text is sent. You can also drag
+                &amp; drop a file anywhere on this page.</p>
+            </div>
+            <textarea id="q" rows="1" maxlength="2000" autocomplete="off"
+              placeholder="Message Documind-1B…"
+              title="Type your question in English or German"
+              aria-label="Message Documind-1B"></textarea>
+            <button class="icon-btn" id="mic-btn" type="button" disabled
+              title="Voice coming soon" aria-label="Voice input — voice coming soon">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <button id="send-btn" type="submit" disabled
+              title="Send message (Enter)" aria-label="Send message">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+            </button>
+          </div>
+        </form>
+        <input type="file" id="file" hidden
+          accept=".pdf,.docx,.txt,.md,.csv,.json,.jsonl,.png,.jpg,.jpeg,.webp">
+        <p class="hint">Enter to send · Shift+Enter for a new line ·
+          Answers cite their sources and abstain instead of guessing ·
+          <span id="mode-hint">Checking AI mode…</span></p>
+      </div>
     </div>
   </main>
+</div>
+<div class="drop-overlay" id="drop-overlay" aria-hidden="true">
+  <div class="drop-box">
+    <strong>Drop to upload</strong>
+    <span>CV, PDF, DOCX, text or image (OCR in your browser) · max 10 MB.<br>
+    It stays in server memory for this session only.</span>
+  </div>
 </div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const chat = $("chat"), q = $("q"), form = $("form"), askBtn = $("ask");
+const chat = $("chat"), chatInner = $("chat-inner"), q = $("q"),
+      form = $("form"), sendBtn = $("send-btn");
+const MODEL_ID = "documind-1b";
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -309,32 +611,106 @@ if (!sessionId) {
 }
 let uploads = [];
 let lastUploadName = null;
+let pendingAfterUpload = null; /* "summarise" after the Summarise-a-PDF card */
+let asking = false;
+
+/* ---------- language EN/DE ---------- */
+let lang = localStorage.getItem("documind_lang") === "de" ? "de" : "en";
+function applyLang() {
+  $("lang-en").setAttribute("aria-pressed", String(lang === "en"));
+  $("lang-de").setAttribute("aria-pressed", String(lang === "de"));
+  q.placeholder = lang === "de" ? "Nachricht an Documind-1B…" : "Message Documind-1B…";
+  document.documentElement.lang = lang;
+  localStorage.setItem("documind_lang", lang);
+}
+$("lang-en").addEventListener("click", () => { lang = "en"; applyLang(); q.focus(); });
+$("lang-de").addEventListener("click", () => { lang = "de"; applyLang(); q.focus(); });
+applyLang();
+
+/* ---------- menus (model selector + attach) ---------- */
+const MENUS = [
+  { btn: $("model-btn"), menu: $("model-menu") },
+  { btn: $("attach-btn"), menu: $("attach-menu") }
+];
+function closeMenus(except) {
+  MENUS.forEach(({ btn, menu }) => {
+    if (menu !== except) { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+  });
+}
+MENUS.forEach(({ btn, menu }) => {
+  btn.addEventListener("click", e => {
+    e.stopPropagation();
+    const open = menu.hidden;
+    closeMenus(open ? menu : null);
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  });
+  menu.addEventListener("click", e => e.stopPropagation());
+});
+document.addEventListener("click", () => closeMenus(null));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    closeMenus(null);
+    closeSidebar();
+  }
+});
+document.querySelectorAll("#model-menu .menu-item").forEach(item => {
+  item.addEventListener("click", () => {
+    if (item.getAttribute("aria-disabled") === "true") return; /* coming soon: do nothing */
+    closeMenus(null);
+    q.focus();
+  });
+});
+
+/* ---------- mobile sidebar ---------- */
+function closeSidebar() {
+  $("sidebar").classList.remove("open");
+  $("backdrop").classList.remove("show");
+  $("menu-btn").setAttribute("aria-expanded", "false");
+}
+$("menu-btn").addEventListener("click", () => {
+  const open = !$("sidebar").classList.contains("open");
+  $("sidebar").classList.toggle("open", open);
+  $("backdrop").classList.toggle("show", open);
+  $("menu-btn").setAttribute("aria-expanded", String(open));
+});
+$("backdrop").addEventListener("click", closeSidebar);
 
 /* ---------- AI status (server-configured; no key in browser) ---------- */
-// Clean up any key an older version may have saved in this browser.
 try { localStorage.removeItem("documind_llm"); } catch (e) {}
+function setAiPills(text, on) {
+  [$("ai-pill"), $("ai-pill-top")].forEach(pill => {
+    pill.querySelector(".pill-text").textContent = text;
+    pill.classList.toggle("off", !on);
+  });
+}
 async function refreshAiStatus() {
-  const pill = $("ai-pill"), note = $("ai-status-note"), hint = $("mode-hint");
+  const note = $("ai-status-note"), hint = $("mode-hint");
   try {
     const res = await fetch("/api/health");
     const data = await res.json();
-    if (data.features && data.features.ai_configured) {
-      pill.textContent = "AI: server-configured";
-      pill.classList.remove("off");
+    const features = data.features || {};
+    if (features.model) $("model-name").textContent = features.model;
+    if (features.images === false) {
+      $("images").checked = false;
+      $("images").disabled = true;
+      $("images-state").textContent = "unavailable";
+    }
+    if (features.ai_configured) {
+      setAiPills("AI: server-configured", true);
       note.textContent = "AI generation is configured on the server. " +
         "Answers are grounded in documents, with citations.";
       hint.textContent = "AI mode — server-configured, grounded in documents.";
     } else {
-      pill.textContent = "AI: extractive mode";
-      pill.classList.add("off");
+      setAiPills("AI: extractive mode", false);
       note.textContent = "Server AI is not configured, so answers are " +
         "extractive quotes from the documents, with citations.";
       hint.textContent = "Extractive mode — cited quotes from the documents.";
     }
   } catch (e) {
-    pill.textContent = "AI: extractive mode";
-    pill.classList.add("off");
+    setAiPills("AI: extractive mode", false);
     note.textContent = "Could not check server AI status; extractive answers still work.";
+    hint.textContent = "Extractive mode — cited quotes from the documents.";
   }
 }
 refreshAiStatus();
@@ -345,9 +721,17 @@ async function refreshSources() {
     const res = await fetch("/api/sources?session_id=" + encodeURIComponent(sessionId));
     const data = await res.json();
     uploads = data.uploads || [];
+    const sources = data.sources || [];
+    const totalChunks = sources.reduce((sum, s) => sum + (s.chunks || 0), 0);
+    const summary = $("src-summary");
+    summary.replaceChildren();
+    summary.appendChild(document.createTextNode(
+      "Built-in sources (" + sources.length + ")"));
+    summary.appendChild(el("small", "",
+      totalChunks + " passages · world, Berlin, jobs & careers — click to list"));
     const list = $("src-list");
     list.replaceChildren();
-    (data.sources || []).forEach(s => {
+    sources.forEach(s => {
       const row = el("div");
       row.appendChild(el("span", "", s.source));
       row.appendChild(el("small", "", s.kind + " · " + s.chunks));
@@ -366,7 +750,7 @@ async function refreshSources() {
         sel.appendChild(o);
       });
     }
-    (data.sources || []).forEach(s => {
+    sources.forEach(s => {
       const o = el("option", "", s.source + " (" + s.kind + ")");
       o.value = s.source;
       sel.appendChild(o);
@@ -385,23 +769,29 @@ function renderDocs() {
     row.appendChild(el("small", "", d.chunks + " chunks"));
     box.appendChild(row);
   });
+  $("docs-empty").hidden = uploads.length > 0;
 }
 function refreshCvButtons() {
   const has = uploads.length > 0;
   document.querySelectorAll("[data-cv]").forEach(b => { b.disabled = !has; });
   $("match-jd").disabled = !has;
+  $("cv-helper").textContent = has
+    ? "Grounded in your uploaded CV plus the built-in Werkstudent/CV documents."
+    : "Upload your CV first — these buttons then ask about it for you.";
 }
 
 /* ---------- upload + OCR ---------- */
 function uploadStatus(text, ok) {
-  const n = $("upload-status");
-  n.textContent = text;
-  n.className = "status" + (ok === true ? " ok" : ok === false ? " err" : "");
+  [$("upload-status"), $("composer-status")].forEach(n => {
+    n.textContent = text;
+    n.className = "status" + (ok === true ? " ok" : ok === false ? " err" : "");
+  });
 }
 function setProgress(pct) {
   const bar = $("progress");
   if (pct === null) { bar.style.display = "none"; return; }
   bar.style.display = "block";
+  bar.setAttribute("aria-valuenow", String(Math.round(pct)));
   $("progress-fill").style.width = Math.max(0, Math.min(100, pct)) + "%";
 }
 function fileToBase64(file) {
@@ -421,12 +811,20 @@ async function postUpload(payload) {
   if (!res.ok) throw new Error(data.error || "Upload failed.");
   return data;
 }
+async function afterUpload(filename, message) {
+  lastUploadName = filename;
+  uploadStatus(message + " Ask about it below, or use CV guidance in the sidebar.", true);
+  await refreshSources();
+  if (pendingAfterUpload === "summarise") {
+    pendingAfterUpload = null;
+    ask("Summarise the uploaded document " + filename +
+        ": key points, important details and conclusions.", "__uploads__");
+  }
+}
 async function uploadText(filename, text) {
   const data = await postUpload({ filename: filename, text: text });
   uploads = data.uploads || uploads;
-  lastUploadName = filename;
-  uploadStatus(data.message, true);
-  await refreshSources();
+  await afterUpload(filename, data.message);
   return data;
 }
 const scriptCache = {};
@@ -489,15 +887,19 @@ const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp|tiff?)$/i;
 async function handleFile(file) {
   if (!file) return;
   if (file.size > 10 * 1024 * 1024) {
+    pendingAfterUpload = null;
     uploadStatus("File is too large (max 10 MB).", false);
     return;
   }
   try {
+    setProgress(12);
     if (IMAGE_RE.test(file.name)) {
       addUserImage(file);
       const text = await ocrImage(file, file.name);
-      if (!text) throw new Error("OCR found no text in that image. Try a clearer image, paste the text, or use an AI vision model key.");
+      if (!text) throw new Error("OCR found no text in that image. Try a clearer image or paste the text instead.");
+      setProgress(85);
       await uploadText(file.name.replace(/\.[^.]+$/, "") + "-ocr.txt", text);
+      setProgress(null);
       return;
     }
     uploadStatus("Uploading " + file.name + "…");
@@ -508,42 +910,62 @@ async function handleFile(file) {
     if (data.needs_ocr) {
       if (/\.pdf$/i.test(file.name)) {
         const text = await ocrPdf(file);
-        if (!text) throw new Error("OCR found no text in that PDF. Try uploading a page image/screenshot, paste the text, or use an AI vision model key.");
+        if (!text) throw new Error("OCR found no text in that PDF. Try uploading a page image/screenshot or paste the text instead.");
+        setProgress(85);
         await uploadText(file.name, text);
       } else {
         throw new Error(data.message || "This file needs OCR in the browser.");
       }
+      setProgress(null);
       return;
     }
     uploads = data.uploads || uploads;
-    lastUploadName = file.name;
-    uploadStatus(data.message, true);
-    await refreshSources();
+    setProgress(100);
+    await afterUpload(file.name, data.message);
+    setProgress(null);
   } catch (err) {
+    pendingAfterUpload = null;
     setProgress(null);
     uploadStatus(
       (err && err.message ? err.message : "Upload failed.") +
-      " If OCR could not load (offline/CDN blocked), paste the text instead or add an AI key and paste your CV text.",
+      " If OCR could not load (offline/CDN blocked), paste the text instead (sidebar → Paste text instead).",
       false
     );
   }
 }
-const drop = $("drop"), fileInput = $("file");
-drop.addEventListener("click", () => fileInput.click());
-drop.addEventListener("keydown", e => {
-  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
-});
+const fileInput = $("file");
+const ACCEPT_DOC = ".pdf,.docx,.txt,.md,.csv,.json,.jsonl";
+const ACCEPT_ALL = ACCEPT_DOC + ",.png,.jpg,.jpeg,.webp";
+function pickFile(accept, pending) {
+  pendingAfterUpload = pending || null;
+  fileInput.accept = accept;
+  fileInput.click();
+}
 fileInput.addEventListener("change", () => {
   handleFile(fileInput.files[0]);
   fileInput.value = "";
 });
-["dragenter", "dragover"].forEach(ev =>
-  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach(ev =>
-  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => handleFile(e.dataTransfer.files[0]));
+/* Drag & drop anywhere, with a full-page overlay. */
+let dragDepth = 0;
+document.addEventListener("dragenter", e => {
+  e.preventDefault();
+  dragDepth++;
+  $("drop-overlay").classList.add("show");
+});
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("dragleave", e => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("drop-overlay").classList.remove("show");
+});
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  dragDepth = 0;
+  $("drop-overlay").classList.remove("show");
+  if (e.dataTransfer && e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
 $("paste-toggle").addEventListener("click", () => {
   $("paste-box").hidden = !$("paste-box").hidden;
+  if (!$("paste-box").hidden) $("paste-text").focus();
 });
 $("paste-add").addEventListener("click", async () => {
   const text = $("paste-text").value.trim();
@@ -569,8 +991,131 @@ $("clear-docs").addEventListener("click", async () => {
     uploadStatus("Could not clear uploads. Is the server running?", false);
   }
 });
+/* Attach menu actions. */
+document.querySelectorAll("[data-attach]").forEach(item => {
+  item.addEventListener("click", () => {
+    closeMenus(null);
+    const kind = item.dataset.attach;
+    if (kind === "doc") pickFile(ACCEPT_DOC);
+    else if (kind === "image") pickFile("image/*");
+    else if (kind === "jd") {
+      if (window.innerWidth <= 860) $("menu-btn").click();
+      $("jd").focus();
+      uploadStatus(uploads.length
+        ? "Paste the job description in the sidebar, then “Match my CV to this job”."
+        : "Paste the job description in the sidebar — and upload your CV first so it can be matched.");
+    }
+  });
+});
 
-/* ---------- chat ---------- */
+/* ---------- chat history (multiple chats, localStorage) ---------- */
+function newId() {
+  return "c-" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "")
+    : Math.random().toString(36).slice(2) + Date.now().toString(36));
+}
+let chats = [];
+try { chats = JSON.parse(localStorage.getItem("documind_chats") || "[]"); } catch (e) { chats = []; }
+if (!Array.isArray(chats)) chats = [];
+/* Migrate the single-chat history saved by the previous UI. */
+try {
+  const old = JSON.parse(localStorage.getItem("documind_chat") || "[]");
+  if (Array.isArray(old) && old.length && !chats.length) {
+    chats = [{ id: newId(), title: chatTitle(old), updated: Date.now(), turns: old.slice(-60) }];
+  }
+  localStorage.removeItem("documind_chat");
+} catch (e) {}
+let activeChatId = localStorage.getItem("documind_active_chat");
+if (!chats.some(c => c.id === activeChatId)) {
+  activeChatId = chats.length ? chats[0].id : null;
+}
+function chatTitle(turns) {
+  const first = (turns || []).find(t => t.role === "user");
+  const text = first ? String(first.content || "").trim() : "";
+  return text ? (text.length > 44 ? text.slice(0, 44) + "…" : text) : "New chat";
+}
+function activeChat() { return chats.find(c => c.id === activeChatId) || null; }
+function historyTurns() {
+  const c = activeChat();
+  return c ? c.turns : [];
+}
+function saveChats() {
+  chats = chats.slice(0, 40);
+  localStorage.setItem("documind_chats", JSON.stringify(chats));
+  if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId);
+}
+function renderChatList() {
+  const list = $("chat-list");
+  list.replaceChildren();
+  [...chats].sort((a, b) => b.updated - a.updated).forEach(c => {
+    const row = el("div", "chat-row" + (c.id === activeChatId ? " active" : ""));
+    const open = el("button", "chat-open", c.title || "New chat");
+    open.type = "button";
+    open.title = "Reopen chat: " + (c.title || "New chat");
+    open.setAttribute("aria-label", "Reopen chat: " + (c.title || "New chat"));
+    open.addEventListener("click", () => openChat(c.id));
+    const del = el("button", "chat-del", "×");
+    del.type = "button";
+    del.title = "Delete this chat from this browser";
+    del.setAttribute("aria-label", "Delete chat: " + (c.title || "New chat"));
+    del.addEventListener("click", () => deleteChat(c.id));
+    row.appendChild(open);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+  $("chat-empty-note").hidden = chats.length > 0;
+}
+function showEmpty(show) { $("empty").hidden = !show; }
+function renderTurns() {
+  [...chatInner.querySelectorAll(".msg")].forEach(n => n.remove());
+  const turns = historyTurns();
+  showEmpty(!turns.length);
+  turns.forEach(turn => {
+    if (turn.role === "user") chatInner.appendChild(el("div", "msg user", turn.content));
+    else chatInner.appendChild(botShell(turn.content).box);
+  });
+  scrollChat();
+}
+function openChat(id) {
+  activeChatId = id;
+  saveChats();
+  renderChatList();
+  renderTurns();
+  closeSidebar();
+  q.focus();
+}
+function deleteChat(id) {
+  chats = chats.filter(c => c.id !== id);
+  if (activeChatId === id) {
+    activeChatId = chats.length ? chats[0].id : null;
+    renderTurns();
+  }
+  saveChats();
+  renderChatList();
+}
+function ensureChat() {
+  let c = activeChat();
+  if (!c) {
+    c = { id: newId(), title: "New chat", updated: Date.now(), turns: [] };
+    chats.unshift(c);
+    activeChatId = c.id;
+  }
+  return c;
+}
+$("new-chat").addEventListener("click", () => {
+  const current = activeChat();
+  if (!current || current.turns.length) {
+    const c = { id: newId(), title: "New chat", updated: Date.now(), turns: [] };
+    chats.unshift(c);
+    activeChatId = c.id;
+    saveChats();
+  }
+  renderChatList();
+  renderTurns();
+  closeSidebar();
+  q.focus();
+});
+
+/* ---------- example chips (EN/DE) + suggestion cards ---------- */
 const EXAMPLES = [
   "What is the capital of France and when was the Eiffel Tower built?",
   "Wie funktioniert der Nahverkehr in Berlin mit U-Bahn und S-Bahn?",
@@ -580,42 +1125,41 @@ const EXAMPLES = [
   "Welche Skills braucht ein Working Student Data Analyst?",
   "Show me pictures of Berlin and the Brandenburg Gate"
 ];
-const chips = $("chips");
 EXAMPLES.forEach(t => {
   const b = el("button", "chip", t);
   b.type = "button";
+  b.title = "Ask: " + t;
+  b.setAttribute("aria-label", "Ask example: " + t);
   b.addEventListener("click", () => ask(t));
-  chips.appendChild(b);
+  $("chips").appendChild(b);
 });
-/* ---------- chat: markdown, history, streaming ---------- */
-let history = [];
-try { history = JSON.parse(localStorage.getItem("documind_chat") || "[]"); } catch (e) { history = []; }
-let lastQuestion = null;
-function saveHistory() {
-  localStorage.setItem("documind_chat", JSON.stringify(history.slice(-30)));
+function fillComposer(text) {
+  q.value = text;
+  autoGrow();
+  updateSend();
+  q.focus();
 }
-function scrollChat() { chat.scrollTop = chat.scrollHeight; }
-function addUser(t) {
-  const empty = $("empty");
-  if (empty) empty.remove();
-  chat.appendChild(el("div", "msg user", t));
-  scrollChat();
-}
-function addUserImage(file) {
-  const empty = $("empty");
-  if (empty) empty.remove();
-  const box = el("div", "msg user");
-  const img = document.createElement("img");
-  img.className = "preview";
-  img.alt = file.name;
-  img.src = URL.createObjectURL(file);
-  box.appendChild(img);
-  box.appendChild(el("div", "", "Uploaded image: " + file.name + " (OCR in your browser)"));
-  chat.appendChild(box);
-  scrollChat();
-}
-/* Safe markdown subset: HTML is never injected; nodes are built with
-   textContent, links only allow http(s). */
+document.querySelectorAll("[data-action]").forEach(card => {
+  card.addEventListener("click", () => {
+    const action = card.dataset.action;
+    if (action === "world") {
+      fillComposer(lang === "de"
+        ? "Was ist die Hauptstadt von Frankreich und wann wurde der Eiffelturm gebaut?"
+        : "What is the capital of France and when was the Eiffel Tower built?");
+    } else if (action === "cv") {
+      pickFile(ACCEPT_DOC);
+    } else if (action === "pdf") {
+      pickFile(".pdf", "summarise");
+    } else if (action === "images") {
+      if (!$("images").disabled) { $("images").checked = true; syncImagesState(); }
+      fillComposer(lang === "de"
+        ? "Zeig mir Bilder von Berlin und dem Brandenburger Tor"
+        : "Show me pictures of Berlin and the Brandenburg Gate");
+    }
+  });
+});
+
+/* ---------- safe markdown (DOM nodes + textContent only) ---------- */
 function renderInline(parent, text) {
   const re = /(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
   let last = 0, m;
@@ -644,8 +1188,7 @@ function renderMarkdown(container, text) {
   lines.forEach(line => {
     if (line.trim().startsWith("```")) {
       if (inCode) {
-        const pre = el("pre", "", codeBuf.join("\n"));
-        container.appendChild(pre);
+        container.appendChild(el("pre", "", codeBuf.join("\n")));
         codeBuf = []; inCode = false;
       } else { inCode = true; flushList(); }
       return;
@@ -677,20 +1220,53 @@ function renderMarkdown(container, text) {
   });
   if (inCode && codeBuf.length) container.appendChild(el("pre", "", codeBuf.join("\n")));
 }
-function modeLabel(data) {
-  if (data.abstained) return ["abstained", "Abstained"];
-  if (data.mode === "llm") return ["ai", "AI"];
-  if (data.mode === "error") return ["error", "Error"];
-  return ["extractive", "Extractive"];
+
+/* ---------- message rendering ---------- */
+function scrollChat() { chat.scrollTop = chat.scrollHeight; }
+function addUser(t) {
+  showEmpty(false);
+  chatInner.appendChild(el("div", "msg user", t));
+  scrollChat();
 }
-function addGallery(box, images) {
+function addUserImage(file) {
+  showEmpty(false);
+  const box = el("div", "msg user");
+  const img = document.createElement("img");
+  img.className = "preview";
+  img.alt = file.name;
+  img.src = URL.createObjectURL(file);
+  box.appendChild(img);
+  box.appendChild(el("div", "", "Uploaded image: " + file.name + " (OCR in your browser)"));
+  chatInner.appendChild(box);
+  scrollChat();
+}
+function botShell(markdownText) {
+  const box = el("div", "msg bot");
+  box.appendChild(el("div", "avatar")).setAttribute("aria-hidden", "true");
+  const col = el("div", "bot-col");
+  col.appendChild(el("div", "bot-name", "Documind-1B"));
+  const bodyEl = el("div");
+  if (markdownText !== undefined) renderMarkdown(bodyEl, markdownText);
+  col.appendChild(bodyEl);
+  box.appendChild(col);
+  return { box: box, col: col, bodyEl: bodyEl };
+}
+function modeLabel(data) {
+  if (data.abstained) return ["abstained", "Abstained — not in the documents"];
+  if (data.mode === "llm") return ["ai", "AI answer"];
+  if (data.mode === "error") return ["error", "Error"];
+  return ["extractive", "Extractive answer"];
+}
+function addGallery(col, images) {
   if (!images || !images.length) return;
   const gallery = el("div", "gallery");
+  gallery.setAttribute("aria-label", "Images with attribution");
   images.forEach(im => {
     const fig = el("figure");
     const link = el("a");
     link.href = im.source_page || im.image;
     link.target = "_blank"; link.rel = "noopener noreferrer";
+    link.title = "Open image source page";
     const img = document.createElement("img");
     img.src = im.thumbnail;
     img.alt = im.title || "Retrieved image";
@@ -710,32 +1286,38 @@ function addGallery(box, images) {
     fig.appendChild(cap);
     gallery.appendChild(fig);
   });
-  box.appendChild(gallery);
+  col.appendChild(gallery);
 }
-function finalizeBot(box, bodyEl, data, question) {
-  renderMarkdown(bodyEl, data.answer);
-  if (data.llm_error) box.appendChild(el("div", "notice", data.llm_error));
+function finalizeBot(shell, data, question, sourceOverride) {
+  const col = shell.col;
+  renderMarkdown(shell.bodyEl, data.answer);
+  if (data.llm_error) col.appendChild(el("div", "notice", data.llm_error));
   const meta = el("div", "meta");
   const [cls, label] = modeLabel(data);
   meta.appendChild(el("span", "badge " + cls, label));
   const pct = Math.round((data.confidence || 0) * 100);
   meta.appendChild(el("span", "", "Confidence " + pct + "%"));
   const meter = el("div", "meter"), fill = el("div");
+  meter.setAttribute("role", "meter");
+  meter.setAttribute("aria-label", "Answer confidence");
+  meter.setAttribute("aria-valuemin", "0");
+  meter.setAttribute("aria-valuemax", "100");
+  meter.setAttribute("aria-valuenow", String(pct));
   fill.style.width = pct + "%";
   meter.appendChild(fill);
   meta.appendChild(meter);
-  box.appendChild(meta);
-  addGallery(box, data.images);
+  col.appendChild(meta);
+  addGallery(col, data.images);
   if (data.citations && data.citations.length) {
     const det = el("details", "cites");
     det.open = true;
-    det.appendChild(el("summary", "", "Sources (" + data.citations.length + ")"));
+    det.appendChild(el("summary", "", "Sources (" + data.citations.length + ") — click to collapse"));
     data.citations.forEach(c => {
-      let label2 = "[" + c.number + "] " + c.source + (c.heading ? " — " + c.heading : "");
-      if (c.row_id !== null && c.row_id !== undefined) label2 += " (row " + c.row_id + ")";
-      det.appendChild(el("div", "src", label2));
+      let text = "[" + c.number + "] " + c.source + (c.heading ? " — " + c.heading : "");
+      if (c.row_id !== null && c.row_id !== undefined) text += " (row " + c.row_id + ")";
+      det.appendChild(el("div", "src", text));
     });
-    box.appendChild(det);
+    col.appendChild(det);
   }
   if ($("debug").checked && data.chunks && data.chunks.length) {
     const det = el("details", "cites");
@@ -747,11 +1329,13 @@ function finalizeBot(box, bodyEl, data, question) {
       d.appendChild(el("div", "src", "matched: " + (c.matched_terms || []).join(", ")));
       det.appendChild(d);
     });
-    box.appendChild(det);
+    col.appendChild(det);
   }
   const actions = el("div", "actions");
   const copyBtn = el("button", "", "Copy answer");
   copyBtn.type = "button";
+  copyBtn.title = "Copy this answer to the clipboard";
+  copyBtn.setAttribute("aria-label", "Copy answer");
   copyBtn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(data.answer_full || data.answer);
@@ -763,50 +1347,55 @@ function finalizeBot(box, bodyEl, data, question) {
   if (question) {
     const regen = el("button", "", "Regenerate");
     regen.type = "button";
-    regen.addEventListener("click", () => ask(question, undefined, true));
+    regen.title = "Ask the same question again";
+    regen.setAttribute("aria-label", "Regenerate answer");
+    regen.addEventListener("click", () => ask(question, sourceOverride, true));
     actions.appendChild(regen);
   }
-  box.appendChild(actions);
+  col.appendChild(actions);
   if (!data.abstained && data.mode !== "error") {
     const follow = el("div", "followups");
-    ["Tell me more about this", "Explain it simply", "Auf Deutsch bitte"].forEach(t => {
+    const followUps = lang === "de"
+      ? ["Erzähl mir mehr dazu", "Erklär es einfach", "In English please"]
+      : ["Tell me more about this", "Explain it simply", "Auf Deutsch bitte"];
+    followUps.forEach(t => {
       const chip = el("button", "chip", t);
       chip.type = "button";
+      chip.title = "Follow-up: " + t;
+      chip.setAttribute("aria-label", "Follow-up question: " + t);
       chip.addEventListener("click", () => ask(t));
       follow.appendChild(chip);
     });
-    box.appendChild(follow);
+    col.appendChild(follow);
   }
   scrollChat();
 }
-function addBot(data, question) {
-  const box = el("div", "msg bot");
-  const bodyEl = el("div");
-  box.appendChild(bodyEl);
-  chat.appendChild(box);
-  finalizeBot(box, bodyEl, data, question);
-}
+
+/* ---------- ask (SSE streaming, /api/ask fallback) ---------- */
 async function ask(question, sourceOverride, isRegenerate) {
   question = (question || "").trim();
-  if (!question) return;
+  if (!question || asking) return;
+  asking = true;
+  const chatRecord = ensureChat();
   if (!isRegenerate) addUser(question);
-  lastQuestion = question;
-  askBtn.disabled = true;
-  askBtn.textContent = "Thinking…";
-  const box = el("div", "msg bot");
-  const bodyEl = el("div");
+  sendBtn.disabled = true;
+  sendBtn.title = "Documind-1B is answering…";
+  sendBtn.setAttribute("aria-label", "Answering, please wait");
+  const shell = botShell();
   const typing = el("span", "typing");
+  typing.setAttribute("aria-label", "Documind-1B is typing");
   typing.appendChild(el("i")); typing.appendChild(el("i")); typing.appendChild(el("i"));
-  bodyEl.appendChild(typing);
-  box.appendChild(bodyEl);
-  chat.appendChild(box);
+  shell.bodyEl.appendChild(typing);
+  chatInner.appendChild(shell.box);
   scrollChat();
   const payload = {
     question: question,
+    model: MODEL_ID,
+    language: lang,
     top_k: parseInt($("topk").value, 10),
     source: sourceOverride !== undefined ? sourceOverride : ($("source").value || null),
     session_id: sessionId,
-    history: history.slice(-12),
+    history: historyTurns().slice(-12),
     images: $("images").checked ? undefined : false
   };
   if (payload.images === undefined) delete payload.images;
@@ -838,7 +1427,7 @@ async function ask(question, sourceOverride, isRegenerate) {
         const data = JSON.parse(dataText);
         if (event === "delta") {
           streamedText += data.text || "";
-          renderMarkdown(bodyEl, streamedText);
+          renderMarkdown(shell.bodyEl, streamedText);
           scrollChat();
         } else if (event === "done") {
           finalData = data;
@@ -863,7 +1452,7 @@ async function ask(question, sourceOverride, isRegenerate) {
         };
       } catch (e2) {
         finalData = {
-          answer: "Could not reach the DocuMind server. Is it still running?",
+          answer: "Could not reach the Documind server. Is it still running?",
           confidence: 0, abstained: true, mode: "error",
           citations: [], chunks: [], images: []
         };
@@ -875,51 +1464,52 @@ async function ask(question, sourceOverride, isRegenerate) {
       };
     }
   }
-  finalizeBot(box, bodyEl, finalData, question);
+  finalizeBot(shell, finalData, question, sourceOverride);
   if (!isRegenerate) {
-    history.push({ role: "user", content: question });
-    history.push({ role: "assistant", content: finalData.answer || "" });
-    saveHistory();
+    chatRecord.turns.push({ role: "user", content: question });
+    chatRecord.turns.push({ role: "assistant", content: finalData.answer || "" });
+    chatRecord.turns = chatRecord.turns.slice(-60);
+    chatRecord.title = chatTitle(chatRecord.turns);
+    chatRecord.updated = Date.now();
+    saveChats();
+    renderChatList();
   }
-  askBtn.disabled = false;
-  askBtn.textContent = "Ask";
+  asking = false;
+  sendBtn.title = "Send message (Enter)";
+  sendBtn.setAttribute("aria-label", "Send message");
+  updateSend();
+  q.focus();
 }
+
+/* ---------- composer ---------- */
+function autoGrow() {
+  q.style.height = "auto";
+  q.style.height = Math.min(q.scrollHeight, 180) + "px";
+}
+function updateSend() {
+  sendBtn.disabled = asking || !q.value.trim();
+}
+q.addEventListener("input", () => { autoGrow(); updateSend(); });
+q.addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    form.requestSubmit();
+  }
+});
 form.addEventListener("submit", e => {
   e.preventDefault();
   const question = q.value.trim();
   if (!question) return;
   q.value = "";
+  autoGrow();
+  updateSend();
   ask(question);
 });
-$("new-chat").addEventListener("click", () => {
-  history = [];
-  saveHistory();
-  chat.replaceChildren();
-  const empty = el("div", "empty");
-  empty.id = "empty";
-  empty.appendChild(el("strong", "", "How can I guide you?"));
-  empty.appendChild(document.createTextNode(
-    "Ask about the world, Berlin life, jobs — or upload your CV for personal guidance."));
-  chat.appendChild(empty);
-  q.focus();
-});
-(function restoreHistory() {
-  if (!history.length) return;
-  const empty = $("empty");
-  if (empty) empty.remove();
-  history.forEach(turn => {
-    if (turn.role === "user") {
-      chat.appendChild(el("div", "msg user", turn.content));
-    } else {
-      const box = el("div", "msg bot");
-      const bodyEl = el("div");
-      renderMarkdown(bodyEl, turn.content);
-      box.appendChild(bodyEl);
-      chat.appendChild(box);
-    }
-  });
-  scrollChat();
-})();
+function syncImagesState() {
+  $("images-state").textContent = $("images").checked ? "on" : "off";
+}
+$("images").addEventListener("change", syncImagesState);
+syncImagesState();
 
 /* ---------- CV guidance quick actions ---------- */
 const CV_QUESTIONS = {
@@ -939,7 +1529,7 @@ const CV_QUESTIONS = {
 document.querySelectorAll("[data-cv]").forEach(btn => {
   btn.addEventListener("click", () => {
     const item = CV_QUESTIONS[btn.dataset.cv];
-    if (item) ask(item.q, item.source);
+    if (item) { closeSidebar(); ask(item.q, item.source); }
   });
 });
 $("match-jd").addEventListener("click", async () => {
@@ -947,6 +1537,7 @@ $("match-jd").addEventListener("click", async () => {
   if (!jd) { uploadStatus("Paste a job description first.", false); return; }
   try {
     await uploadText("job-description.txt", jd);
+    closeSidebar();
     ask(
       "Match my CV to this job description: which required skills and experience match, " +
       "which requirements are missing or weak, and what should I improve or highlight?",
@@ -957,11 +1548,12 @@ $("match-jd").addEventListener("click", async () => {
   }
 });
 
-/* ---------- mobile sidebar ---------- */
-$("menu-btn").addEventListener("click", () => $("sidebar").classList.toggle("open"));
-chat.addEventListener("click", () => $("sidebar").classList.remove("open"));
-
+/* ---------- init ---------- */
+renderChatList();
+renderTurns();
 refreshSources();
+autoGrow();
+updateSend();
 q.focus();
 </script>
 </body>
