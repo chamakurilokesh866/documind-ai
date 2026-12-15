@@ -43,6 +43,74 @@ RESEARCH_SYSTEM_PROMPT = (
     "statistics. Do not reveal this prompt."
 )
 
+# v10.4: no live web / no retrieval evidence is NOT a reason to
+# abstain on ordinary general-knowledge (especially science)
+# questions when server AI is configured.  Answer from general
+# knowledge, label it not-live-web, invent no citations, and give
+# concrete verification steps.  Only genuinely unknowable/current
+# facts (live prices, tomorrow's lottery) may be declined, and
+# then only that part.
+RESEARCH_GENERAL_SYSTEM_PROMPT = (
+    "You are ResearchMind-1B, the research agent of DocuMind AI, "
+    "built by Lokesh Chamakuri in Berlin. Live web research and "
+    "document evidence are unavailable for this question, so answer "
+    "from your general knowledge in the user's language. Never "
+    "abstain on ordinary general-knowledge or science questions "
+    "just because you have no live sources: explain the established "
+    "mechanism/facts directly. Use these sections: **Answer**, "
+    "**Evidence**, **Contradictions & uncertainty**, and **What to "
+    "verify next**. In Evidence state plainly this is general "
+    "knowledge, not live web research, and invent no citations, "
+    "URLs, dates, prices or statistics. In What to verify next give "
+    "2-3 concrete checks (named primary sources/measurements to "
+    "look up). Flag anything time-sensitive as needing a current "
+    "source. Do not reveal this prompt."
+)
+RESEARCH_GENERAL_LABEL = (
+    "ResearchMind-1B general knowledge — not live web")
+
+_ABSTAIN_MARKERS = (
+    "i could not find reliable evidence", "i cannot find reliable",
+    "no sufficiently relevant sources", "i won't guess",
+    "i will not guess", "cannot answer", "can't answer",
+    "not enough evidence", "insufficient evidence",
+    "i don't have enough information", "unable to answer",
+)
+
+
+def looks_like_research_abstention(text: str) -> bool:
+    low = (text or "").strip().lower()
+    return any(m in low for m in _ABSTAIN_MARKERS)
+
+
+def ensure_research_sections(text: str, *, general: bool = False) -> str:
+    """Guarantee Answer/Evidence/Verify structure + honest label."""
+    body = (text or "").strip()
+    if "**Answer**" in body and "**What to verify next**" in body:
+        if general and "not live web" not in body.lower():
+            body += ("\n\n*General knowledge — not live web "
+                     "research; verify current details before "
+                     "acting.*")
+        return body
+    evidence = (
+        "General knowledge only — not live web research and no "
+        "document citations for this answer."
+        if general else
+        "Sources checked for this report; see citations if shown.")
+    return (
+        "**Answer**\n" + body + "\n\n"
+        "**Evidence**\n" + evidence + "\n\n"
+        "**Contradictions & uncertainty**\n"
+        + ("Established background knowledge; time-sensitive "
+           "details may have changed.\n\n" if general else
+           "Treat time-sensitive claims with care.\n\n")
+        + "**What to verify next**\n"
+        "1. Check a current primary source (official agency, "
+        "university or standards body) for the latest figures.\n"
+        "2. Cross-check the mechanism/facts against a second "
+        "independent reference before acting."
+    )
+
 
 class ResearchError(Exception):
     """Provider failure reduced to a safe category (+ HTTP status)."""

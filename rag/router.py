@@ -204,10 +204,14 @@ _SYSTEM_PROMPTS["codemind"] = CODEMIND_SYSTEM_PROMPT
 # ResearchMind-1B tuned persona (v8). The full prompt lives in
 # rag/research.py (next to the Perplexity client); re-exported here
 # so system_prompt_for("research") works like every other intent.
-from .research import RESEARCH_SYSTEM_PROMPT  # noqa: E402
+from .research import (  # noqa: E402
+    RESEARCH_GENERAL_SYSTEM_PROMPT,
+    RESEARCH_SYSTEM_PROMPT,
+)
 
 _SYSTEM_PROMPTS["research"] = RESEARCH_SYSTEM_PROMPT
 _SYSTEM_PROMPTS["researchmind"] = RESEARCH_SYSTEM_PROMPT
+_SYSTEM_PROMPTS["research_general"] = RESEARCH_GENERAL_SYSTEM_PROMPT
 
 
 def normalize_agent_mode(value: object) -> str:

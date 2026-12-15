@@ -132,10 +132,13 @@ from .languages import (
     public_languages,
 )
 from .research import (
+    RESEARCH_GENERAL_LABEL,
     RESEARCHMIND_ID,
     RESEARCHMIND_NAME,
     ResearchError,
     call_perplexity,
+    ensure_research_sections,
+    looks_like_research_abstention,
     perplexity_config,
     research_status,
 )
@@ -2258,41 +2261,72 @@ class RagWebApp:
         confidence = confidence_score(prep["retrieval_query"], results)
         config = env_llm_config()
         if config is not None:
+            # v10.4: weak/no evidence + AI configured => answer
+            # from general knowledge, labelled not-live-web, with
+            # verify steps.  Never abstain on general science
+            # (e.g. ocean tides) just because retrieval/web missed.
+            strong = confidence >= prep.get("threshold", 0.57)
             evidence = "\n\n".join(
                 f"[{i}] {r.chunk.text[:700]}"
                 for i, r in enumerate(results[:5], start=1)
-                if r.score > 0)
+                if r.score > 0) if strong else ""
             context = prep.get("context") or ""
             if evidence:
                 context = (context + "\n\nEvidence checked "
                            "(cite as [n], never name backend "
                            "datasets):\n" + evidence).strip()
+            intent = "research" if strong else "research_general"
+            ai_error = None
             try:
                 text = call_ai(config, general_messages(
-                    question, prep["history"], "research",
+                    question, prep["history"], intent,
                     context or None))
+                if looks_like_research_abstention(text):
+                    text = call_ai(config, general_messages(
+                        question, prep["history"],
+                        "research_general", prep.get("context")))
+                    strong = False
+            except AIError as exc:
+                ai_error = exc
+                # One simpler general-knowledge retry (no evidence
+                # stuffing) before any retrieval-only fallback.
+                try:
+                    text = call_ai(config, general_messages(
+                        question, prep["history"],
+                        "research_general", prep.get("context")))
+                    strong = False
+                    ai_error = None
+                except AIError:
+                    text = None
+            if text:
                 citations = [
                     Citation(i, r.chunk.source, r.chunk.heading,
                              r.chunk.chunk_id)
                     for i, r in enumerate(results[:4], start=1)
                     if r.score > 0
-                ]
-                prep["research_engine"] = \
+                ] if strong else []
+                prep["research_engine"] = (
                     f"server-ai:{ai_status()['ai_model']}+retrieval"
+                    if strong else
+                    f"server-ai:{ai_status()['ai_model']}"
+                    "+general-knowledge")
                 return Answer(
-                    question=question, text=text,
+                    question=question,
+                    text=ensure_research_sections(
+                        text, general=not strong),
                     confidence=max(confidence, 0.55),
                     abstained=False, citations=citations,
-                    results=results, mode="research",
-                    route=route.to_dict(), label=AI_LABELS["research"],
+                    results=results if strong else [],
+                    mode="research",
+                    route=route.to_dict(),
+                    label=AI_LABELS["research"] if strong
+                    else RESEARCH_GENERAL_LABEL,
                     sources_used=["Sources checked"] if citations else [],
                     ai_error=perplexity_error.category
                     if perplexity_error else None,
                     ai_error_detail=perplexity_error.detail
                     if perplexity_error else None,
                 )
-            except AIError:
-                pass  # retrieval-only report below
         prep["research_engine"] = "retrieval-only"
         answer = answer_question(
             prep["retriever"], question, top_k=prep["top_k"],

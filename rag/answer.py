@@ -42,6 +42,11 @@ from .router import (
     resolve_agent,
     system_prompt_for,
 )
+from .research import (
+    RESEARCH_GENERAL_LABEL,
+    ensure_research_sections,
+    looks_like_research_abstention,
+)
 from .text import SYNONYM_GROUPS, expand_query, is_fuzzy_match, normalize, tokenize
 
 ABSTAIN_MESSAGE = (
@@ -1322,12 +1327,19 @@ def _ai_chat_answer(
         try:
             prompt_intent = (
                 "codemind" if active_agent == CODEMIND_NAME
+                else "research_general" if route.intent == "research"
                 else route.intent
             )
             text = call_ai(
                 config,
                 general_messages(question, history, prompt_intent, context),
             )
+            if route.intent == "research" and \
+                    looks_like_research_abstention(text):
+                # v10.4: no-evidence is not a reason to abstain on
+                # general science/knowledge when AI is configured.
+                text = call_ai(config, general_messages(
+                    question, history, "research_general", context))
         except AIError as exc:
             if route.intent == "research":
                 fallback = _offline_research_fallback(
@@ -1345,13 +1357,19 @@ def _ai_chat_answer(
             fallback.ai_error_detail = exc.detail
             fallback.llm_error = _ai_unavailable_note(exc.category)
             return fallback
+        if route.intent == "research":
+            text = ensure_research_sections(text, general=True)
         return Answer(
             question=question, text=text, confidence=1.0,
-            abstained=False, mode="general-ai", route=route.to_dict(),
+            abstained=False,
+            mode="research" if route.intent == "research"
+            else "general-ai", route=route.to_dict(),
             sources_used=[],
             label=(
                 "CodeMind-1B coding answer — not from documents"
                 if active_agent == CODEMIND_NAME
+                else RESEARCH_GENERAL_LABEL
+                if route.intent == "research"
                 else AI_LABELS.get(route.intent, GENERAL_LABEL)
             ),
             suggestions=_suggestions(route.language),

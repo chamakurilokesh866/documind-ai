@@ -15,11 +15,12 @@ Provider selection:
   means OpenAI-compatible (backwards compatible).
 - NVIDIA NIM: ``POST https://ai.api.nvidia.com/v1/genai/{vendor}/{model}``
   with Bearer key, returning ``{"artifacts":[{"base64":...}]}``.
-  Default chain (v8, NVIDIA catalog order, newest first):
-  ``black-forest-labs/flux-3-image-klein`` ->
+  Default chain (v10.4, fastest first — live flux-3 at 50 steps
+  timed out, so small/fast models lead and flux-3 is a fallback):
   ``black-forest-labs/flux.2-klein-4b`` ->
   ``black-forest-labs/flux_1-schnell`` ->
   ``black-forest-labs/flux.1-schnell`` ->
+  ``black-forest-labs/flux-3-image-klein`` ->
   ``qwen/qwen-image`` ->
   ``stabilityai/stable-diffusion-3.5-large`` ->
   ``stabilityai/stable-diffusion-3_5-large`` ->
@@ -33,12 +34,13 @@ NVIDIA payload schemas (build.nvidia.com API references):
   cfg_scale: 0, seed: 0, steps: 4}`` — cfg_scale must be 0 and
   steps 1-4 for the distilled schnell model.
 - FLUX.1 dev: ``{prompt, width, height, cfg_scale: 5, seed,
-  steps: 50}`` (cfg >1, steps 5-100).
+  steps: 20}`` (cfg >1; lowered v10.4 for latency).
 - SD3.5 Large: ``{prompt, aspect_ratio: "1:1", cfg_scale: 4.5,
-  seed: 0, steps: 30}``.
+  seed: 0, steps: 20}``.
 - SDXL: ``{text_prompts: [{text, weight: 1}], cfg_scale: 5,
-  sampler: "K_EULER_ANCESTRAL", seed: 0, steps: 25}`` (SDXL NIM
+  sampler: "K_EULER_ANCESTRAL", seed: 0, steps: 20}`` (SDXL NIM
   has no plain ``prompt`` field).
+On timeout the request is retried once at 768x768 (v10.4).
 On HTTP 400 each model is retried once with a minimal payload
 (``{prompt}``, or ``{text_prompts: [...]}`` for SDXL) before
 moving down the chain.
@@ -67,14 +69,14 @@ from dataclasses import dataclass
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-image-1"
 NVIDIA_GENAI_BASE_URL = "https://ai.api.nvidia.com/v1/genai"
-NVIDIA_DEFAULT_MODEL = "black-forest-labs/flux-3-image-klein"
+NVIDIA_DEFAULT_MODEL = "black-forest-labs/flux.2-klein-4b"
 NVIDIA_FALLBACK_MODEL = "stabilityai/stable-diffusion-3.5-large"
 # v8: hosted-slug chain (newest catalog first), tried on 404 etc.
 NVIDIA_MODEL_CHAIN = (
-    "black-forest-labs/flux-3-image-klein",
     "black-forest-labs/flux.2-klein-4b",
     "black-forest-labs/flux_1-schnell",
     "black-forest-labs/flux.1-schnell",
+    "black-forest-labs/flux-3-image-klein",
     "qwen/qwen-image",
     "stabilityai/stable-diffusion-3.5-large",
     "stabilityai/stable-diffusion-3_5-large",
@@ -112,7 +114,8 @@ def _slug_state() -> tuple[str | None, list[str]]:
         return _working_slug, list(_attempted_slugs)
 
 DEFAULT_SIZE = "1024x1024"
-TIMEOUT_SECONDS = 45
+TIMEOUT_SECONDS = 30
+RETRY_SIZE = 768
 MAX_PROMPT_CHARS = 1000
 # A b64 image can be several MB; cap the response we are willing to
 # turn into a data URI for the browser.
@@ -299,31 +302,34 @@ def _post_json(url: str, payload: dict, api_key: str,
     return data
 
 
-def _nvidia_payload(model: str, prompt: str) -> dict:
+def _nvidia_payload(model: str, prompt: str, size: int = 1024) -> dict:
     """Per-model NIM payload (schemas in module docstring)."""
     name = model.lower()
     if "schnell" in name:  # flux.1-schnell and flux1-schnell
-        return {"prompt": prompt, "width": 1024, "height": 1024,
+        return {"prompt": prompt, "width": size, "height": size,
                 "cfg_scale": 0, "seed": 0, "steps": 4}
     if "stable-diffusion-xl" in name or name.endswith("/sdxl"):
         return {"text_prompts": [{"text": prompt, "weight": 1}],
                 "cfg_scale": 5, "sampler": "K_EULER_ANCESTRAL",
-                "seed": 0, "steps": 25}
+                "seed": 0, "steps": 20}
     if "stable-diffusion-3" in name or "stable-diffusion-3_5" in name:
         return {"prompt": prompt, "aspect_ratio": "1:1",
-                "cfg_scale": 4.5, "seed": 0, "steps": 30}
+                "cfg_scale": 4.5, "seed": 0, "steps": 20}
     if "flux-3-image-klein" in name:
         # Exact NVIDIA invoke example (text-to-image: no image
         # field first; see _nvidia_payloads for the 400 retry).
-        return {"prompt": prompt, "width": 1024, "height": 1024,
-                "steps": 50}
-    if "klein" in name or "qwen-image" in name:
-        return {"prompt": prompt, "width": 1024, "height": 1024,
-                "seed": 0}
+        return {"prompt": prompt, "width": size, "height": size,
+                "steps": 12}
+    if "klein" in name:
+        return {"prompt": prompt, "width": size, "height": size,
+                "seed": 0, "steps": 4}
+    if "qwen-image" in name:
+        return {"prompt": prompt, "width": size, "height": size,
+                "seed": 0, "steps": 20}
     if "flux" in name:  # flux_1-dev / flux.1-dev
-        return {"prompt": prompt, "width": 1024, "height": 1024,
-                "cfg_scale": 5, "seed": 0, "steps": 50}
-    return {"prompt": prompt, "width": 1024, "height": 1024,
+        return {"prompt": prompt, "width": size, "height": size,
+                "cfg_scale": 5, "seed": 0, "steps": 20}
+    return {"prompt": prompt, "width": size, "height": size,
             "seed": 0}
 
 
@@ -333,9 +339,10 @@ def _nvidia_minimal_payload(model: str, prompt: str) -> dict:
     return {"prompt": prompt}
 
 
-def _nvidia_payloads(model: str, prompt: str) -> list[dict]:
+def _nvidia_payloads(model: str, prompt: str,
+                     size: int = 1024) -> list[dict]:
     """Payload attempts for one slug (400 schema retries)."""
-    first = _nvidia_payload(model, prompt)
+    first = _nvidia_payload(model, prompt, size=size)
     if "flux-3-image-klein" in model.lower():
         # NVIDIA's example includes an editing image field; for
         # text-to-image we try without it first, then with the
@@ -371,16 +378,21 @@ def _nvidia_models(config: ImageConfig) -> list[str]:
 def _generate_nvidia(prompt: str, config: ImageConfig,
                      timeout: float) -> dict:
     last_error: ImageGenError | None = None
-    for model in _nvidia_models(config):
+    timeout_retried = False
+    size = 1024
+    models = _nvidia_models(config)
+    index = 0
+    while index < len(models):
+        model = models[index]
+        index += 1
         _record_attempt(model)
         url = f"{config.base_url}/{model}"
-        payloads = _nvidia_payloads(model, prompt)
+        payloads = _nvidia_payloads(model, prompt, size=size)
         for attempt, payload in enumerate(payloads):
             try:
                 data = _post_json(url, payload, config.api_key, timeout)
             except ImageGenError as exc:
                 last_error = exc
-                # Minimal-payload retry only helps schema 400s.
                 if exc.category == "bad_request" and attempt == 0:
                     continue
                 break
@@ -399,9 +411,20 @@ def _generate_nvidia(prompt: str, config: ImageConfig,
                     "provider": "nvidia-nim", "model": model,
                     "working_model": model,
                     "attempted_models": attempted,
+                    "size": size,
                 }
             last_error = ImageGenError("empty_response")
             break
+        # v10.4: one smaller retry on timeout (768px, same model)
+        # instead of hanging/failing at 1024px.
+        if last_error is not None \
+                and last_error.category == "timeout" \
+                and not timeout_retried:
+            timeout_retried = True
+            size = RETRY_SIZE
+            index -= 1
+            last_error = None
+            continue
         if last_error is not None \
                 and last_error.category not in _ADVANCE_CATEGORIES:
             break
