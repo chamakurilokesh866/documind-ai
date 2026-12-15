@@ -9,7 +9,7 @@
 
 **Live demo:** https://documind-ai-h4cm.onrender.com (free tier — first load may take ~50s to wake)
 
-**A bilingual (English/German) document & world-knowledge assistant: ask about geography, science, history, technology, health, environment, languages, Berlin/Germany life, jobs and careers — or upload your own CV/PDF and get grounded guidance. Every answer cites its sources, and it abstains instead of guessing.**
+**A bilingual (English/German) document & world-knowledge assistant: ask about geography, science, history, technology, health, environment, languages, Berlin/Germany life, jobs and careers — or upload your own CV/PDF and get grounded guidance. Document answers cite their sources and abstain instead of guessing; general questions get clearly labelled AI answers.**
 
 Built from scratch in pure Python (standard library only): no API keys, no vector database, no third-party packages needed to run, test or evaluate it.
 
@@ -30,6 +30,59 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **Server-configured AI** — the operator sets `NVIDIA_API_KEY` (or `OPENAI_API_KEY`) as a server environment variable, e.g. in the Render dashboard. No API key is ever asked for or stored in the browser, and client-supplied keys are ignored. No server key = extractive, offline-capable answers.
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
 - **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 5 sample datasets: 321 chunks total.
+
+## What's new in v4 — intent routing, working AI, reference UI
+
+- **It understands the message first** (`rag/router.py`) — every message is
+  classified before retrieval: greeting / thanks / help (friendly chat reply
+  with suggestion chips, **never** an abstention — typing "hi" no longer
+  returns "Abstained, confidence 0%"), image request, CV/document question,
+  follow-up, or general question, in English or German.
+- **Automatic source routing** — Sources default to **Auto**: Berlin questions
+  search Berlin/Werkstudent docs first, science questions the science doc, CV
+  questions your uploads first, and so on. Answers show a
+  `Used: World geography · …` chip. If the routed subset cannot answer
+  confidently, the search automatically widens to the full corpus, so routing
+  never hides an answer. A manual source filter remains in Settings.
+- **General questions use AI, labelled** — when the documents do not cover a
+  question and server AI is configured, Documind-1B answers from general
+  knowledge labelled **"AI general answer — not from documents"** (no fake
+  citations). Explicit document/CV questions ("in my document…") still abstain
+  honestly, and "summarise my CV" with nothing uploaded prompts for the
+  upload instead of matching unrelated corpus text.
+- **AI actually working — fallback + diagnostics** — previously the LLM was
+  only called after successful retrieval (greetings/out-of-corpus questions
+  abstained without trying AI) and a wrong `NVIDIA_MODEL` id failed silently
+  into extractive mode. Now: model-not-found (404, or a 400 naming the model)
+  retries the next known-good NVIDIA instruct model
+  (`meta/llama-3.1-8b-instruct` → `meta/llama-3.3-70b-instruct` →
+  `nvidia/llama-3.1-nemotron-70b-instruct`), the working model is cached in
+  memory, and failures surface as safe categories only:
+  `GET /api/health` → `features.ai_status`, `features.last_ai_error`
+  (`auth` / `model_not_found` / `rate_limited` / `timeout` / `network` / …),
+  `features.ai_model`; answers carry `mode`
+  (`ai` | `extractive` | `chat` | `general-ai`), `ai_error`, `route`,
+  `sources_used` and `label`. The key is still server-env only, never logged
+  or echoed. Streaming works on every path (chat, grounded AI, general AI),
+  with an immediate SSE `meta` event carrying the route.
+- **Reference-design UI** — dark charcoal/purple theme: sidebar with logo,
+  chat **Search** (⌘S), **New Chat** (⌘N), history with active highlight,
+  **View All History**, **Prompt Templates** (CV summary, job match, explain
+  simply, German translation, interview prep), **Discover** topic cards
+  (Geography, Science, History, Berlin life, Careers, Money), **Settings**
+  (language EN/DE, images toggle, sources Auto/manual, clear chats/uploads)
+  and a profile footer. Purple user bubbles, grey assistant bubbles with
+  copy / like / dislike (stored in your browser), route/sources chip,
+  confidence meter only on document answers, Regenerate, follow-up and
+  suggestion chips, credited image gallery. Composer has the purple
+  **Documind-1B** model pill, settings gear, attach menu and the disclaimer
+  "Documind-1B can make mistakes. Document answers cite sources; check
+  important info." Mobile-collapsible, XSS-safe (`textContent` only), no
+  API-key input anywhere.
+- **Fast responses** — in-memory index (corpus is never re-read per request),
+  response cache for deterministic answers (chat/extractive), image lookup in
+  parallel with a short bounded wait that never blocks the text answer,
+  gzip HTML, streaming first token (meta event immediately).
 
 ## What's new in v3 — Documind-1B
 
@@ -408,7 +461,8 @@ documind-ai/
 │   ├── text.py        # umlaut folding, tokenisation, EN/DE synonym expansion
 │   ├── ingest.py      # document loading, heading parsing, sentence chunking
 │   ├── retrieval.py   # BM25 + TF-IDF, RRF, heading/phrase/definition boosts
-│   ├── answer.py      # confidence, abstention, cited extractive/AI answers, server env AI config
+│   ├── router.py      # intent classification + automatic source routing (v4)
+│   ├── answer.py      # confidence, abstention, cited/AI/general/chat answers, AI fallback + diagnostics
 │   ├── uploads.py     # PDF/DOCX extraction, per-session in-memory index
 │   ├── images.py      # Wikimedia Commons / Openverse image retrieval
 │   ├── evaluate.py    # Recall@k, MRR, abstention metrics
@@ -421,7 +475,7 @@ documind-ai/
 │   ├── datasets/      # 4 synthetic sample datasets (CSV/JSONL/JSON)
 │   └── eval/          # 39 labelled evaluation questions
 ├── docs/ACCURACY.md   # confidence, abstention, fuzzy matching, limits
-├── tests/             # 113 unit tests (unittest, stdlib only)
+├── tests/             # 130 unit tests (unittest, stdlib only)
 ├── assets/banner.svg
 ├── streamlit_app.py   # optional demo UI
 ├── Dockerfile
