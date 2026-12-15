@@ -60,11 +60,25 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
   memory, and failures surface as safe categories only:
   `GET /api/health` → `features.ai_status`, `features.last_ai_error`
   (`auth` / `model_not_found` / `rate_limited` / `timeout` / `network` / …),
-  `features.ai_model`; answers carry `mode`
-  (`ai` | `extractive` | `chat` | `general-ai`), `ai_error`, `route`,
+  `features.last_ai_error_detail` (`{"category", "http_status"}` — never the
+  provider body or key), `features.ai_model`; answers carry `mode`
+  (`ai` | `extractive` | `chat` | `general-ai`), `ai_error`,
+  `ai_error_detail`, `route`,
   `sources_used` and `label`. The key is still server-env only, never logged
   or echoed. Streaming works on every path (chat, grounded AI, general AI),
   with an immediate SSE `meta` event carrying the route.
+- **v4.1 provider hardening** — live v4 still showed
+  `last_ai_error: "provider_error"` with a valid NVIDIA model id, so the
+  request itself was made maximally compatible: payload is exactly
+  `{model, messages, temperature, max_tokens, stream}` (a non-model HTTP 400
+  retries once ultra-minimal `{model, messages}`), explicit
+  `Accept: application/json` + `User-Agent: DocuMind-AI/4.1` headers (some
+  gateways reject urllib's default agent), and base-URL normalisation so
+  `NVIDIA_BASE_URL` works with or without `/v1`, with a trailing slash, or as
+  the full `.../v1/chat/completions` endpoint. `provider_error` (5xx) and
+  `bad_request` (400) now also advance through the fallback model chain
+  (previously only `model_not_found` did); auth/rate-limit/timeout still stop
+  immediately. Streaming shares the same retry/fallback logic.
 - **Reference-design UI** — dark charcoal/purple theme: sidebar with logo,
   chat **Search** (⌘S), **New Chat** (⌘N), history with active highlight,
   **View All History**, **Prompt Templates** (CV summary, job match, explain
