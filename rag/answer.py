@@ -66,6 +66,9 @@ class Answer:
     # Safe diagnostics: error *category* only (auth, model_not_found,
     # rate_limited, timeout, network, provider_error, bad_response).
     ai_error: str | None = None
+    # Safe detail for ai_error: {"category": ..., "http_status": ...}
+    # only — never the provider body, never the key.
+    ai_error_detail: dict | None = None
     route: dict | None = None
     sources_used: list[str] = field(default_factory=list)
     label: str | None = None
@@ -80,6 +83,7 @@ class Answer:
             "mode": self.mode,
             "llm_error": self.llm_error,
             "ai_error": self.ai_error,
+            "ai_error_detail": self.ai_error_detail,
             "route": self.route,
             "sources_used": list(self.sources_used),
             "label": self.label,
@@ -324,8 +328,7 @@ def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig
     base_url = (
         os.environ.get(f"{prefix}_BASE_URL", "").strip().rstrip("/") or default_base
     )
-    if base_url.endswith("/chat/completions"):
-        base_url = base_url[: -len("/chat/completions")]
+    base_url = _normalise_base_url(base_url)
     model = os.environ.get(f"{prefix}_MODEL", "").strip() or default_model
     if len(model) > 200:
         return None
@@ -356,13 +359,52 @@ def env_llm_config() -> LLMConfig | None:
     return None
 
 
+def _normalise_base_url(base_url: str) -> str:
+    """Canonicalise an OpenAI-compatible base URL (v4.1).
+
+    Operators paste every variant into dashboards: with or without
+    ``/v1``, with a trailing slash, or the full
+    ``.../v1/chat/completions`` endpoint copied from provider docs.
+    All must resolve to the same chat endpoint — previously a base
+    URL without ``/v1`` (e.g. ``https://integrate.api.nvidia.com``)
+    produced ``/chat/completions`` at the host root, which NVIDIA
+    rejects, surfacing only as a generic provider error.
+    """
+    url = base_url.strip().rstrip("/")
+    if url.endswith("/chat/completions"):
+        url = url[: -len("/chat/completions")].rstrip("/")
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path.rstrip("/")
+    # Collapse a duplicated version segment (``/v1/v1``).
+    while path.endswith("/v1/v1"):
+        path = path[: -len("/v1")]
+    if host == "integrate.api.nvidia.com" and not path.endswith("/v1"):
+        path = f"{path}/v1" if path else "/v1"
+    return urllib.parse.urlunparse(parsed._replace(path=path))
+
+
+def _chat_url(config: LLMConfig) -> str:
+    return f"{_normalise_base_url(config.base_url)}/chat/completions"
+
+
 def _provider_request(config: LLMConfig, path: str, payload: dict | None):
     data = json.dumps(payload).encode() if payload is not None else None
+    url = (
+        _chat_url(config)
+        if path == "/chat/completions"
+        else f"{_normalise_base_url(config.base_url)}{path}"
+    )
     return urllib.request.Request(
-        f"{config.base_url}{path}",
+        url,
         data=data,
         headers={
             "Content-Type": "application/json",
+            # Explicit Accept + a real User-Agent: some provider
+            # gateways reject urllib's default ``Python-urllib/x.y``
+            # agent or requests without an Accept header.
+            "Accept": "application/json",
+            "User-Agent": "DocuMind-AI/4.1",
             "Authorization": f"Bearer {config.api_key}",
         },
         method="POST" if payload is not None else "GET",
@@ -380,7 +422,7 @@ def _provider_request(config: LLMConfig, path: str, payload: dict | None):
 # extractive fallback hid the reason. Now every path that should use
 # AI tries it, model-not-found retries the next known-good NVIDIA
 # instruct model, the working model is cached in memory, and the
-# last error *category* (never the key, never the provider body) is
+# last error *category + HTTP status* (never key/body) is
 # exposed via /api/health and answer metadata.
 # ---------------------------------------------------------------------------
 
@@ -397,32 +439,47 @@ AI_TIMEOUT_SECONDS = 30
 
 
 class AIError(Exception):
-    """Provider failure reduced to a safe category string."""
+    """Provider failure reduced to a safe category (+ HTTP status).
 
-    def __init__(self, category: str):
+    The status code is safe to surface; the provider response body
+    is not (it can reflect request data), so it is never stored.
+    """
+
+    def __init__(self, category: str, http_status: int | None = None):
         super().__init__(category)
         self.category = category
+        self.http_status = http_status
+
+    @property
+    def detail(self) -> dict:
+        return {"category": self.category, "http_status": self.http_status}
 
 
 _ai_state_lock = threading.Lock()
-_ai_state: dict = {"last_error": None, "model_in_use": None}
+_ai_state: dict = {"last_error": None, "last_error_detail": None,
+                   "model_in_use": None}
 
 
 def _record_ai_success(model: str) -> None:
     with _ai_state_lock:
         _ai_state["last_error"] = None
+        _ai_state["last_error_detail"] = None
         _ai_state["model_in_use"] = model
 
 
-def _record_ai_error(category: str) -> None:
+def _record_ai_error(category: str, http_status: int | None = None) -> None:
     with _ai_state_lock:
         _ai_state["last_error"] = category
+        _ai_state["last_error_detail"] = {
+            "category": category, "http_status": http_status,
+        }
 
 
 def reset_ai_state() -> None:
     """Clear cached working model / last error (used by tests)."""
     with _ai_state_lock:
         _ai_state["last_error"] = None
+        _ai_state["last_error_detail"] = None
         _ai_state["model_in_use"] = None
 
 
@@ -431,18 +488,21 @@ def ai_status() -> dict:
     config = env_llm_config()
     with _ai_state_lock:
         last_error = _ai_state["last_error"]
+        last_error_detail = _ai_state["last_error_detail"]
         model_in_use = _ai_state["model_in_use"]
     if config is None:
         return {
             "ai_configured": False,
             "ai_status": "not_configured",
             "last_ai_error": None,
+            "last_ai_error_detail": None,
             "ai_model": None,
         }
     return {
         "ai_configured": True,
         "ai_status": "configured",
         "last_ai_error": last_error,
+        "last_ai_error_detail": last_error_detail,
         "ai_model": model_in_use or config.model,
     }
 
@@ -484,11 +544,32 @@ def _categorise_http_error(exc: urllib.error.HTTPError) -> str:
     return "provider_error"
 
 
-def _chat_completion(
-    config: LLMConfig, model: str, messages: list[dict],
-    *, timeout: float = AI_TIMEOUT_SECONDS,
+def _chat_payload(model: str, messages: list[dict], *, stream: bool,
+                  minimal: bool = False) -> dict:
+    """OpenAI-compatible chat payload, nothing provider-exotic.
+
+    The standard payload is exactly {model, messages, temperature,
+    max_tokens, stream}. The ultra-minimal retry payload drops every
+    optional field ({model, messages} / +stream) for gateways that
+    reject an optional parameter with HTTP 400.
+    """
+    if minimal:
+        payload: dict = {"model": model, "messages": messages}
+        if stream:
+            payload["stream"] = True
+        return payload
+    return {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.2,
+        "max_tokens": 1024,
+        "stream": stream,
+    }
+
+
+def _chat_completion_once(
+    config: LLMConfig, payload: dict, *, timeout: float,
 ) -> str:
-    payload = {"model": model, "messages": messages, "temperature": 0.2}
     try:
         with urllib.request.urlopen(
             _provider_request(config, "/chat/completions", payload),
@@ -496,7 +577,7 @@ def _chat_completion(
         ) as response:
             data = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise AIError(_categorise_http_error(exc)) from None
+        raise AIError(_categorise_http_error(exc), exc.code) from None
     except (TimeoutError, urllib.error.URLError) as exc:
         reason = str(getattr(exc, "reason", exc)).lower()
         raise AIError(
@@ -514,29 +595,63 @@ def _chat_completion(
     return text
 
 
+def _chat_completion(
+    config: LLMConfig, model: str, messages: list[dict],
+    *, timeout: float = AI_TIMEOUT_SECONDS,
+) -> str:
+    try:
+        return _chat_completion_once(
+            config, _chat_payload(model, messages, stream=False),
+            timeout=timeout,
+        )
+    except AIError as exc:
+        # A 400 that is not about the model may be an optional-field
+        # incompatibility: retry once with the ultra-minimal payload
+        # before giving up on this model.
+        if exc.http_status == 400 and exc.category != "model_not_found":
+            return _chat_completion_once(
+                config,
+                _chat_payload(model, messages, stream=False, minimal=True),
+                timeout=timeout,
+            )
+        raise
+
+
+# Error categories where trying the next model can plausibly help:
+# the model is unknown, the provider errored (5xx / other), or the
+# request was rejected in a model-specific way (400). Auth, rate
+# limit, timeout and network failures stop immediately.
+_FALLBACK_CATEGORIES = frozenset(
+    {"model_not_found", "provider_error", "bad_request"}
+)
+
+
 def call_ai(
     config: LLMConfig, messages: list[dict],
     *, timeout: float = AI_TIMEOUT_SECONDS,
 ) -> str:
     """Chat completion with model fallback. Raises AIError(category).
 
-    Only ``model_not_found`` advances to the next model in the chain;
-    auth/rate-limit/timeout failures stop immediately (retrying them
-    against another model would not help and would burn quota).
+    ``model_not_found``, ``provider_error`` (5xx/other) and
+    ``bad_request`` (400) advance to the next model in the chain —
+    a provider-side failure on one model often succeeds on another.
+    Auth/rate-limit/timeout/network failures stop immediately
+    (retrying them against another model would not help and would
+    burn quota).
     """
-    last_error = "provider_error"
+    last_error = AIError("provider_error")
     for model in _model_chain(config):
         try:
             text = _chat_completion(config, model, messages, timeout=timeout)
         except AIError as exc:
-            last_error = exc.category
-            _record_ai_error(exc.category)
-            if exc.category == "model_not_found":
+            last_error = exc
+            _record_ai_error(exc.category, exc.http_status)
+            if exc.category in _FALLBACK_CATEGORIES:
                 continue
             raise
         _record_ai_success(model)
         return text
-    raise AIError(last_error)
+    raise last_error
 
 
 GENERAL_SYSTEM_PROMPT = (
@@ -716,6 +831,7 @@ def answer_question(
                     question=question, text=ABSTAIN_MESSAGE,
                     confidence=confidence, abstained=True, results=results,
                     mode="extractive", ai_error=exc.category,
+                    ai_error_detail=exc.detail,
                     llm_error=_ai_unavailable_note(exc.category),
                     route=route.to_dict(),
                 )
@@ -756,6 +872,7 @@ def answer_question(
         except AIError as exc:
             fallback = extractive_answer(question, results, confidence)
             fallback.ai_error = exc.category
+            fallback.ai_error_detail = exc.detail
             fallback.llm_error = _ai_unavailable_note(exc.category)
             fallback.route = route.to_dict()
             fallback.sources_used = _sources_used(results, fallback.citations)
@@ -834,94 +951,95 @@ def _grounded_prompt(question: str, results: list[SearchResult]) -> tuple[str, l
     return prompt, citations
 
 
+def _stream_once(config: LLMConfig, model: str, messages: list[dict],
+                 *, minimal: bool = False):
+    """Yield deltas for one streaming attempt; raise AIError."""
+    payload = _chat_payload(model, messages, stream=True, minimal=minimal)
+    request = _provider_request(config, "/chat/completions", payload)
+    produced = False
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            content_type = response.headers.get("Content-Type", "")
+            if "text/event-stream" not in content_type:
+                data = json.loads(response.read().decode("utf-8"))
+                text = data["choices"][0]["message"]["content"].strip()
+                if not text:
+                    raise AIError("bad_response")
+                _record_ai_success(model)
+                yield text
+                return
+            for raw_line in response:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data_text = line[5:].strip()
+                if data_text == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_text)
+                    delta = chunk["choices"][0].get("delta") or {}
+                    piece = delta.get("content") or ""
+                except (ValueError, KeyError, IndexError, AttributeError):
+                    continue
+                if piece:
+                    if not produced:
+                        produced = True
+                        _record_ai_success(model)
+                    yield piece
+        if not produced:
+            raise AIError("bad_response")
+    except AIError:
+        raise
+    except urllib.error.HTTPError as exc:
+        if produced:
+            return  # partial answer already streamed; keep it
+        raise AIError(_categorise_http_error(exc), exc.code) from None
+    except (TimeoutError, urllib.error.URLError) as exc:
+        if produced:
+            return
+        reason = str(getattr(exc, "reason", exc)).lower()
+        raise AIError(
+            "timeout"
+            if "timed out" in reason or isinstance(exc, TimeoutError)
+            else "network"
+        ) from None
+    except (ValueError, KeyError, IndexError, TypeError):
+        if produced:
+            return
+        raise AIError("bad_response") from None
+
+
 def stream_chat_text(config: LLMConfig, messages: list[dict]):
     """Yield text deltas from a streaming chat completion.
 
-    Model fallback applies until the first token arrives: a
-    model_not_found error before any output retries the next model
-    in the chain. Raises AIError(category) when no model produced
-    output, so the caller can fall back (extractive / abstain) with
-    an honest diagnostic. Providers that ignore ``stream=true`` and
-    return plain JSON are handled by yielding the full text once.
+    Model fallback applies until the first token arrives:
+    model_not_found, provider_error (5xx/other) and bad_request
+    (400) retry the next model in the chain, and a non-model 400
+    first retries the same model with the ultra-minimal payload.
+    Raises AIError (category + HTTP status) when no model produced
+    output, so the caller can fall back with an honest diagnostic.
+    Providers that ignore ``stream=true`` and return plain JSON are
+    handled by yielding the full text once.
     """
-    last_error = "provider_error"
+    last_error = AIError("provider_error")
     for model in _model_chain(config):
-        payload = {
-            "model": model,
-            "messages": messages,
-            "temperature": 0.2,
-            "stream": True,
-        }
-        request = _provider_request(config, "/chat/completions", payload)
-        produced = False
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                content_type = response.headers.get("Content-Type", "")
-                if "text/event-stream" not in content_type:
-                    data = json.loads(response.read().decode("utf-8"))
-                    text = data["choices"][0]["message"]["content"].strip()
-                    if text:
-                        produced = True
-                        _record_ai_success(model)
-                        yield text
-                    if not produced:
-                        raise AIError("bad_response")
-                    return
-                for raw_line in response:
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if not line.startswith("data:"):
-                        continue
-                    data_text = line[5:].strip()
-                    if data_text == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data_text)
-                        delta = chunk["choices"][0].get("delta") or {}
-                        piece = delta.get("content") or ""
-                    except (ValueError, KeyError, IndexError, AttributeError):
-                        continue
-                    if piece:
-                        if not produced:
-                            produced = True
-                            _record_ai_success(model)
-                        yield piece
-            if produced:
-                return
-            raise AIError("bad_response")
+            yield from _stream_once(config, model, messages)
+            return
         except AIError as exc:
-            if produced:
-                return  # partial answer already streamed; keep it
-            last_error = exc.category
-            _record_ai_error(exc.category)
-            if exc.category == "model_not_found":
+            if exc.http_status == 400 and exc.category != "model_not_found":
+                try:
+                    yield from _stream_once(
+                        config, model, messages, minimal=True)
+                    return
+                except AIError as retry_exc:
+                    exc = retry_exc
+            last_error = exc
+            _record_ai_error(exc.category, exc.http_status)
+            if exc.category in _FALLBACK_CATEGORIES:
                 continue
             raise
-        except urllib.error.HTTPError as exc:
-            if produced:
-                return
-            category = _categorise_http_error(exc)
-            last_error = category
-            _record_ai_error(category)
-            if category == "model_not_found":
-                continue
-            raise AIError(category) from None
-        except (TimeoutError, urllib.error.URLError) as exc:
-            if produced:
-                return
-            reason = str(getattr(exc, "reason", exc)).lower()
-            category = (
-                "timeout"
-                if "timed out" in reason or isinstance(exc, TimeoutError)
-                else "network"
-            )
-            _record_ai_error(category)
-            raise AIError(category) from None
-        except (ValueError, KeyError, IndexError, TypeError):
-            if produced:
-                return
-            _record_ai_error("bad_response")
-            raise AIError("bad_response") from None
-    raise AIError(last_error)
+    raise last_error
 
 
 def stream_llm_text(

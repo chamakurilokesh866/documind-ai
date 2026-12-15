@@ -518,6 +518,7 @@ class RagWebApp:
             "mode": data["mode"],
             "llm_error": data["llm_error"],
             "ai_error": data.get("ai_error"),
+            "ai_error_detail": data.get("ai_error_detail"),
             "route": data.get("route"),
             "sources_used": data.get("sources_used") or [],
             "label": data.get("label"),
@@ -649,6 +650,7 @@ class RagWebApp:
                 if config is not None and not route.document_only:
                     streamed = ""
                     ai_error = None
+                    ai_error_detail = None
                     try:
                         for piece in stream_chat_text(
                             config,
@@ -658,6 +660,7 @@ class RagWebApp:
                             yield {"event": "delta", "data": {"text": piece}}
                     except AIError as exc:
                         ai_error = exc.category
+                        ai_error_detail = exc.detail
                     if streamed.strip():
                         answer = Answer(
                             question=prep["question"], text=streamed.strip(),
@@ -671,6 +674,7 @@ class RagWebApp:
                             confidence=confidence, abstained=True,
                             results=results, mode="extractive",
                             ai_error=ai_error,
+                            ai_error_detail=ai_error_detail,
                             llm_error=(
                                 f"AI unavailable ({ai_error.replace('_', ' ')}) "
                                 "— answered from documents instead."
@@ -699,6 +703,7 @@ class RagWebApp:
             else:
                 streamed = ""
                 ai_error = None
+                ai_error_detail = None
                 if config is not None:
                     from .answer import SYSTEM_PROMPT, _grounded_prompt
                     prompt, _cites = _grounded_prompt(prep["question"], results)
@@ -711,6 +716,7 @@ class RagWebApp:
                             yield {"event": "delta", "data": {"text": piece}}
                     except AIError as exc:
                         ai_error = exc.category
+                        ai_error_detail = exc.detail
                         streamed = ""
                 if streamed.strip():
                     citations = [
@@ -742,6 +748,7 @@ class RagWebApp:
                     )
                     if ai_error:
                         answer.ai_error = ai_error
+                        answer.ai_error_detail = ai_error_detail
                         answer.llm_error = (
                             f"AI unavailable ({ai_error.replace('_', ' ')}) "
                             "— answered from documents instead."
