@@ -243,7 +243,7 @@ class TestServerAiKey(unittest.TestCase):
             config = env_llm_config()
         self.assertEqual(config.api_key, SECRET)
         self.assertEqual(config.base_url, "https://integrate.api.nvidia.com/v1")
-        self.assertEqual(config.model, "meta/llama-3.1-8b-instruct")
+        self.assertEqual(config.model, "nvidia/nemotron-3.5-lightning-30b-a3b")
 
     def test_env_openai_and_generic_fallbacks(self):
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": SECRET}, clear=True):

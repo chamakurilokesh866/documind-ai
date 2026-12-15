@@ -220,8 +220,8 @@ class TestAiFallbackDiagnostics(V4Base):
             status = ai_status()
         self.assertEqual(body["mode"], "ai")
         self.assertEqual(seen_models,
-                         ["custom-bad-model", "meta/llama-3.1-8b-instruct"])
-        self.assertEqual(status["ai_model"], "meta/llama-3.1-8b-instruct")
+                         ["custom-bad-model", "nvidia/nemotron-3.5-lightning-30b-a3b"])
+        self.assertEqual(status["ai_model"], "nvidia/nemotron-3.5-lightning-30b-a3b")
         self.assertIsNone(status["last_ai_error"])
 
     def test_auth_failure_falls_back_with_diagnostic(self):

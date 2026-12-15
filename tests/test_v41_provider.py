@@ -134,7 +134,7 @@ class TestPayloadAndHeaders(V41Base):
             {"model", "messages", "temperature", "max_tokens", "stream"})
         self.assertIs(seen["payload"]["stream"], False)
         self.assertEqual(seen["payload"]["model"],
-                         "meta/llama-3.1-8b-instruct")
+                         "nvidia/nemotron-3.5-lightning-30b-a3b")
         headers = {k.lower(): v for k, v in seen["headers"].items()}
         self.assertEqual(headers["accept"], "application/json")
         self.assertEqual(headers["user-agent"], "DocuMind-AI/4.1")
@@ -185,7 +185,7 @@ class TestRetryAndFallback(V41Base):
         def fake_urlopen(request, timeout=None):
             payload = json.loads(request.data.decode())
             seen_models.append(payload["model"])
-            if payload["model"] == "meta/llama-3.1-8b-instruct":
+            if payload["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b":
                 raise http_error(500, b'{"error":"internal"}')
             return ok_response()
 
@@ -195,9 +195,11 @@ class TestRetryAndFallback(V41Base):
             _, body = self.app.ask({"question": QUESTION, "images": False})
             status = ai_status()
         self.assertEqual(body["mode"], "ai")
-        self.assertEqual(seen_models, ["meta/llama-3.1-8b-instruct",
-                                       "meta/llama-3.3-70b-instruct"])
-        self.assertEqual(status["ai_model"], "meta/llama-3.3-70b-instruct")
+        self.assertEqual(seen_models,
+                         ["nvidia/nemotron-3.5-lightning-30b-a3b",
+                          "nvidia/nemotron-3-super-120b-a12b"])
+        self.assertEqual(status["ai_model"],
+                         "nvidia/nemotron-3-super-120b-a12b")
         self.assertIsNone(status["last_ai_error_detail"])
 
     def test_stream_500_then_fallback_model_success(self):
@@ -219,8 +221,9 @@ class TestRetryAndFallback(V41Base):
             text = "".join(stream_chat_text(
                 config, [{"role": "user", "content": "hi"}]))
         self.assertEqual(text, "Hello")
-        self.assertEqual(seen_models, ["meta/llama-3.1-8b-instruct",
-                                       "meta/llama-3.3-70b-instruct"])
+        self.assertEqual(seen_models,
+                         ["meta/llama-3.1-8b-instruct",
+                          "nvidia/nemotron-3.5-lightning-30b-a3b"])
 
     def test_auth_still_stops_immediately(self):
         calls = []
@@ -250,7 +253,7 @@ class TestDiagnosticsDetail(V41Base):
                 mock.patch("rag.answer.urllib.request.urlopen", fake_urlopen):
             _, body = self.app.ask({"question": QUESTION, "images": False})
             health = self.app.health()
-        # All three fallback models tried on provider_error, then
+        # All fallback models tried on provider_error, then
         # honest extractive fallback with safe detail.
         self.assertEqual(body["mode"], "extractive")
         self.assertEqual(body["ai_error"], "provider_error")
