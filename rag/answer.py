@@ -15,6 +15,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -479,7 +480,7 @@ NVIDIA_FALLBACK_MODELS = (
     "deepseek-ai/deepseek-v4.1-flash",
 )
 
-AI_TIMEOUT_SECONDS = 30
+AI_TIMEOUT_SECONDS = 18  # v10.2: was 30; chains must not stack into minutes
 
 
 class AIError(Exception):
@@ -816,9 +817,17 @@ def call_ai(
         _record_ai_error("model_retired", 410)
         raise AIError("model_retired", 410)
     last_error = AIError("provider_error")
+    # v10.2 global deadline: fallback chain shares one budget so a
+    # slow provider can never stack 18s x N models into minutes.
+    deadline = time.monotonic() + max(timeout, 25.0)
     for model in chain:
+        remaining = deadline - time.monotonic()
+        if remaining < 2:
+            raise AIError("timeout")
         try:
-            text = _chat_completion(config, model, messages, timeout=timeout)
+            text = _chat_completion(
+                config, model, messages,
+                timeout=min(timeout, remaining))
         except AIError as exc:
             last_error = exc
             if exc.category == "model_retired":
@@ -917,7 +926,7 @@ def ai_suggestions(question: str, answer_text: str, *,
                 f"Agent: {active_agent}\nIntent: {intent}\n"
                 f"User asked: {question[:500]}\n"
                 f"Assistant answered: {answer_text[:1500]}")},
-        ], timeout=12)
+        ], timeout=5)
     except AIError:
         return None
     suggestions = _parse_suggestions(text)
@@ -1655,7 +1664,7 @@ def _stream_once(config: LLMConfig, model: str, messages: list[dict],
     reasoning_seen = False
     in_think = False
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:
             content_type = response.headers.get("Content-Type", "")
             if "text/event-stream" not in content_type:
                 data = json.loads(response.read().decode("utf-8"))

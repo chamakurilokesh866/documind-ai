@@ -515,7 +515,19 @@ body.agent-codemind .logo-mark{background:#2c5c38}
 .view-inner{max-width:1120px;margin:0 auto}
 .view h2.view-title{font-size:20px;margin:0 0 4px;font-weight:650}
 .view .view-sub{color:var(--muted);font-size:13px;margin:0 0 16px;line-height:1.55}
-.home-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.home-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+/* v10.2: right options hidden as side panel drawer by default */
+.home-grid{grid-template-columns:minmax(0,1fr)}
+.right-panel{position:fixed;top:0;right:0;height:100dvh;width:min(340px,92vw);z-index:90;
+ background:var(--bg2,#212121);border-left:1px solid var(--line);padding:16px 14px 24px;
+ overflow-y:auto;transform:translateX(105%);transition:transform .25s ease;
+ box-shadow:-18px 0 40px rgba(0,0,0,.45)}
+.right-panel.open{transform:translateX(0)}
+.right-panel-backdrop{position:fixed;inset:0;z-index:89;background:rgba(0,0,0,.5)}
+.right-panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.right-panel-head strong{font-size:14px}
+@media(max-width:640px){.right-panel{width:min(320px,94vw)}}
+
 .hero{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:16px;
   padding:24px 24px 20px;background:linear-gradient(135deg,rgba(124,58,237,.20),rgba(255,255,255,.02) 55%)}
 .hero-orb{position:absolute;right:-50px;top:-70px;width:220px;height:220px;border-radius:50%;
@@ -964,6 +976,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
           aria-label="Search results"></div>
       </div>
       <div class="spacer"></div>
+      <button class="btn ghost small" id="right-panel-toggle" type="button" aria-expanded="false" aria-controls="right-panel" title="Show models and stats panel">☰ Models</button>
       <button class="icon-btn" id="theme-btn" type="button"
         title="Toggle light / dark theme" aria-label="Toggle light or dark theme">☾</button>
       <button class="btn small" id="upload-doc-btn" type="button"
@@ -1020,7 +1033,9 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
             <p class="helper" id="recent-empty">Nothing yet — ask your first question below.</p>
           </div>
         </div>
-        <aside aria-label="Models and quick stats">
+        <div class="right-panel-backdrop" id="right-panel-backdrop" hidden></div>
+        <aside class="right-panel" id="right-panel" aria-label="Models and quick stats" aria-hidden="true" inert>
+          <div class="right-panel-head"><strong>Models &amp; Stats</strong><button class="icon-btn" id="right-panel-close" type="button" aria-label="Close models panel">✕</button></div>
           <div class="dash-card">
             <h3>Powerful AI Models</h3>
             <label class="model-radio">
@@ -1416,7 +1431,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
             </select>
           </span>
         </div>
-        <form id="form">
+        <form id="form" onsubmit="return false">
           <div class="composer-box">
             <textarea id="q" rows="1" maxlength="8000" autocomplete="off"
               placeholder="Message Documind-1B…"
@@ -1621,7 +1636,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
       <button type="button" id="auth-tab-login" aria-pressed="true">Log in</button>
       <button type="button" id="auth-tab-signup" aria-pressed="false">Sign up</button>
     </div>
-    <form id="auth-form">
+    <form id="auth-form" onsubmit="return false">
       <div id="auth-name-row" hidden>
         <label class="f" for="auth-name">Name</label>
         <input type="text" id="auth-name" autocomplete="name" maxlength="120"
@@ -1645,6 +1660,17 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
     It stays in server memory for this session only.</span>
   </div>
 </div>
+<script>
+/* v10.3 error boundary: surface init failures as a toast instead of
+   a silently dead page. Registered before the main script runs. */
+window.addEventListener("error", function (e) {
+  var t = document.getElementById("toast");
+  if (t && !window.__dmReady) {
+    t.textContent = "Something failed to load — please reload the page.";
+    t.className = "toast err"; t.hidden = false;
+  }
+});
+</script>
 <script>
 "use strict";
 /* v10: storage may be blocked (private mode) — fall back to memory
@@ -2512,8 +2538,12 @@ const CODE_EXT = { python: "py", javascript: "js", typescript: "ts",
   diff: "diff", markdown: "md", text: "txt" };
 function codeFilename(code, langName) {
   const ext = CODE_EXT[langName] || "txt";
+  /* v10.3: never write a literal HTML comment opener inside this
+     inline script — combined with a later script-tag string it puts
+     the HTML parser in script-data-double-escaped state and the
+     closing tag stops closing, killing ALL page JS. \x3c escapes it. */
   const named = String(code).match(
-    /(?:^|\n)\s*(?:#|\/\/|<!--)\s*([\w.-]+\.[a-z0-9]+)/i);
+    /(?:^|\n)\s*(?:#|\/\/|\x3c!--)\s*([\w.-]+\.[a-z0-9]+)/i);
   if (named) return named[1];
   const fn = String(code).match(
     /(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)/);
@@ -2567,7 +2597,7 @@ function codeBlock(code, langName) {
       /* Sandbox: scripts only, no same-origin access to DocuMind. */
       frame.setAttribute("sandbox", "allow-scripts");
       frame.srcdoc = langName === "html" ? code
-        : "<!DOCTYPE html><html><body><pre id=o></pre><script>" +
+        : "<!DOCTYPE html><html><body><pre id=o></pre><scr" + "ipt>" +
           "const log=(...a)=>{document.getElementById('o')" +
           ".textContent+=a.join(' ')+'\\n'};" +
           "console.log=log;console.error=log;\n" +
@@ -3497,6 +3527,28 @@ function toggleTheme() {
 $("theme-btn").addEventListener("click", toggleTheme);
 $("settings-theme-btn").addEventListener("click", toggleTheme);
 applyTheme(localStorage.getItem("documind_theme") === "light");
+
+
+/* v10.2 right side panel: hidden by default, drawer toggle */
+(function(){
+  const panel=$("right-panel"), back=$("right-panel-backdrop"),
+        toggle=$("right-panel-toggle"), closeBtn=$("right-panel-close");
+  if(!panel||!toggle) return;
+  function setOpen(open,persist){
+    panel.classList.toggle("open",open);
+    panel.setAttribute("aria-hidden",open?"false":"true");
+    if(open) panel.removeAttribute("inert"); else panel.setAttribute("inert","");
+    if(back) back.hidden=!open;
+    toggle.setAttribute("aria-expanded",open?"true":"false");
+    if(persist!==false){try{localStorage.setItem("documind_right_panel",open?"1":"0")}catch(e){}}
+  }
+  let saved="0"; try{saved=localStorage.getItem("documind_right_panel")||"0"}catch(e){}
+  setOpen(saved==="1",false);
+  toggle.addEventListener("click",()=>setOpen(!panel.classList.contains("open")));
+  if(closeBtn) closeBtn.addEventListener("click",()=>setOpen(false));
+  if(back) back.addEventListener("click",()=>setOpen(false));
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")setOpen(false)});
+})();
 
 /* model radios (right panel) + composer chips stay in sync */
 function syncModelRadios() {
@@ -4530,6 +4582,7 @@ initAuth();
   const h = (location.hash || "").replace("#", "");
   if (VIEW_IDS.includes(h) && h !== "home") showView(h, { noFocus: true });
 })();
+window.__dmReady = true;
 
 </script>
 </body>

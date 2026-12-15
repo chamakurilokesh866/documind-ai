@@ -42,6 +42,7 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -421,7 +422,7 @@ _FALLBACK_CATEGORIES = frozenset({
 
 
 def decide(state: str, questions: list[dict],
-           *, timeout: float = 12.0) -> dict:
+           *, timeout: float = 4.0) -> dict:
     """Run Decider; return {answers, model, provider}.
 
     Raises DeciderError when disabled/unconfigured/unavailable —
@@ -435,12 +436,16 @@ def decide(state: str, questions: list[dict],
     if not chain:
         raise DeciderError("model_retired", 410)
     last_error = DeciderError("provider_error")
+    deadline = time.monotonic() + max(timeout, 6.0)  # v10.2
     for model in chain:
+        remaining = deadline - time.monotonic()
+        if remaining < 1:
+            raise DeciderError("timeout")
         with _state_lock:
             if model not in _state["attempted_models"]:
                 _state["attempted_models"].append(model)
         try:
-            data = _call_once(model, state, questions, timeout=timeout)
+            data = _call_once(model, state, questions, timeout=min(timeout, remaining))
             answers = normalise_decisions(data, questions)
             if not answers:
                 raise DeciderError("bad_response")

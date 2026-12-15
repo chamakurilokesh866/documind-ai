@@ -163,7 +163,7 @@ def call_perplexity(
     history: list[dict] | None = None,
     *,
     context: str | None = None,
-    timeout: float = 45.0,
+    timeout: float = 25.0,
     config: PerplexityConfig | None = None,
 ) -> dict:
     """Ask Perplexity Sonar; return {text, citations, model}.

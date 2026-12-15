@@ -611,7 +611,7 @@ class SupabaseStore(Store):
 
     kind = "supabase"
 
-    def __init__(self, url: str, service_role_key: str, *, timeout: float = 10.0):
+    def __init__(self, url: str, service_role_key: str, *, timeout: float = 3.5):
         base = (url or "").strip().rstrip("/")
         parsed = urllib.parse.urlparse(base)
         host = (parsed.hostname or "").lower()

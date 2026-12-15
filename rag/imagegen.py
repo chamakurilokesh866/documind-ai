@@ -112,7 +112,7 @@ def _slug_state() -> tuple[str | None, list[str]]:
         return _working_slug, list(_attempted_slugs)
 
 DEFAULT_SIZE = "1024x1024"
-TIMEOUT_SECONDS = 60
+TIMEOUT_SECONDS = 45
 MAX_PROMPT_CHARS = 1000
 # A b64 image can be several MB; cap the response we are willing to
 # turn into a data URI for the browser.
