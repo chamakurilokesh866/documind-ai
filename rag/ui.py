@@ -789,6 +789,31 @@ body.light .studio-card textarea{background:#fff}
 #stop-btn{width:32px;height:32px;border-radius:50%;background:#e5484d;color:#fff;display:grid;place-items:center;flex:0 0 auto}
 #stop-btn[hidden]{display:none!important}
 @media(max-width:480px){.model-pill{max-width:34vw}}
+
+/* v13 compact images, feedback, A/B */
+.gallery{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.gallery figure{width:92px;border-radius:9px;cursor:zoom-in}
+.gallery img{height:64px}
+.gallery figcaption{padding:4px 6px;font-size:10px;line-height:1.3}
+.gallery figcaption strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.gallery .img-credit{display:none}
+.gallery figure.expanded{width:min(420px,100%);cursor:zoom-out}
+.gallery figure.expanded img{height:auto;max-height:340px;object-fit:contain}
+.gallery figure.expanded .img-credit{display:block}
+.answer-actions{gap:2px;margin-top:5px}
+.answer-actions button{height:24px;min-width:24px;font-size:11.5px;padding:2px 7px}
+.feedback-reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
+.feedback-reasons .fr-label{font-size:11.5px;color:var(--muted)}
+.feedback-reasons button{font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:3px 9px;color:var(--muted)}
+.feedback-reasons button:hover{color:var(--ink)}
+.ab-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+@media(max-width:640px){.ab-grid{grid-template-columns:1fr}}
+.ab-card{border:1px solid var(--line);border-radius:11px;padding:11px 13px}
+.ab-card.chosen{border-color:rgba(46,160,67,.6)}
+.ab-card h4{margin:0 0 6px;font-size:12px;color:var(--muted)}
+.ab-choose{margin-top:8px;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.trust-panel{padding:6px 10px}
+.meta{gap:5px}
 </style>
 </head>
 <body>
@@ -1529,6 +1554,9 @@ body.light .studio-card textarea{background:#fff}
           <button class="chip" type="button" id="chip-compare" aria-pressed="false"
             title="Compare — Documind vs ResearchMind side by side"
             aria-label="Compare agents toggle">⚖ Compare</button>
+          <button class="chip" type="button" id="chip-ab" aria-pressed="false"
+            title="A/B Train — two answers, you choose the better one to train Documind"
+            aria-label="A/B training toggle">🆎 A/B Train</button>
           <button class="chip" type="button" id="chip-image"
             title="Generate an image with VisionMind-1B — prefixes your prompt"
             aria-label="Generate Image">🖼 Generate Image</button>
@@ -2973,9 +3001,10 @@ function addGallery(col, images, kind) {
     const fig = el("figure");
     const fullUrl = im.url || im.image || im.thumbnail || "";
     const link = el("a");
-    link.href = im.source_page || fullUrl;
-    link.target = "_blank"; link.rel = "noopener noreferrer";
-    link.title = kind === "generated" ? "Open generated image" : "Open image source page";
+    link.href = fullUrl;
+    link.title = (im.title || im.prompt || "Image") + " — click to expand";
+    link.addEventListener("click", ev => {
+      ev.preventDefault(); fig.classList.toggle("expanded"); });
     const img = document.createElement("img");
     img.src = im.thumbnail || fullUrl;
     img.alt = im.title || im.prompt || (kind === "generated" ? "Generated image" : "Retrieved image");
@@ -2987,7 +3016,7 @@ function addGallery(col, images, kind) {
       kind === "generated" ? "Generated · VisionMind-1B" : "Retrieved"));
     cap.appendChild(el("strong", "", im.title || im.prompt || "Image"));
     const credit = [im.attribution, im.license, im.provider].filter(Boolean).join(" · ");
-    if (credit) cap.appendChild(el("div", "", credit));
+    if (credit) cap.appendChild(el("div", "img-credit", credit));
     if (im.source_page) {
       const src = el("a", "", "Source");
       src.href = im.source_page;
@@ -3048,6 +3077,79 @@ async function exportAnswer(format, data, question, btn) {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     btn.textContent = "✓ Exported";
   } catch (e) { btn.textContent = "Export failed"; }
+}
+
+function postFeedback(payload) {
+  fetch("/api/feedback", { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
+    body: JSON.stringify(payload) }).catch(() => {});
+}
+function showFeedbackReasons(col, kind, question, data) {
+  col.querySelectorAll(".feedback-reasons").forEach(n => n.remove());
+  const row = el("div", "feedback-reasons");
+  row.appendChild(el("span", "fr-label",
+    kind === "like" ? "Thanks! What was good?" : "Sorry — what went wrong?"));
+  const reasons = kind === "like"
+    ? [["helpful","Helpful"],["accurate","Accurate"],["other","Other"]]
+    : [["wrong","Wrong"],["too_long","Too long"],["unclear","Unclear"],
+       ["image_irrelevant","Images irrelevant"],["wrong_script","Wrong script/language"],["not_helpful","Not helpful"]];
+  reasons.forEach(([code, label]) => {
+    const b = el("button", "", label); b.type = "button";
+    b.addEventListener("click", () => {
+      postFeedback({ rating: kind, reason: code, question: question || "",
+        answer: data.answer || "", agent: data.active_agent || "" });
+      row.replaceChildren(el("span", "fr-label",
+        "✓ Saved — used to train Documind."));
+    });
+    row.appendChild(b);
+  });
+  col.appendChild(row);
+}
+let abMode = localStorage.getItem("documind_ab") === "1";
+async function askAB(question) {
+  showView("chat");
+  if (!ensureChat()) return;
+  addUser(question);
+  const shell = botShell(); chatInner.appendChild(shell.box);
+  shell.bodyEl.textContent = "Generating two options…";
+  scrollChat();
+  const base = { model: agentMode, language: lang,
+    session_id: sessionId, history: historyTurns().slice(-12),
+    images: false, reply_language:
+      localStorage.getItem("documind_reply_language") || "auto" };
+  const call = q => fetch("/api/ask", { method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
+    body: JSON.stringify({ ...base, question: q }) })
+    .then(r => r.json()).catch(() => ({ answer: "Could not generate." }));
+  const [a, b] = await Promise.all([
+    call(question),
+    call(question + "\n\nAnswer differently: shorter, simple words, one everyday example.")]);
+  shell.bodyEl.replaceChildren();
+  shell.bodyEl.appendChild(el("p", "", "Which answer is better? Your choice trains Documind."));
+  const grid = el("div", "ab-grid");
+  [["Option A", a, b], ["Option B", b, a]].forEach(([label, mine, other]) => {
+    const card = el("div", "ab-card");
+    card.appendChild(el("h4", "", label));
+    const body = el("div"); renderMarkdown(body, mine.answer || "");
+    card.appendChild(body);
+    const choose = el("button", "ab-choose", "✓ Choose " + label);
+    choose.type = "button";
+    choose.addEventListener("click", () => {
+      grid.querySelectorAll(".ab-card").forEach(c => c.classList.remove("chosen"));
+      card.classList.add("chosen");
+      fetch("/api/preference", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
+        body: JSON.stringify({ prompt: question,
+          chosen: mine.answer || "", rejected: other.answer || "" }) })
+        .then(() => toast("✓ Saved as training preference pair."))
+        .catch(() => toast("Could not save choice.", false));
+    });
+    card.appendChild(choose);
+    grid.appendChild(card);
+  });
+  shell.bodyEl.appendChild(grid);
+  scrollChat();
 }
 function finalizeBot(shell, data, question, sourceOverride) {
   clearImagePlaceholder(shell);
@@ -3196,6 +3298,8 @@ function finalizeBot(shell, data, question, sourceOverride) {
         iconActions.querySelectorAll("button").forEach(x =>
           x.setAttribute("aria-pressed", "false"));
         b.setAttribute("aria-pressed", String(feedback[fbId] === kind));
+        if (feedback[fbId] === kind)
+          showFeedbackReasons(col, kind, question, data);
       });
       iconActions.appendChild(b);
     });
@@ -3560,7 +3664,8 @@ form.addEventListener("submit", e => {
   q.value = "";
   autoGrow();
   updateSend();
-  if (teamMode || compareMode) {
+  if (abMode) { askAB(question).catch(()=>{}); }
+  else if (teamMode || compareMode) {
     const run = askTeamOrCompare(question);
     teamMode = false; compareMode = false; syncTeamCompareChips();
     run.catch(()=>{});
@@ -3906,6 +4011,17 @@ $("chip-compare").addEventListener("click", () => {
     : "Compare off.", true);
   q.focus();
 });
+const abChip = $("chip-ab");
+if (abChip) {
+  abChip.setAttribute("aria-pressed", String(abMode));
+  abChip.addEventListener("click", () => {
+    abMode = !abMode;
+    localStorage.setItem("documind_ab", abMode ? "1" : "0");
+    abChip.setAttribute("aria-pressed", String(abMode));
+    toast(abMode ? "A/B Train on — two answers, you choose."
+                 : "A/B Train off.");
+  });
+}
 $("chip-image").addEventListener("click", () => {
   showView("chat");
   const prefix = "Generate an image of ";

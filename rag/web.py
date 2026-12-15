@@ -169,6 +169,7 @@ from .model import (
     MODEL_NAME,
 )
 from .model_registry import model_registry_summary
+from .feedback import record_feedback, record_preference, export_training
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
@@ -512,7 +513,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v12",
+            "version": "v13",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -580,7 +581,7 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v12",
+                "version": "v13",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
@@ -600,6 +601,9 @@ class RagWebApp:
                 "model_registry": model_registry_summary(),
                 "training_dashboard": True,
                 "own_models_first": True,
+                "feedback_training": True,
+                "ab_preference": True,
+                "compact_images": True,
                 "visionmind_engine": (
                     f'{img["provider"]}:'
                     f'{img["working_model"] or img["model"]}'
@@ -2047,6 +2051,17 @@ class RagWebApp:
                                  if ranked else None),
         }}
 
+    def feedback(self, user, payload):
+        return record_feedback(payload, (user or {}).get("id"))
+
+    def preference(self, user, payload):
+        return record_preference(payload, (user or {}).get("id"))
+
+    def feedback_export(self, user, payload):
+        if not user:
+            return 401, {"error": "Sign in to export your training data."}
+        return 200, {"export": export_training(user.get("id"))}
+
     def export(self, user, payload):
         """Export one answer as Markdown / PDF / share card."""
         if not isinstance(payload, dict):
@@ -3339,6 +3354,13 @@ def make_handler(app: RagWebApp):
                                  lambda payload: app.compare(user, payload)),
                 "/api/export": (MAX_ASK_BODY_BYTES,
                                 lambda payload: app.export(user, payload)),
+                "/api/feedback": (MAX_ASK_BODY_BYTES,
+                                  lambda payload: app.feedback(user, payload)),
+                "/api/preference": (MAX_ASK_BODY_BYTES,
+                                    lambda payload: app.preference(user, payload)),
+                "/api/feedback/export": (
+                    MAX_SMALL_BODY_BYTES,
+                    lambda payload: app.feedback_export(user, payload)),
                 "/api/whatsapp/webhook": (
                     MAX_SMALL_BODY_BYTES,
                     lambda payload: app.whatsapp_webhook(payload)),

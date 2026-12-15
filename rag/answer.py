@@ -22,7 +22,8 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from .ingest import split_sentences
-from .languages import language_name, suggestions_for, template
+from .languages import (language_name, suggestions_for, template,
+    script_ok, script_instruction, transliterate_name, mentioned_language)
 from .model import calibrated_threshold
 from .retrieval import HybridRetriever, SearchResult
 from .router import (
@@ -904,7 +905,7 @@ def general_messages(
     if language:
         system += (
             f"\n\nReply language: answer in "
-            f"{language_name(language)}. Simple mode: plain easy "
+            f"{language_name(language)}. " + script_instruction(language) + " Simple mode: plain easy "
             f"words, short answer first, then short bullets, then "
             f"one everyday example when it helps; no jargon without "
             f"a simple explanation. Bring all relevant sources and "
@@ -1371,6 +1372,18 @@ def _ai_chat_answer(
     they generate. Without AI (or on AI failure) they fall back to
     honest corpus/template answers instead of abstaining.
     """
+    # Deterministic transliteration: "Lokesh in Telugu" must never
+    # come back in Devanagari from a small model.
+    _m = re.search(r"\b(lokesh|chamakuri|india|hyderabad|berlin)\b",
+                   question, re.I)
+    if _m and route.language not in ("en", "de") and \
+            re.search(r"write|spell|in\s+\w+|script|name", question, re.I):
+        native = transliterate_name(_m.group(1), route.language)
+        if native:
+            return Answer(question=question, text=native, confidence=1.0,
+                abstained=False, mode="general-ai", route=route.to_dict(),
+                sources_used=[], label=GENERAL_LABEL,
+                suggestions=_suggestions(route.language))
     config = env_llm_config() if use_llm else None
     if config is not None:
         try:
@@ -1384,6 +1397,13 @@ def _ai_chat_answer(
                 general_messages(question, history, prompt_intent,
                                  context, language=route.language),
             )
+            if not script_ok(text, route.language):
+                # Wrong-script reply (e.g. Devanagari for Telugu):
+                # retry once with explicit script instruction.
+                text = call_ai(config, general_messages(
+                    question + "\n\n" + script_instruction(route.language),
+                    history, prompt_intent, context,
+                    language=route.language))
             if route.intent == "research" and \
                     looks_like_research_abstention(text):
                 # v10.4: no-evidence is not a reason to abstain on

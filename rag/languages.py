@@ -612,3 +612,43 @@ def template(code: str, kind: str) -> str:
 def suggestions_for(code: str) -> list[str]:
     entry = _TEMPLATES.get(code) or _TEMPLATES["en"]
     return list(entry["suggestions"])
+
+# --- v13 script validation + deterministic name transliteration ---
+SCRIPT_BY_CODE = {"hi":"Devanagari","mr":"Devanagari","sa":"Devanagari",
+ "te":"Telugu","ta":"Tamil","kn":"Kannada","ml":"Malayalam",
+ "bn":"Bengali","as":"Assamese","gu":"Gujarati","pa":"Gurmukhi",
+ "or":"Odia","ur":"Urdu (Nastaliq)"}
+_NAME_TABLE = {
+ "lokesh": {"te":"లోకేష్","hi":"लोकेश","mr":"लोकेश","sa":"लोकेशः","ta":"லோகேஷ்","kn":"ಲೋಕೇಶ್","ml":"ലോകേഷ്","bn":"লোকেশ","as":"লোকেশ","gu":"લોકેશ","pa":"ਲੋਕੇਸ਼","or":"ଲୋକେଶ","ur":"لوکیش"},
+ "chamakuri": {"te":"చమకూరి","hi":"चमकुरी","ta":"சமகூரி","kn":"ಚಮಕೂರಿ","ml":"ചമകൂരി","bn":"চমকুরি","gu":"ચમકુરી","pa":"ਚਮਕੁਰੀ","or":"ଚମକୁରି","ur":"چمکوری"},
+ "india": {"te":"భారతదేశం","hi":"भारत","ta":"இந்தியா","kn":"ಭಾರತ","ml":"ഇന്ത്യ","bn":"ভারত","gu":"ભારત","pa":"ਭਾਰਤ","or":"ଭାରତ","ur":"بھارت"},
+ "hyderabad": {"te":"హైదరాబాద్","hi":"हैदराबाद","ta":"ஹைதராபாத்","kn":"ಹೈದರಾಬಾದ್","ml":"ഹൈദരാബാദ്","bn":"হায়দরাবাদ","gu":"હૈદરાબાદ","pa":"ਹੈਦਰਾਬਾਦ","or":"ହାଇଦ୍ରାବାଦ","ur":"حیدرآباد"},
+ "berlin": {"te":"బెర్లిన్","hi":"बर्लिन","ta":"பெர்லின்","kn":"ಬರ್ಲಿನ್","ml":"ബെർലിൻ","bn":"বার্লিন","gu":"બર્લિન","pa":"ਬਰਲਿਨ","or":"ବର୍ଲିନ","ur":"برلن"},
+}
+def transliterate_name(name: str, code: str) -> str | None:
+    return _NAME_TABLE.get(str(name).strip().lower(), {}).get(code)
+
+def script_ok(text: str, code: str) -> bool:
+    """True if text uses expected script (Latin names/numbers allowed).
+
+    Bug: Telugu request answered in Devanagari. For Indic codes the
+    dominant Indic script must match; pure-Latin short answers fail
+    for non-Latin languages.
+    """
+    if code in ("en", "de") or not text:
+        return True
+    detected = detect_language(text)
+    if code in ("hi", "mr", "sa"):
+        return bool(_DEVANAGARI.search(text))
+    if code in ("bn", "as"):
+        return bool(_BENGALI.search(text))
+    if code == "ur":
+        return bool(_ARABIC.search(text))
+    return detected == code
+
+def script_instruction(code: str) -> str:
+    name = language_name(code)
+    script = SCRIPT_BY_CODE.get(code, name)
+    return (f"Write ONLY in {name} using {script} script. "
+            f"Never use Devanagari/Hindi script unless {name} uses it. "
+            f"Example: Lokesh = {transliterate_name('lokesh', code) or 'Lokesh'}.")

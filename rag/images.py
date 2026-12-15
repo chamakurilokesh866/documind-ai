@@ -184,4 +184,26 @@ def search_images(
         if len(results) >= limit:
             break  # Commons filled the gallery; don't wait on Openverse
     executor.shutdown(wait=False)
-    return results[:limit]
+    return filter_relevant(results, query, limit)
+
+
+def filter_relevant(results, query, limit=4):
+    """Drop images whose title shares no word with the query.
+
+    Screenshot bug: unrelated Openverse results (feet, Lego, hi-fi)
+    for a generic prompt. Keep only title-overlapping results when
+    any exist; otherwise return none rather than irrelevant cards.
+    """
+    tokens = {w for w in re.findall(r"[a-z0-9]+", query.lower())
+              if len(w) > 2 and w not in _QUERY_STOPWORDS}
+    if not tokens:
+        return results[:limit]
+    scored = []
+    for item in results:
+        title = set(re.findall(r"[a-z0-9]+",
+                               str(item.get("title") or "").lower()))
+        score = len(tokens & title)
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda pair: -pair[0])
+    return [item for _score, item in scored[:limit]]
