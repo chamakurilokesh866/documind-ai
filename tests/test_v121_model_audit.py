@@ -30,7 +30,7 @@ class TestV121ModelAudit(unittest.TestCase):
         self.assertEqual(vis["training"]["eval"]["clipscore_lora"], 0.3354)
         self.assertEqual(
             [p["provider"] for p in reg["provider_priority"]],
-            ["documind", "llm", "nvidia", "openai"])
+            ["documind", "llm", "nvidia", "openai", "deepseek-hf"])
 
     def test_dataset_registry(self):
         data = json.loads((ROOT / "training" / "dataset_registry.json")

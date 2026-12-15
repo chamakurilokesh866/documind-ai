@@ -131,7 +131,7 @@ class VerificationSelfCorrection(unittest.TestCase):
         app = RagWebApp.from_directories("data/corpus",
                                          "data/datasets")
         health = app.health()
-        self.assertEqual(health["version"], "v14.1")
+        self.assertEqual(health["version"], "v14.2")
         self.assertTrue(
             health["features"]["natural_self_correction"])
 
