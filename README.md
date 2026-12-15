@@ -31,6 +31,42 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
 - **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 5 sample datasets: 321 chunks total.
 
+## What's new in v12.1 — model audit, own models first
+
+- **Governing spec**: [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md)
+  merges both master prompts (multimodal platform + existing Documind
+  model family); existing codebase preserved, audit-first.
+- **Model audit**: [`docs/MODEL_AUDIT.md`](docs/MODEL_AUDIT.md) —
+  Documind-1B base is `Qwen/Qwen2.5-1.5B-Instruct` (**1.5B
+  parameters**, not 3B, not from scratch), QLoRA, 28,150 examples,
+  Kaggle T4; VisionMind-1B SD1.5 LoRA trained (loss 0.2168,
+  CLIPScore 0.3216 → 0.3354); 1,361 instruction examples; Indian
+  languages v3 plan. Registries:
+  [`training/model_registry.json`](training/model_registry.json),
+  [`training/dataset_registry.json`](training/dataset_registry.json);
+  held-out evaluation in
+  [`docs/EVALUATION_PLAN.md`](docs/EVALUATION_PLAN.md).
+- **Own models first**: provider precedence `DOCUMIND_*` >
+  `LLM_*` (own-hosted) > `NVIDIA_*` > `OPENAI_*`; health discloses
+  `ai_provider`/`own_model` + `model_registry` summary.
+- **Training Dashboard** view (static registry snapshot, honestly
+  labelled — live telemetry not connected yet).
+
+## What's new in v12 — studio workspace (master platform phase 1)
+
+- **Studios in the sidebar**: Research (quick/deep/academic),
+  Image Studio, Code Studio, Design/Poster, Knowledge Vault and
+  Agents — each a central view wired to the existing agents/APIs,
+  no fake buttons. Video/Audio/Custom Assistants are labelled
+  Coming soon (disabled) with the honest €0 reason.
+- **Premium minimal style**, model selector on the **right** of
+  the composer, **stop generation** button, **pinned chats** and
+  conversation search over titles + message content.
+- **Platform docs**: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+  (audit, request flow, honest provider disclosure, €0 costs),
+  [`docs/ROADMAP.md`](docs/ROADMAP.md),
+  [`docs/DATABASE.md`](docs/DATABASE.md).
+
 ## What's new in v11 — worldwide, India-first, simple answers
 
 - **Not jobs/Germany-only**: persona, suggestions, templates and
