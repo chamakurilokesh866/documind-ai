@@ -7,7 +7,8 @@ extractive or server-configured AI answers, abstention, image
 retrieval, and a stdlib streaming web app. Standard library only.
 """
 
-from .answer import Answer, LLMConfig, answer_question, env_llm_config
+from .answer import Answer, LLMConfig, ai_status, answer_question, env_llm_config
+from .router import Route, classify
 from .ingest import Chunk, Document, ingest, ingest_many, load_documents
 from .retrieval import HybridRetriever, SearchResult
 
@@ -23,6 +24,9 @@ __all__ = [
     "ingest_many",
     "load_documents",
     "env_llm_config",
+    "ai_status",
+    "Route",
+    "classify",
 ]
 
-__version__ = "2.0.0"
+__version__ = "4.0.0"

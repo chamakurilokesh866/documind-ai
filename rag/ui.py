@@ -1,6 +1,10 @@
 """Embedded single-page app UI for DocuMind AI (Documind-1B).
 
-ChatGPT-style layout: sidebar with chats/documents, a model selector
+v4 reference design: dark charcoal/purple ChatGPT-style layout with
+sidebar search, prompt templates, discover topics, settings and a
+profile footer; intent routing is automatic (greetings chat back,
+sources are picked from the message, general questions use labelled
+AI general answers). Layout: sidebar with chats/documents, a model selector
 in the top bar (Documind-1B active; 2B/3B shown as coming soon), an
 empty state with suggestion cards, and a bottom composer with an
 attach menu. No build step and no external assets for the core UI, so
@@ -27,18 +31,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <meta name="description" content="Ask in English or German. Upload your CV or PDF and get grounded guidance with citations. AI answers are configured on the server; no key is asked in the browser.">
 <style>
 :root{
-  --bg:#04101f;--bg2:#071a33;--panel:rgba(13,34,72,.72);--panel2:rgba(18,44,92,.55);
-  --line:rgba(120,180,255,.18);--ink:#eaf2ff;--muted:#9db8dd;--teal:#2ddcbe;
-  --blue:#2f7bff;--blue2:#0759f5;--amber:#ffb400;--red:#ff7a7a;--radius:16px;
-  --shadow:0 18px 50px rgba(0,0,0,.45);--composer:#0a2247;
+  --bg:#17171f;--bg2:#1e1e28;--panel:rgba(42,42,56,.85);--panel2:rgba(52,52,70,.6);
+  --line:rgba(180,170,220,.16);--ink:#f2f0fa;--muted:#a7a3bd;--teal:#b79cff;
+  --blue:#8b5cf6;--blue2:#7c3aed;--amber:#ffb400;--red:#ff7a7a;--radius:16px;
+  --shadow:0 18px 50px rgba(0,0,0,.5);--composer:#262633;--purple:#8b5cf6;
 }
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   color:var(--ink);background:
-  radial-gradient(900px 500px at 85% -10%,rgba(0,180,200,.25),transparent 60%),
+  radial-gradient(900px 500px at 85% -10%,rgba(139,92,246,.22),transparent 60%),
   radial-gradient(800px 520px at -10% 110%,rgba(90,50,200,.26),transparent 60%),
-  linear-gradient(150deg,var(--bg),var(--bg2) 60%,#0a2a5e)}
+  linear-gradient(150deg,var(--bg),var(--bg2) 60%,#23232f)}
 a{color:var(--teal)}
 button{font:inherit;cursor:pointer;color:inherit;background:none;border:0}
 input,select,textarea{font:inherit;color:var(--ink)}
@@ -47,11 +51,11 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .app{display:grid;grid-template-columns:302px 1fr;height:100dvh}
 /* ---------- sidebar ---------- */
 .sidebar{padding:18px 14px 22px;border-right:1px solid var(--line);
-  background:rgba(4,14,32,.72);backdrop-filter:blur(14px);
+  background:rgba(24,24,33,.92);backdrop-filter:blur(14px);
   display:flex;flex-direction:column;gap:18px;overflow-y:auto}
 .logo{display:flex;gap:11px;align-items:center;padding:2px 4px}
 .logo-mark{width:44px;height:44px;border-radius:12px;flex:0 0 auto;position:relative;
-  background:linear-gradient(140deg,#0a2a5e,#0096aa);box-shadow:var(--shadow)}
+  background:linear-gradient(140deg,#7c3aed,#a855f7);box-shadow:var(--shadow)}
 .logo-mark::before{content:"";position:absolute;left:13px;top:9px;width:17px;height:22px;
   background:#fff;border-radius:3px;box-shadow:inset 0 -12px 0 -7px #0a4d8f}
 .logo-mark::after{content:"";position:absolute;right:7px;bottom:7px;width:13px;height:13px;
@@ -113,7 +117,7 @@ details.sources summary small{display:block;color:var(--muted);font-weight:500;f
 /* ---------- main / top bar ---------- */
 .main{display:flex;flex-direction:column;min-width:0;height:100dvh}
 .topbar{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);
-  background:rgba(4,14,32,.5);backdrop-filter:blur(12px);position:relative;z-index:30}
+  background:rgba(24,24,33,.65);backdrop-filter:blur(12px);position:relative;z-index:30}
 .menu-btn{display:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);
   background:rgba(255,255,255,.06);font-size:18px;flex:0 0 auto}
 .model-wrap{position:relative}
@@ -124,7 +128,7 @@ details.sources summary small{display:block;color:var(--muted);font-weight:500;f
 #model-btn .chev{color:var(--muted);font-size:13px}
 .topbar .spacer{flex:1}
 .menu{position:absolute;top:calc(100% + 8px);left:0;width:min(340px,88vw);z-index:60;
-  background:#0a2148;border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:7px}
+  background:#262633;border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:7px}
 .menu-item{display:flex;gap:11px;align-items:flex-start;width:100%;text-align:left;
   padding:11px 12px;border-radius:11px;font-size:14px;line-height:1.35}
 .menu-item:hover:not(.disabled){background:rgba(255,255,255,.07)}
@@ -161,12 +165,12 @@ details.sources summary small{display:block;color:var(--muted);font-weight:500;f
   border-radius:999px;padding:7px 13px;font-size:13px;text-align:left}
 .chip:hover{border-color:var(--teal)}
 .msg{line-height:1.65;word-wrap:break-word;font-size:15.5px}
-.msg.user{align-self:flex-end;background:linear-gradient(120deg,var(--blue2),var(--blue));
+.msg.user{align-self:flex-end;background:linear-gradient(120deg,#7c3aed,#a855f7);
   color:#fff;max-width:80%;border-radius:20px;border-bottom-right-radius:7px;
   padding:12px 17px;box-shadow:var(--shadow);white-space:pre-wrap}
 .msg.bot{align-self:stretch;display:flex;gap:13px}
 .msg.bot .avatar{flex:0 0 auto;width:34px;height:34px;border-radius:10px;position:relative;margin-top:2px;
-  background:linear-gradient(140deg,#0a2a5e,#0096aa)}
+  background:linear-gradient(140deg,#7c3aed,#a855f7)}
 .msg.bot .avatar::before{content:"";position:absolute;left:10px;top:7px;width:13px;height:17px;
   background:#fff;border-radius:2px;box-shadow:inset 0 -9px 0 -5px #0a4d8f}
 .msg.bot .avatar::after{content:"";position:absolute;right:5px;bottom:5px;width:10px;height:10px;
@@ -210,7 +214,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 .typing i:nth-child(2){animation-delay:.18s}.typing i:nth-child(3){animation-delay:.36s}
 @keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
 /* ---------- composer ---------- */
-.composer{padding:8px 20px 14px;background:linear-gradient(transparent,rgba(4,14,32,.65) 30%)}
+.composer{padding:8px 20px 14px;background:linear-gradient(transparent,rgba(23,23,31,.8) 30%)}
 .composer-inner{max-width:820px;margin:0 auto;position:relative}
 .progress{height:8px;background:rgba(255,255,255,.1);border-radius:99px;overflow:hidden;display:none;margin:0 2px 8px}
 .progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--teal));transition:width .25s}
@@ -244,7 +248,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
   padding:9px 4px;font-size:16px;line-height:1.45;outline:none}
 #q::placeholder{color:var(--muted)}
 #send-btn{flex:0 0 auto;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
-  background:linear-gradient(120deg,var(--blue2),var(--blue));color:#fff}
+  background:linear-gradient(120deg,#7c3aed,#a855f7);color:#fff}
 #send-btn:disabled{opacity:.35;cursor:not-allowed}
 #attach-menu{left:0;top:auto;bottom:calc(100% + 10px)}
 .hint{font-size:12px;color:var(--muted);margin:9px 4px 0;line-height:1.55;text-align:center}
@@ -259,7 +263,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 @media(max-width:860px){
   .app{grid-template-columns:1fr}
   .sidebar{position:fixed;inset:0 auto 0 0;width:min(88vw,320px);z-index:70;
-    transform:translateX(-105%);transition:transform .25s;background:#061831}
+    transform:translateX(-105%);transition:transform .25s;background:#1b1b24}
   .sidebar.open{transform:none;box-shadow:var(--shadow)}
   .backdrop{display:block;position:fixed;inset:0;z-index:65;background:rgba(2,8,20,.6);
     opacity:0;pointer-events:none;transition:opacity .25s}
@@ -273,6 +277,49 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
   .toolbar select{max-width:180px}
   .topbar .pill{display:none}
 }
+
+/* ---------- v4 reference design ---------- */
+.search-box{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.05);
+  border:1px solid var(--line);border-radius:12px;padding:0 12px}
+.search-box input{flex:1;background:transparent;border:0;outline:none;padding:11px 0;font-size:14px;min-width:0}
+.search-box input::placeholder{color:var(--muted)}
+.kbd{font-size:11px;color:var(--muted);background:rgba(255,255,255,.08);
+  border-radius:6px;padding:2px 7px;white-space:nowrap}
+.nav-btn{display:flex;align-items:center;gap:11px;width:100%;text-align:left;
+  padding:10px 12px;border-radius:11px;font-size:14px;color:var(--ink)}
+.nav-btn:hover{background:rgba(255,255,255,.06)}
+.nav-btn .kbd{margin-left:auto}
+.nav-btn[aria-expanded="true"]{background:rgba(139,92,246,.16)}
+.side-panel{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.side-panel h3{margin:0 0 9px;font-size:13px}
+.template-btn,.discover-btn{display:block;width:100%;text-align:left;background:rgba(255,255,255,.05);
+  border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13.5px;margin-top:7px;line-height:1.4}
+.template-btn:hover,.discover-btn:hover{border-color:var(--purple)}
+.template-btn small,.discover-btn small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.profile{display:flex;align-items:center;gap:11px;padding:12px 6px 2px;
+  border-top:1px solid var(--line);margin-top:auto}
+.profile .avatar-l{width:38px;height:38px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;
+  background:linear-gradient(140deg,#7c3aed,#a855f7);color:#fff;font-weight:800}
+.profile strong{display:block;font-size:14px}
+.profile small{color:var(--muted);font-size:12px}
+.msg.bot .bot-col{background:#2b2b38;border:1px solid var(--line);
+  border-radius:18px;border-bottom-left-radius:7px;padding:14px 17px;max-width:88%}
+.route-chip{display:inline-flex;gap:6px;align-items:center;background:rgba(139,92,246,.16);
+  color:#d6c6ff;border:1px solid rgba(139,92,246,.4);border-radius:999px;
+  padding:3px 11px;font-size:12px;font-weight:700}
+.badge.chat{background:rgba(139,92,246,.2);color:#d6c6ff}
+.badge.general{background:rgba(255,180,0,.16);color:#ffd28a}
+.icon-actions{display:flex;gap:6px;margin-top:11px}
+.icon-actions button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted)}
+.icon-actions button:hover{color:var(--ink);border-color:var(--purple)}
+.icon-actions button[aria-pressed="true"]{background:rgba(139,92,246,.3);color:#fff;border-color:var(--purple)}
+.model-pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
+  background:linear-gradient(120deg,#7c3aed,#a855f7);color:#fff;font-weight:750;
+  font-size:13px;border-radius:999px;padding:8px 14px}
+.model-pill:hover{filter:brightness(1.12)}
+.chat-row .chat-ico{flex:0 0 auto;color:var(--muted);font-size:13px}
+.toolbar{margin:0 2px 4px}
 </style>
 </head>
 <body>
@@ -287,10 +334,17 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
       </div>
     </div>
 
+    <div class="search-box">
+      <span aria-hidden="true">⌕</span>
+      <input type="text" id="chat-search" placeholder="Search"
+        title="Search your chats" aria-label="Search chats">
+      <span class="kbd" aria-hidden="true">⌘S</span>
+    </div>
+
     <button class="btn" id="new-chat" type="button"
       title="Start a new chat (your previous chats stay saved below)"
       aria-label="New chat — start a fresh conversation">
-      <span>+ New chat</span><small>fresh conversation</small>
+      <span>⊕ New Chat</span><span class="kbd" aria-hidden="true">⌘N</span>
     </button>
 
     <section class="side-section" aria-label="Chat history">
@@ -298,7 +352,71 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
       <p class="helper">Saved in this browser only. Click a chat to reopen it, × to delete it.</p>
       <div class="chat-list" id="chat-list"></div>
       <p class="helper" id="chat-empty-note">No chats yet — ask your first question below.</p>
+      <button class="nav-btn" id="view-all-history" type="button"
+        title="View all chat history" aria-label="View all history">
+        <span aria-hidden="true">◷</span> View All History
+        <span class="kbd" aria-hidden="true">⌘A</span></button>
     </section>
+
+    <nav aria-label="Templates, discover and settings">
+      <button class="nav-btn" id="nav-templates" type="button" aria-expanded="false"
+        title="Prompt Templates — ready-made prompts"
+        aria-label="Prompt Templates">
+        <span aria-hidden="true">🔖</span> Prompt Templates
+        <span class="kbd" aria-hidden="true">⌘T</span></button>
+      <div class="side-panel" id="panel-templates" hidden>
+        <h3>Prompt Templates</h3>
+        <button class="template-btn" type="button" data-template="cv-summary"
+          aria-label="Template: CV summary">CV summary<small>Summarise my uploaded CV</small></button>
+        <button class="template-btn" type="button" data-template="job-match"
+          aria-label="Template: job match">Job match<small>Match my CV to a job description</small></button>
+        <button class="template-btn" type="button" data-template="explain"
+          aria-label="Template: explain simply">Explain simply<small>Explain a topic like I'm new to it</small></button>
+        <button class="template-btn" type="button" data-template="german"
+          aria-label="Template: German translation">German translation<small>Translate and explain a German word</small></button>
+        <button class="template-btn" type="button" data-template="interview"
+          aria-label="Template: interview prep">Interview prep<small>Practice questions for Werkstudent roles</small></button>
+      </div>
+      <button class="nav-btn" id="nav-discover" type="button" aria-expanded="false"
+        title="Discover — explore world topics"
+        aria-label="Discover topics">
+        <span aria-hidden="true">◎</span> Discover
+        <span class="kbd" aria-hidden="true">⌘D</span></button>
+      <div class="side-panel" id="panel-discover" hidden>
+        <h3>Discover</h3>
+        <button class="discover-btn" type="button" data-discover="geography"
+          aria-label="Discover geography">🌍 Geography<small>Capitals, rivers, countries</small></button>
+        <button class="discover-btn" type="button" data-discover="science"
+          aria-label="Discover science">🔬 Science<small>Space, physics, how things work</small></button>
+        <button class="discover-btn" type="button" data-discover="history"
+          aria-label="Discover history">🏛 History<small>Empires, inventions, turning points</small></button>
+        <button class="discover-btn" type="button" data-discover="berlin"
+          aria-label="Discover Berlin life">🐻 Berlin life<small>Anmeldung, transport, Werkstudent rules</small></button>
+        <button class="discover-btn" type="button" data-discover="careers"
+          aria-label="Discover careers">💼 Careers<small>CVs, interviews, job skills</small></button>
+        <button class="discover-btn" type="button" data-discover="money"
+          aria-label="Discover money and taxes">💶 Money<small>Salary, tax and insurance in Germany</small></button>
+      </div>
+      <button class="nav-btn" id="nav-settings" type="button" aria-expanded="false"
+        title="Settings — language, images, sources"
+        aria-label="Settings">
+        <span aria-hidden="true">⚙</span> Settings
+        <span class="kbd" aria-hidden="true">⌘G</span></button>
+      <div class="side-panel" id="panel-settings" hidden>
+        <h3>Settings</h3>
+        <p class="helper">Sources are picked automatically from your
+          message. Override them here only if you want to.</p>
+        <div id="settings-slot"></div>
+        <div class="row" style="margin-top:11px">
+          <button class="btn ghost small" id="clear-chats" type="button"
+            title="Delete all chats saved in this browser"
+            aria-label="Clear all chats">Clear chats</button>
+          <button class="btn danger small" id="clear-uploads-settings" type="button"
+            title="Remove all uploaded documents from server memory"
+            aria-label="Clear uploads">Clear uploads</button>
+        </div>
+      </div>
+    </nav>
 
     <section class="side-section" aria-label="Your uploaded documents">
       <h2>Your documents</h2>
@@ -385,6 +503,10 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
         Without it, answers stay extractive, cited and offline-capable.</p>
     </section>
 
+    <div class="profile" aria-label="Profile">
+      <span class="avatar-l" aria-hidden="true">L</span>
+      <span><strong>Lokesh Chamakuri</strong><small>Builder · Berlin</small></span>
+    </div>
     <p class="footnote">Documind-1B is our retrieval + server AI engine.
       Answers cite their sources and say so when the documents do not
       contain the answer, instead of guessing.</p>
@@ -510,7 +632,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
             <span>Sources</span>
             <select id="source" title="Limit answers to one source, or search everything"
               aria-label="Source filter — which documents to search">
-              <option value="">All sources (incl. my uploads)</option>
+              <option value="">Auto — pick sources for me</option>
             </select>
           </label>
           <span class="tool">
@@ -568,6 +690,14 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
               title="Voice coming soon" aria-label="Voice input — voice coming soon">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
+            <button class="model-pill" id="model-pill" type="button"
+              title="Model: Documind-1B — click to see 2B / 3B coming soon"
+              aria-label="Model Documind-1B, open model selector">✦ Documind-1B</button>
+            <button class="icon-btn" id="settings-gear" type="button"
+              title="Settings — language, images, sources"
+              aria-label="Open settings">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
+            </button>
             <button id="send-btn" type="submit" disabled
               title="Send message (Enter)" aria-label="Send message">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
@@ -576,8 +706,9 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
         </form>
         <input type="file" id="file" hidden
           accept=".pdf,.docx,.txt,.md,.csv,.json,.jsonl,.png,.jpg,.jpeg,.webp">
-        <p class="hint">Enter to send · Shift+Enter for a new line ·
-          Answers cite their sources and abstain instead of guessing ·
+        <p class="hint">Documind-1B can make mistakes. Document answers
+          cite sources; check important info. · Enter to send ·
+          Shift+Enter for a new line ·
           <span id="mode-hint">Checking AI mode…</span></p>
       </div>
     </div>
@@ -698,8 +829,13 @@ async function refreshAiStatus() {
     }
     if (features.ai_configured) {
       setAiPills("AI: server-configured", true);
-      note.textContent = "AI generation is configured on the server. " +
-        "Answers are grounded in documents, with citations.";
+      note.textContent = "AI generation is configured on the server" +
+        (features.ai_model ? " (model: " + features.ai_model + ")" : "") +
+        ". Document answers are grounded with citations; general " +
+        "questions get labelled AI general answers." +
+        (features.last_ai_error
+          ? " Last AI error: " + features.last_ai_error.replace(/_/g, " ") + "."
+          : "");
       hint.textContent = "AI mode — server-configured, grounded in documents.";
     } else {
       setAiPills("AI: extractive mode", false);
@@ -740,7 +876,7 @@ async function refreshSources() {
     const sel = $("source");
     const keep = sel.value;
     sel.replaceChildren();
-    const all = el("option", "", "All sources (incl. my uploads)"); all.value = "";
+    const all = el("option", "", "Auto — pick sources for me"); all.value = "";
     sel.appendChild(all);
     if (uploads.length) {
       const mine = el("option", "", "★ My uploads only"); mine.value = "__uploads__";
@@ -1046,8 +1182,14 @@ function saveChats() {
 function renderChatList() {
   const list = $("chat-list");
   list.replaceChildren();
-  [...chats].sort((a, b) => b.updated - a.updated).forEach(c => {
+  const query = ($("chat-search").value || "").trim().toLowerCase();
+  [...chats].sort((a, b) => b.updated - a.updated)
+    .filter(c => !query || (c.title || "").toLowerCase().includes(query))
+    .forEach(c => {
     const row = el("div", "chat-row" + (c.id === activeChatId ? " active" : ""));
+    const ico = el("span", "chat-ico", "💬");
+    ico.setAttribute("aria-hidden", "true");
+    row.appendChild(ico);
     const open = el("button", "chat-open", c.title || "New chat");
     open.type = "button";
     open.title = "Reopen chat: " + (c.title || "New chat");
@@ -1253,9 +1395,11 @@ function botShell(markdownText) {
 }
 function modeLabel(data) {
   if (data.abstained) return ["abstained", "Abstained — not in the documents"];
-  if (data.mode === "llm") return ["ai", "AI answer"];
+  if (data.mode === "ai" || data.mode === "llm") return ["ai", "AI answer · documents"];
+  if (data.mode === "general-ai") return ["general", data.label || "AI general answer — not from documents"];
+  if (data.mode === "chat") return ["chat", "Chat"];
   if (data.mode === "error") return ["error", "Error"];
-  return ["extractive", "Extractive answer"];
+  return ["extractive", "Extractive answer · documents"];
 }
 function addGallery(col, images) {
   if (!images || !images.length) return;
@@ -1295,17 +1439,29 @@ function finalizeBot(shell, data, question, sourceOverride) {
   const meta = el("div", "meta");
   const [cls, label] = modeLabel(data);
   meta.appendChild(el("span", "badge " + cls, label));
-  const pct = Math.round((data.confidence || 0) * 100);
-  meta.appendChild(el("span", "", "Confidence " + pct + "%"));
-  const meter = el("div", "meter"), fill = el("div");
-  meter.setAttribute("role", "meter");
-  meter.setAttribute("aria-label", "Answer confidence");
-  meter.setAttribute("aria-valuemin", "0");
-  meter.setAttribute("aria-valuemax", "100");
-  meter.setAttribute("aria-valuenow", String(pct));
-  fill.style.width = pct + "%";
-  meter.appendChild(fill);
-  meta.appendChild(meter);
+  if (data.sources_used && data.sources_used.length) {
+    meta.appendChild(el("span", "route-chip",
+      "Used: " + data.sources_used.join(" · ")));
+  } else if (data.mode === "general-ai") {
+    meta.appendChild(el("span", "route-chip", "Used: AI general knowledge"));
+  }
+  /* Confidence is only meaningful for document-grounded answers —
+     never for greetings, general AI answers or abstentions. */
+  const documentAnswer = !data.abstained &&
+    (data.mode === "ai" || data.mode === "llm" || data.mode === "extractive");
+  if (documentAnswer) {
+    const pct = Math.round((data.confidence || 0) * 100);
+    meta.appendChild(el("span", "", "Confidence " + pct + "%"));
+    const meter = el("div", "meter"), fill = el("div");
+    meter.setAttribute("role", "meter");
+    meter.setAttribute("aria-label", "Answer confidence");
+    meter.setAttribute("aria-valuemin", "0");
+    meter.setAttribute("aria-valuemax", "100");
+    meter.setAttribute("aria-valuenow", String(pct));
+    fill.style.width = pct + "%";
+    meter.appendChild(fill);
+    meta.appendChild(meter);
+  }
   col.appendChild(meta);
   addGallery(col, data.images);
   if (data.citations && data.citations.length) {
@@ -1331,6 +1487,28 @@ function finalizeBot(shell, data, question, sourceOverride) {
     });
     col.appendChild(det);
   }
+  const iconActions = el("div", "icon-actions");
+  const feedbackKey = "documind_feedback";
+  let feedback = {};
+  try { feedback = JSON.parse(localStorage.getItem(feedbackKey) || "{}"); } catch (e) {}
+  const fbId = (question || "") + "|" + String(data.answer || "").slice(0, 80);
+  [["like", "👍", "Like this answer"], ["dislike", "👎", "Dislike this answer"]]
+    .forEach(([kind, glyph, label]) => {
+      const b = el("button", "", glyph);
+      b.type = "button";
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.setAttribute("aria-pressed", String(feedback[fbId] === kind));
+      b.addEventListener("click", () => {
+        feedback[fbId] = feedback[fbId] === kind ? null : kind;
+        try { localStorage.setItem(feedbackKey, JSON.stringify(feedback)); } catch (e) {}
+        iconActions.querySelectorAll("button").forEach(x =>
+          x.setAttribute("aria-pressed", "false"));
+        b.setAttribute("aria-pressed", String(feedback[fbId] === kind));
+      });
+      iconActions.appendChild(b);
+    });
+  col.appendChild(iconActions);
   const actions = el("div", "actions");
   const copyBtn = el("button", "", "Copy answer");
   copyBtn.type = "button";
@@ -1355,7 +1533,9 @@ function finalizeBot(shell, data, question, sourceOverride) {
   col.appendChild(actions);
   if (!data.abstained && data.mode !== "error") {
     const follow = el("div", "followups");
-    const followUps = lang === "de"
+    const followUps = (data.suggestions && data.suggestions.length)
+      ? data.suggestions
+      : lang === "de"
       ? ["Erzähl mir mehr dazu", "Erklär es einfach", "In English please"]
       : ["Tell me more about this", "Explain it simply", "Auf Deutsch bitte"];
     followUps.forEach(t => {
@@ -1396,7 +1576,7 @@ async function ask(question, sourceOverride, isRegenerate) {
     source: sourceOverride !== undefined ? sourceOverride : ($("source").value || null),
     session_id: sessionId,
     history: historyTurns().slice(-12),
-    images: $("images").checked ? undefined : false
+    images: $("images").checked
   };
   if (payload.images === undefined) delete payload.images;
   let streamedText = "";
@@ -1555,6 +1735,94 @@ refreshSources();
 autoGrow();
 updateSend();
 q.focus();
+
+/* ---------- v4: search, panels, templates, discover, settings ---------- */
+$("settings-slot").appendChild(document.querySelector(".toolbar"));
+$("chat-search").addEventListener("input", renderChatList);
+$("view-all-history").addEventListener("click", () => {
+  $("chat-search").value = "";
+  renderChatList();
+  $("chat-list").scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+function togglePanel(btnId, panelId) {
+  const btn = $(btnId), panel = $(panelId);
+  btn.addEventListener("click", () => {
+    const open = panel.hidden;
+    ["panel-templates", "panel-discover", "panel-settings"].forEach(id => {
+      if (id !== panelId) $(id).hidden = true;
+    });
+    ["nav-templates", "nav-discover", "nav-settings"].forEach(id => {
+      if (id !== btnId) $(id).setAttribute("aria-expanded", "false");
+    });
+    panel.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  });
+}
+togglePanel("nav-templates", "panel-templates");
+togglePanel("nav-discover", "panel-discover");
+togglePanel("nav-settings", "panel-settings");
+function openSettings() {
+  if ($("panel-settings").hidden) $("nav-settings").click();
+  $("sidebar").classList.add("open");
+  $("backdrop").classList.add("show");
+  $("panel-settings").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+$("settings-gear").addEventListener("click", openSettings);
+$("model-pill").addEventListener("click", () => $("model-btn").click());
+$("clear-chats").addEventListener("click", () => {
+  chats = [];
+  activeChatId = null;
+  saveChats();
+  renderChatList();
+  renderTurns();
+});
+$("clear-uploads-settings").addEventListener("click", () => $("clear-docs").click());
+const TEMPLATES = {
+  "cv-summary": () => uploads.length
+    ? ask("Summarise my CV: education, experience, skills and projects",
+          "__uploads__")
+    : fillComposer("Summarise my CV (upload it first with the + button)"),
+  "job-match": () => fillComposer(
+    "Match my CV to this job description: "),
+  "explain": () => fillComposer("Explain simply: "),
+  "german": () => fillComposer(
+    lang === "de" ? "Was bedeutet das Wort: " : "What does the German word mean: "),
+  "interview": () => ask(
+    "Give me interview practice questions for a Werkstudent data role in Berlin")
+};
+document.querySelectorAll("[data-template]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    closeSidebar();
+    (TEMPLATES[btn.dataset.template] || (() => {}))();
+  });
+});
+const DISCOVER = {
+  geography: "What is the capital of France and when was the Eiffel Tower built?",
+  science: "Explain how photosynthesis and the water cycle work",
+  history: "Tell me a turning point in world history and why it mattered",
+  berlin: "How does Anmeldung work in Berlin and how many hours can a Werkstudent work?",
+  careers: "What skills does a Working Student Data Analyst need?",
+  money: "How do salary, tax and health insurance work for a Werkstudent in Germany?"
+};
+document.querySelectorAll("[data-discover]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    closeSidebar();
+    ask(DISCOVER[btn.dataset.discover]);
+  });
+});
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const key = e.key.toLowerCase();
+  if (key === "n") { e.preventDefault(); $("new-chat").click(); }
+  else if (key === "s") {
+    e.preventDefault();
+    $("sidebar").classList.add("open");
+    $("chat-search").focus();
+  }
+  else if (key === "t") { e.preventDefault(); $("nav-templates").click(); }
+  else if (key === "d") { e.preventDefault(); $("nav-discover").click(); }
+  else if (key === "g") { e.preventDefault(); openSettings(); }
+});
 </script>
 </body>
 </html>

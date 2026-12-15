@@ -54,14 +54,23 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .answer import (
+    ABSTAIN_MESSAGE,
     CONFIDENCE_THRESHOLD,
+    GENERAL_LABEL,
+    AIError,
+    Answer,
+    Citation,
+    ai_status,
     answer_question,
+    chat_answer,
     confidence_score,
     env_llm_config,
     extractive_answer,
     format_citations,
-    stream_llm_text,
+    general_messages,
+    stream_chat_text,
 )
+from .router import classify
 from .images import search_images, wants_images
 from .model import COMING_SOON_MODELS, MODEL_ID, MODEL_NAME
 from .ingest import ingest_many
@@ -254,10 +263,13 @@ class RagWebApp:
             "sources": self._sources,
             "features": {
                 "model": MODEL_NAME,
-                "ai_configured": env_llm_config() is not None,
+                # ai_configured + ai_status + last_ai_error (category
+                # only) + ai_model in use — never the key.
+                **ai_status(),
                 "upload": True,
                 "ocr": "browser",
                 "images": True,
+                "auto_routing": True,
             },
         }
 
@@ -415,6 +427,29 @@ class RagWebApp:
             if source in upload_sources:
                 threshold = 0.05
 
+        # Intent routing (v4): understand the message and pick
+        # sources automatically. A manual source filter (Settings)
+        # still wins; otherwise the router's topic sources are
+        # searched first, with a full-corpus retry in ask/stream
+        # when the routed subset is not confident.
+        route = classify(
+            question, has_uploads=bool(uploads),
+            has_history=bool(clean_history),
+        )
+        auto_routed = False
+        if source is None and allowed_sources is None and route.sources:
+            picked: set[str] = set()
+            for name in route.sources:
+                if name == UPLOADS_SOURCE:
+                    picked |= upload_sources
+                elif name in self._sources or name in upload_sources:
+                    picked.add(name)
+            if picked:
+                allowed_sources = picked
+                auto_routed = True
+        if route.use_uploads and upload_sources:
+            threshold = 0.05  # asking about their own CV/documents
+
         # Follow-up handling: short/pronoun questions inherit the last
         # user turn's terms for retrieval ("and in German?", "tell me more").
         retrieval_query = question
@@ -427,8 +462,13 @@ class RagWebApp:
         if last_user and (len(words) <= 8 or words & followup_markers):
             retrieval_query = f"{last_user} {question}"
 
+        # Explicit picture requests always fetch images (even if the
+        # toggle is off — the user just asked to *see* something);
+        # otherwise the toggle / visual-subject heuristic decides.
         want_images = payload.get("images")
-        if not isinstance(want_images, bool):
+        if route.wants_images:
+            want_images = True
+        elif not isinstance(want_images, bool):
             want_images = wants_images(question)
 
         return {
@@ -444,6 +484,9 @@ class RagWebApp:
             "threshold": threshold,
             "retrieval_query": retrieval_query,
             "want_images": want_images,
+            "route": route,
+            "auto_routed": auto_routed,
+            "image_query": route.image_query or question,
         }, None
 
     def _cache_key(self, prep: dict) -> str:
@@ -457,6 +500,7 @@ class RagWebApp:
             "session": prep["session_id"] if prep["uploads"] else None,
             "ai_configured": env_llm_config() is not None,
             "images": prep["want_images"],
+            "intent": prep["route"].intent,
         }, sort_keys=True)
         return hashlib.sha1(raw.encode()).hexdigest()
 
@@ -473,10 +517,36 @@ class RagWebApp:
             "abstained": data["abstained"],
             "mode": data["mode"],
             "llm_error": data["llm_error"],
+            "ai_error": data.get("ai_error"),
+            "route": data.get("route"),
+            "sources_used": data.get("sources_used") or [],
+            "label": data.get("label"),
+            "suggestions": data.get("suggestions") or [],
             "chunks": data["retrieved"],
             "uploads": prep["uploads"],
             "images": images,
         }
+
+    def _widen_if_needed(self, prep: dict) -> None:
+        """Auto-routing safety net.
+
+        When the router narrowed the search to topic sources but
+        that subset cannot answer confidently, widen to the full
+        corpus before answering — routing must never hide an answer
+        that exists elsewhere. Cheap: the index is in memory.
+        """
+        if not prep["auto_routed"]:
+            return
+        if prep["route"].intent in ("greeting", "thanks", "help"):
+            return
+        results = prep["retriever"].search(
+            prep["retrieval_query"], top_k=prep["top_k"],
+            source=prep["source"], allowed_sources=prep["allowed_sources"],
+        )
+        confidence = confidence_score(prep["retrieval_query"], results)
+        if not results or confidence < prep["threshold"]:
+            prep["allowed_sources"] = None
+            prep["auto_routed"] = False
 
     def ask(self, payload) -> tuple[int, dict]:
         """Validate and answer one /api/ask payload. Returns (status, body)."""
@@ -488,10 +558,13 @@ class RagWebApp:
             hit = self._cache.get(cache_key)
             if hit and time.time() - hit[0] < 600:
                 return 200, json.loads(json.dumps(hit[1]))
-        # Image retrieval runs in parallel and can never block the answer.
+        self._widen_if_needed(prep)
+        # Image retrieval runs in parallel with a short bounded wait
+        # and can never block the text answer for long.
         executor = ThreadPoolExecutor(max_workers=1)
         image_future = (
-            executor.submit(search_images, prep["question"], limit=4, timeout=3.0)
+            executor.submit(search_images, prep["image_query"],
+                            limit=4, timeout=2.5)
             if prep["want_images"] else None
         )
         answer = answer_question(
@@ -503,16 +576,22 @@ class RagWebApp:
             allowed_sources=prep["allowed_sources"],
             confidence_threshold=prep["threshold"],
             retrieval_query=prep["retrieval_query"],
+            route=prep["route"],
+            has_uploads=bool(prep["uploads"]),
+            history=prep["history"],
         )
         images: list = []
         if image_future is not None:
             try:
-                images = image_future.result(timeout=3.6)
+                images = image_future.result(timeout=2.8)
             except Exception:
                 images = []
         executor.shutdown(wait=False)
         body = self._body_from_answer(prep, answer, images)
-        if env_llm_config() is None and not body.get("llm_error"):
+        # Cache only deterministic answers (chat / extractive /
+        # honest abstention without an AI failure): AI answers are
+        # never cached, so a fixed provider is picked up immediately.
+        if body["mode"] in ("chat", "extractive") and not body.get("ai_error"):
             with self._cache_lock:
                 if len(self._cache) > 128:
                     self._cache.clear()
@@ -520,82 +599,160 @@ class RagWebApp:
         return 200, body
 
     def ask_stream(self, payload):
-        """Yield SSE event dicts: delta* then done (or error).
+        """Yield SSE event dicts: meta, delta*, done (or error).
 
-        Extractive answers stream sentence by sentence; AI mode
-        streams provider tokens when available and falls back to
-        extractive streaming on any provider error.
+        The meta event (route + intent) is sent immediately so the
+        UI can show what is happening before the first token.
+        Greetings stream instantly, document answers stream AI
+        tokens (extractive sentences on AI failure), and general
+        questions stream labelled AI general answers.
         """
         prep, error = self._prepare(payload)
         if error:
             yield {"event": "error", "data": error[1]}
             return
+        route = prep["route"]
+        yield {"event": "meta", "data": {
+            "model": MODEL_NAME,
+            "route": route.to_dict(),
+            "intent": route.intent,
+        }}
         executor = ThreadPoolExecutor(max_workers=1)
         image_future = (
-            executor.submit(search_images, prep["question"], limit=4, timeout=3.0)
+            executor.submit(search_images, prep["image_query"],
+                            limit=4, timeout=2.5)
             if prep["want_images"] else None
         )
-        retriever = prep["retriever"]
-        results = retriever.search(
-            prep["retrieval_query"], top_k=prep["top_k"],
-            source=prep["source"], allowed_sources=prep["allowed_sources"],
-        )
-        confidence = confidence_score(prep["retrieval_query"], results)
-        yield {"event": "meta", "data": {
-            "model": MODEL_NAME, "confidence": round(confidence, 4),
-        }}
+        from .ingest import split_sentences
+
+        def _sentence_deltas(text: str):
+            sentences = split_sentences(text) or [text]
+            for i, sentence in enumerate(sentences):
+                yield {"event": "delta",
+                       "data": {"text": ("" if i == 0 else " ") + sentence}}
+
         answer = None
-        if not results or confidence < prep["threshold"]:
-            from .answer import ABSTAIN_MESSAGE, Answer
-            answer = Answer(
-                question=prep["question"], text=ABSTAIN_MESSAGE,
-                confidence=confidence, abstained=True, results=results,
-            )
-            yield {"event": "delta", "data": {"text": ABSTAIN_MESSAGE}}
+        if route.intent in ("greeting", "thanks", "help"):
+            answer = chat_answer(prep["question"], route)
+            yield from _sentence_deltas(answer.text)
         else:
+            self._widen_if_needed(prep)
+            retriever = prep["retriever"]
+            results = retriever.search(
+                prep["retrieval_query"], top_k=prep["top_k"],
+                source=prep["source"],
+                allowed_sources=prep["allowed_sources"],
+            )
+            confidence = confidence_score(prep["retrieval_query"], results)
             config = env_llm_config()
-            streamed = ""
-            if config is not None:
-                try:
-                    for piece in stream_llm_text(prep["question"], results, config):
-                        streamed += piece
-                        yield {"event": "delta", "data": {"text": piece}}
-                except Exception:
+            if not results or confidence < prep["threshold"]:
+                if config is not None and not route.document_only:
                     streamed = ""
-            if streamed.strip():
-                from .answer import Answer, Citation
-                citations = [
-                    Citation(
-                        i, r.chunk.source, r.chunk.heading, r.chunk.chunk_id,
-                        dataset=str(r.chunk.metadata.get("dataset", "")),
-                        row_id=r.chunk.metadata.get("row_id"),
+                    ai_error = None
+                    try:
+                        for piece in stream_chat_text(
+                            config,
+                            general_messages(prep["question"], prep["history"]),
+                        ):
+                            streamed += piece
+                            yield {"event": "delta", "data": {"text": piece}}
+                    except AIError as exc:
+                        ai_error = exc.category
+                    if streamed.strip():
+                        answer = Answer(
+                            question=prep["question"], text=streamed.strip(),
+                            confidence=confidence, abstained=False,
+                            results=results, mode="general-ai",
+                            route=route.to_dict(), label=GENERAL_LABEL,
+                        )
+                    else:
+                        answer = Answer(
+                            question=prep["question"], text=ABSTAIN_MESSAGE,
+                            confidence=confidence, abstained=True,
+                            results=results, mode="extractive",
+                            ai_error=ai_error,
+                            llm_error=(
+                                f"AI unavailable ({ai_error.replace('_', ' ')}) "
+                                "— answered from documents instead."
+                                if ai_error else None
+                            ),
+                            route=route.to_dict(),
+                        )
+                        yield from _sentence_deltas(answer.text)
+                else:
+                    # Reuse answer_question for the honest-abstain /
+                    # CV-upload guidance wording (no AI call happens
+                    # on this path: document-only or no AI configured).
+                    answer = answer_question(
+                        retriever, prep["question"], top_k=prep["top_k"],
+                        use_llm=config is not None,
+                        source=prep["source"],
+                        allowed_sources=prep["allowed_sources"],
+                        confidence_threshold=prep["threshold"],
+                        retrieval_query=prep["retrieval_query"],
+                        route=route, has_uploads=bool(prep["uploads"]),
+                        history=prep["history"],
                     )
-                    for i, r in enumerate(results[:4], start=1)
-                ]
-                answer = Answer(
-                    question=prep["question"],
-                    text=streamed.strip() + "\n\n" + format_citations(citations),
-                    confidence=confidence, abstained=False,
-                    citations=citations, results=results, mode="llm",
-                )
+                    yield from _sentence_deltas(
+                        answer.text.split("\n\nSources:")[0].strip()
+                    )
             else:
-                answer = extractive_answer(prep["question"], results, confidence)
+                streamed = ""
+                ai_error = None
                 if config is not None:
-                    answer.llm_error = (
-                        "AI provider request failed, so this answer is extractive. "
-                        "Check the server AI configuration (environment variables)."
+                    from .answer import SYSTEM_PROMPT, _grounded_prompt
+                    prompt, _cites = _grounded_prompt(prep["question"], results)
+                    try:
+                        for piece in stream_chat_text(config, [
+                            {"role": "system", "content": SYSTEM_PROMPT},
+                            {"role": "user", "content": prompt},
+                        ]):
+                            streamed += piece
+                            yield {"event": "delta", "data": {"text": piece}}
+                    except AIError as exc:
+                        ai_error = exc.category
+                        streamed = ""
+                if streamed.strip():
+                    citations = [
+                        Citation(
+                            i, r.chunk.source, r.chunk.heading,
+                            r.chunk.chunk_id,
+                            dataset=str(r.chunk.metadata.get("dataset", "")),
+                            row_id=r.chunk.metadata.get("row_id"),
+                        )
+                        for i, r in enumerate(results[:4], start=1)
+                    ]
+                    from .answer import _sources_used
+                    answer = Answer(
+                        question=prep["question"],
+                        text=streamed.strip() + "\n\n" + format_citations(citations),
+                        confidence=confidence, abstained=False,
+                        citations=citations, results=results, mode="ai",
+                        route=route.to_dict(),
+                        sources_used=_sources_used(results, citations),
                     )
-                body_text = answer.text.split("\n\nSources:")[0].strip()
-                # Stream sentence by sentence for a ChatGPT-like feel.
-                from .ingest import split_sentences
-                sentences = split_sentences(body_text) or [body_text]
-                for i, sentence in enumerate(sentences):
-                    yield {"event": "delta",
-                           "data": {"text": ("" if i == 0 else " ") + sentence}}
+                else:
+                    answer = extractive_answer(
+                        prep["question"], results, confidence
+                    )
+                    answer.route = route.to_dict()
+                    from .answer import _sources_used
+                    answer.sources_used = _sources_used(
+                        results, answer.citations
+                    )
+                    if ai_error:
+                        answer.ai_error = ai_error
+                        answer.llm_error = (
+                            f"AI unavailable ({ai_error.replace('_', ' ')}) "
+                            "— answered from documents instead."
+                        )
+                    yield from _sentence_deltas(
+                        answer.text.split("\n\nSources:")[0].strip()
+                    )
         images: list = []
         if image_future is not None:
             try:
-                images = image_future.result(timeout=3.6)
+                images = image_future.result(timeout=2.8)
             except Exception:
                 images = []
         executor.shutdown(wait=False)
@@ -604,7 +761,7 @@ class RagWebApp:
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/3.0"
+        server_version = "DocuMindAI/4.0"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
