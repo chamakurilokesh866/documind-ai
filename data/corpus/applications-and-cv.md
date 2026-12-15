@@ -21,3 +21,7 @@ Apply through company career pages, LinkedIn, Indeed, StepStone and university j
 ## Certificates and documents
 
 Keep an enrolment certificate (Immatrikulationsbescheinigung), transcript (Zeugnis / Notenübersicht), degree certificate and internship certificates ready as PDFs. Name files clearly, for example Lokesh-Chamakuri-CV.pdf, so recruiters can find them quickly.
+
+## Lebenslauf length and structure summary
+
+A German Lebenslauf should look clearly structured, usually one to two pages long, with contact details, education, experience, projects, skills, and languages in reverse chronological order. Ein deutscher Lebenslauf ist normalerweise ein bis zwei Seiten lang und klar strukturiert. Attach these documents and certificates to an application: Lebenslauf, Anschreiben, enrolment certificate, transcript, degree certificate, and internship certificates as clearly named PDFs.

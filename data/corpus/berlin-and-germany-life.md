@@ -27,3 +27,7 @@ Ladenschluss refers to shop closing rules in Germany. Most shops in Germany are 
 ## Recycling, Deposit Bottles, and Waste Separation
 
 Pfand is a deposit system for bottles and cans in Germany. Customers in Germany pay a Pfand deposit when buying many drink bottles and cans. Customers in Germany receive the Pfand deposit back when returning empty bottles to a shop or return machine. A Pfandautomat is a machine in German supermarkets that accepts returned deposit bottles. Recycling in Germany requires separating waste into different bins. The yellow bin or yellow bag in Germany is for lightweight packaging waste. The blue bin in Germany is usually for paper and cardboard waste. The brown bin in Germany is usually for organic and food waste. Glass bottles without Pfand in Germany are sorted by colour into glass recycling containers. Waste separation in Germany is called Mülltrennung.
+
+## Deutschlandticket und Nahverkehr auf Deutsch
+
+Das Deutschlandticket ist eine Monatskarte für den Nahverkehr in ganz Deutschland. Mit dem Deutschlandticket kann man Regionalzüge, S-Bahn, U-Bahn, Straßenbahn und Busse nutzen, aber keine ICE-Fernzüge. Der Nahverkehr in Berlin wird hauptsächlich von der BVG und der S-Bahn betrieben.

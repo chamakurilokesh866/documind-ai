@@ -17,3 +17,7 @@ Ask about the team, your mentor, typical Werkstudent tasks, weekly hours during 
 ## After the interview
 
 Send a short thank-you email within a day, mentioning one specific topic from the conversation. If you hear nothing after the agreed timeline, follow up politely once. Whatever the outcome, note down the questions you were asked and improve your answers for the next Bewerbung (application).
+
+## Fragen im Vorstellungsgespräch auf Deutsch
+
+Gute Fragen an den Arbeitgeber im Vorstellungsgespräch betreffen das Team, die Aufgaben, die Erfolgskriterien der Stelle und die nächsten Schritte im Bewerbungsprozess. Technische Fragen im Vorstellungsgespräch bereitet man mit Beispielen aus eigenen Projekten vor. Am Ende des Vorstellungsgesprächs bedankt man sich für die Zeit und fragt nach dem weiteren Ablauf.
