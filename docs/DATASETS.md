@@ -17,11 +17,28 @@ python -m rag train      # retrain Documind-1B incl. new QA data
 | File | Shape | Origin / licence |
 |---|---|---|
 | `data/datasets/world_qa.jsonl` | question/answer/source_hint (40 rows) | Synthetic sample QA written for this project; general knowledge, not legal advice. Also Documind-1B training data. |
-| `data/datasets/werkstudent_faq.jsonl` | question/answer EN+DE | Synthetic sample FAQ written for this project. |
-| `data/datasets/german_work_vocab.csv` | term/translation/example | Sample vocabulary written for this project. |
+| `data/datasets/world_qa_2.jsonl` | question/answer/source_hint (60 rows) | Synthetic/authored sample QA written for this project covering mathematics, economics, psychology, Europe, India/Telangana, programming, German learning and study skills. Documind-1B training data. |
+| `data/datasets/data_science_qa.jsonl` | question/answer/source_hint (40 rows) | Synthetic/authored sample QA on Python, SQL, statistics, machine learning and data analysis. |
+| `data/datasets/interview_qa.jsonl` | question/answer/source_hint (30 rows) | Synthetic/authored sample interview-preparation QA (STAR, technical, German interviews). |
+| `data/datasets/math_qa.jsonl` | question/worked answer/source_hint (30 rows) | Synthetic/authored mathematics questions with worked answers. |
+| `data/datasets/german_vocab_2.csv` | german/english/category/example (60 rows) | Synthetic sample A1-A2 vocabulary written for this project; terms de-duplicated against `german_work_vocab.csv`. |
+| `data/datasets/werkstudent_faq.jsonl` | question/answer EN+DE (28 rows) | Synthetic sample FAQ written for this project. |
+| `data/datasets/german_work_vocab.csv` | term/translation/example (56 rows) | Sample vocabulary written for this project. |
 | `data/datasets/job_skills_dataset.csv` | role/skills rows | Sample rows written for this project. |
 | `data/datasets/cv_keywords.json` | role -> keywords mapping | Sample mapping written for this project. |
-| `data/eval/questions.json` | eval questions + expected source | Author-labelled evaluation set (see `docs/ACCURACY.md`); also used for Documind-1B threshold calibration. |
+| `data/eval/questions.json` | 80 eval questions + expected source (70 answerable, 10 out-of-corpus) | Author-labelled evaluation set (see `docs/ACCURACY.md`); also used for Documind-1B threshold calibration. |
+
+Shipped totals after the data expansion: 22 corpus documents +
+10 datasets = 32 sources, 414 records, 643 chunks. New corpus
+documents: `mathematics-and-logic.md`, `economics-and-business.md`,
+`psychology-and-learning.md`, `geography-europe.md`,
+`india-and-telangana.md`, `programming-and-data-science.md`,
+`german-language-learning.md`, `study-skills-and-exams.md`.
+All shipped QA/vocabulary rows are synthetic/authored sample data
+written for this project (labelled in each file), not scraped or
+real-user data. `tests/test_data_quality.py` guards against empty
+documents, duplicate chunks/questions/vocabulary terms, missing
+source hints, ungrounded QA answers and stale model counts.
 
 ## Kaggle: SQuAD (question answering)
 
