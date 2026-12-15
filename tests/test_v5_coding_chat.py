@@ -66,7 +66,10 @@ class V5Base(unittest.TestCase):
 
         def fake_urlopen(request, timeout=None):
             payload = json.loads(request.data.decode())
-            seen["payload"] = payload
+            # v8 AI suggestions make a second call; keep the main
+            # answer payload first for prompt assertions.
+            seen.setdefault("payload", payload)
+            seen.setdefault("payloads", []).append(payload)
             if payload.get("stream"):
                 sse = (
                     'data: {"choices":[{"delta":{"content":'
@@ -317,7 +320,8 @@ class TestV5Ui(unittest.TestCase):
     def test_code_block_rendering(self):
         for marker in (
             "code-block", "code-head", "code-lang", "copy-code",
-            "Copy code", "highlightCode", "tok-kw", "tok-str",
+            "Download", "Wrap", "Run", "code-lines", "highlightCode",
+            "tok-kw", "tok-str",
             "tok-com", "language-", ".badge.codemind",
             "agent-codemind",
         ):

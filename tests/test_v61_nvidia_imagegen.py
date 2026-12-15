@@ -25,7 +25,7 @@ from rag.web import RagWebApp
 from rag.db import SqliteStore
 
 ENV_KEYS = ["IMAGE_API_KEY", "IMAGE_BASE_URL", "IMAGE_MODEL",
-            "IMAGE_SIZE", "NVIDIA_API_KEY"]
+            "IMAGE_SIZE", "IMAGE_PROVIDER", "NVIDIA_API_KEY"]
 
 
 class _FakeResponse:
@@ -64,23 +64,34 @@ class TestProviderSelection(NvidiaImageGenBase):
         config = env_image_config()
         self.assertEqual(config.provider, "nvidia-nim")
         self.assertEqual(config.model,
-                         "black-forest-labs/flux.1-schnell")
+                         "black-forest-labs/flux-3-image-klein")
+        self.assertEqual(config.key_source, "NVIDIA_API_KEY")
         self.assertEqual(config.base_url,
                          "https://ai.api.nvidia.com/v1/genai")
         status = image_status()
         self.assertEqual(status["provider"], "nvidia-nim")
         self.assertNotIn("nvapi-secret", json.dumps(status))
 
-    def test_image_key_wins_over_nvidia(self):
+    def test_image_key_primary_nvidia_by_default(self):
+        # v8: IMAGE_API_KEY is the primary VisionMind NVIDIA key
+        # (same NVIDIA value pasted in Render); NVIDIA_API_KEY is
+        # only the fallback. OpenAI needs IMAGE_PROVIDER=openai.
         os.environ["NVIDIA_API_KEY"] = "nvapi-secret"
         os.environ["IMAGE_API_KEY"] = "img-secret"
-        self.assertEqual(env_image_config().provider,
-                         "openai-compatible")
+        config = env_image_config()
+        self.assertEqual(config.provider, "nvidia-nim")
+        self.assertEqual(config.api_key, "img-secret")
+        self.assertEqual(config.key_source, "IMAGE_API_KEY")
+        os.environ["IMAGE_PROVIDER"] = "openai"
+        config = env_image_config()
+        self.assertEqual(config.provider, "openai-compatible")
+        self.assertEqual(config.model, "gpt-image-1")
 
     def test_model_and_base_override(self):
         os.environ["NVIDIA_API_KEY"] = "nvapi-secret"
         os.environ["IMAGE_MODEL"] = "black-forest-labs/flux.1-dev"
         os.environ["IMAGE_BASE_URL"] = "https://nim.example.com/v1/genai"
+        os.environ["IMAGE_PROVIDER"] = "nvidia"
         config = env_image_config()
         self.assertEqual(config.model, "black-forest-labs/flux.1-dev")
         self.assertTrue(config.model_explicit)
@@ -113,10 +124,12 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
         self.assertEqual(
             seen["url"],
             "https://ai.api.nvidia.com/v1/genai/"
-            "black-forest-labs/flux.1-schnell")
+            "black-forest-labs/flux-3-image-klein")
         self.assertEqual(seen["auth"], "Bearer nvapi-secret")
-        self.assertEqual(seen["payload"]["cfg_scale"], 0)
-        self.assertEqual(seen["payload"]["steps"], 4)
+        # Exact NVIDIA flux-3 invoke: prompt/width/height/steps 50,
+        # no editing image field for text-to-image.
+        self.assertEqual(seen["payload"]["steps"], 50)
+        self.assertNotIn("image", seen["payload"])
         self.assertEqual(seen["payload"]["width"], 1024)
         self.assertTrue(result["generated"])
         self.assertEqual(result["provider"], "nvidia-nim")
@@ -138,7 +151,10 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
             result = generate_image("a cat")
-        self.assertEqual(calls[1], {"prompt": "a cat"})
+        # flux-3 400 retry adds the documented example_id image.
+        self.assertEqual(calls[1]["image"],
+                         ["data:image/png;example_id,0"])
+        self.assertEqual(calls[1]["steps"], 50)
         self.assertTrue(result["generated"])
 
     def test_fallback_to_next_slug_on_provider_error(self):
@@ -146,7 +162,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
 
         def fake_urlopen(request, timeout=None):
             urls.append(request.full_url)
-            if "flux.1-schnell" in request.full_url:
+            if "flux-3-image-klein" in request.full_url:
                 raise urllib.error.HTTPError(
                     request.full_url, 500, "err", {}, None)
             return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
@@ -155,9 +171,9 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
                         fake_urlopen):
             result = generate_image("a cat")
         self.assertTrue(urls[-1].endswith(
-            "black-forest-labs/flux1-schnell"))
+            "black-forest-labs/flux.2-klein-4b"))
         self.assertEqual(result["model"],
-                         "black-forest-labs/flux1-schnell")
+                         "black-forest-labs/flux.2-klein-4b")
 
     def test_explicit_model_has_no_fallback(self):
         os.environ["IMAGE_MODEL"] = "black-forest-labs/flux.1-dev"
@@ -266,7 +282,7 @@ class TestVisionMindAgent(NvidiaImageGenBase):
         self.assertEqual(features["visionmind"], "VisionMind-1B")
         self.assertEqual(
             features["visionmind_engine"],
-            "nvidia-nim:black-forest-labs/flux.1-schnell")
+            "nvidia-nim:black-forest-labs/flux-3-image-klein")
         self.assertNotIn("nvapi-secret", json.dumps(features))
 
     def test_ui_markers(self):

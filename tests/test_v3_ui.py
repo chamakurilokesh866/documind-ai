@@ -50,7 +50,8 @@ class TestV3Layout(unittest.TestCase):
         self.assertIn("New chat", INDEX_HTML)
         self.assertIn('id="chat-list"', INDEX_HTML)
         self.assertIn("Your documents", INDEX_HTML)
-        self.assertIn("Built-in sources", INDEX_HTML)
+        self.assertIn("Your Library", INDEX_HTML)
+        self.assertNotIn("Built-in sources", INDEX_HTML)
         self.assertIn("documind_chats", INDEX_HTML)  # localStorage history
 
     def test_empty_state_and_suggestion_cards(self):

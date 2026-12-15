@@ -72,12 +72,15 @@ class TestWorldCorpus(unittest.TestCase):
         cls.app = full_app()
 
     def test_no_product_docs_in_default_corpus(self):
-        sources = {s["source"] for s in self.app.sources()["sources"]}
+        # v8: user-facing sources = Library (empty here); check the
+        # internal retriever corpus for product/world docs instead.
+        self.assertEqual(self.app.sources()["sources"], [])
+        internal = {c.source for c in self.app.retriever.chunks}
         for product in ("roledost.md", "iq-earners.md", "helloooo.md"):
-            self.assertNotIn(product, sources)
+            self.assertNotIn(product, internal)
         for world in ("world-geography.md", "science-and-space.md",
                       "berlin-and-germany-life.md", "languages-of-the-world.md"):
-            self.assertIn(world, sources)
+            self.assertIn(world, internal)
 
     def test_world_question_answered_with_citation(self):
         status, body = self.app.ask({
@@ -88,7 +91,7 @@ class TestWorldCorpus(unittest.TestCase):
         self.assertFalse(body["abstained"])
         self.assertIn("Paris", body["answer"])
         self.assertTrue(
-            any(c["source"] == "world-geography.md" for c in body["citations"])
+            any(c["source"] == "Source checked" for c in body["citations"])
         )
 
 

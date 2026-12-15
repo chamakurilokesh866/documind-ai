@@ -101,7 +101,7 @@ class TestIntentRouting(V4Base):
                 "question": "What is the capital of France?",
                 "images": False,
             })
-        self.assertIn("World geography", body["sources_used"])
+        self.assertEqual(body["sources_used"], ["Sources checked"])
         self.assertTrue(body["citations"])
 
     def test_image_intent_auto_even_toggle_off(self):
@@ -284,14 +284,14 @@ class TestReferenceUi(unittest.TestCase):
         self.assertIn(
             "Documind-1B can make mistakes. Document answers",
             INDEX_HTML)
-        self.assertIn("Auto — pick sources for me", INDEX_HTML)
+        self.assertIn("Auto — everything", INDEX_HTML)
 
     def test_like_dislike_route_chip_and_shortcuts(self):
         self.assertIn("Like this answer", INDEX_HTML)
         self.assertIn("Dislike this answer", INDEX_HTML)
         self.assertIn("documind_feedback", INDEX_HTML)
         self.assertIn("route-chip", INDEX_HTML)
-        self.assertIn("Used: ", INDEX_HTML)
+        self.assertIn("sources_used", INDEX_HTML)
         self.assertIn('e.metaKey || e.ctrlKey', INDEX_HTML)
         self.assertIn("general-ai", INDEX_HTML)
 

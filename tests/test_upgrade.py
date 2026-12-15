@@ -103,8 +103,10 @@ class TestPhraseAndSourceFilter(unittest.TestCase):
             use_llm=False, source="german_work_vocab.csv",
         )
         self.assertFalse(answer.abstained)
-        self.assertIn("german_work_vocab.csv", answer.text)
-        self.assertIn("row 1", answer.text)
+        # v8: backend dataset names/rows hidden from users;
+        # internal citation object still carries them.
+        self.assertNotIn("german_work_vocab.csv", answer.text)
+        self.assertIn("Source checked", answer.text)
         self.assertEqual(answer.citations[0].dataset, "german_work_vocab")
         self.assertEqual(answer.citations[0].row_id, 1)
 
@@ -175,7 +177,10 @@ class TestDatasets(unittest.TestCase):
             use_llm=False,
         )
         self.assertFalse(answer.abstained)
-        self.assertIn("job_skills_dataset.csv", answer.text)
+        self.assertNotIn("job_skills_dataset.csv", answer.text)
+        self.assertTrue(answer.citations)
+        self.assertEqual(answer.citations[0].source,
+                         "job_skills_dataset.csv")
 
 
 class TestAnswerQuality(unittest.TestCase):
@@ -200,10 +205,11 @@ class TestWebApp(unittest.TestCase):
         health = self.app.health()
         self.assertEqual(health["status"], "ok")
         self.assertGreater(health["chunks"], 100)
-        sources = {s["source"]: s for s in self.app.sources()["sources"]}
-        self.assertIn("german_work_vocab.csv", sources)
-        self.assertEqual(sources["german_work_vocab.csv"]["kind"], "dataset")
-        self.assertIn("werkstudent-basics.md", sources)
+        # v8: /api/sources is the user Library only — backend
+        # corpus/datasets are never listed. Health stays technical.
+        payload = self.app.sources()
+        self.assertEqual(payload["sources"], [])
+        self.assertEqual(payload["library"], [])
 
     def test_ask_api_shape(self):
         status, body = self.app.ask(
@@ -214,7 +220,8 @@ class TestWebApp(unittest.TestCase):
                     "mode", "chunks"):
             self.assertIn(key, body)
         self.assertEqual(body["citations"][0]["source"],
-                         "german_work_vocab.csv")
+                         "Source checked")
+        self.assertEqual(body["sources_used"], ["Sources checked"])
         self.assertNotIn("Sources:", body["answer"])
 
     def test_ask_api_validation_errors(self):

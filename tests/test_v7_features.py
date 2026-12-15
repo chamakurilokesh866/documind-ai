@@ -209,7 +209,10 @@ class TestV7Endpoints(unittest.TestCase):
                     "memory_timeline", "citation_graph",
                     "privacy_mode"):
             self.assertIs(features[key], True, key)
-        self.assertEqual(features["languages"], ["en", "de", "te"])
+        self.assertEqual(features["languages"],
+                         ["en", "de", "hi", "te", "ta", "kn", "ml",
+                          "mr", "bn", "gu", "pa", "or", "as", "ur",
+                          "sa"])  # v9 Indian languages
         self.assertIs(features["whatsapp_webhook"], False)
 
     def test_ui_markers(self):

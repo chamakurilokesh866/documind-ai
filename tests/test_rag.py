@@ -161,7 +161,7 @@ class TestAnswering(unittest.TestCase):
             use_llm=False,
         )
         self.assertTrue(answer.abstained)
-        self.assertIn("don't have that in the documents", answer.text)
+        self.assertIn("don't have reliable evidence", answer.text)
 
     def test_confidence_higher_for_in_corpus(self):
         good = self.retriever.search("Werkstudent hours per week semester")

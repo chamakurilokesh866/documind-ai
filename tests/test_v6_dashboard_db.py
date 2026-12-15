@@ -26,7 +26,8 @@ from rag.db import (
     store_from_env,
     verify_password,
 )
-from rag.imagegen import ImageGenError, generate_image
+from rag.imagegen import (ImageGenError, generate_image,
+                          reset_image_slug_state)
 from rag.ingest import Chunk
 from rag.retrieval import HybridRetriever
 from rag.router import classify
@@ -35,6 +36,7 @@ from rag.web import RagWebApp, make_handler
 ENV_KEYS = [
     "NVIDIA_API_KEY", "OPENAI_API_KEY", "LLM_API_KEY",
     "IMAGE_API_KEY", "IMAGE_BASE_URL", "IMAGE_MODEL",
+    "IMAGE_PROVIDER",
     "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY",
 ]
 
@@ -63,6 +65,7 @@ class V6Base(unittest.TestCase):
         self._env.start()
         for key in ENV_KEYS:
             os.environ.pop(key, None)
+        reset_image_slug_state()
         self.app = small_app()
 
     def tearDown(self):
@@ -176,8 +179,11 @@ class TestDashboardCrud(V6Base):
         status, body = self.app.stats(None)
         self.assertEqual(status, 200)
         self.assertEqual(body["chats"], 0)
-        self.assertGreater(body["sources"], 0)
-        self.assertGreater(body["chunks"], 0)
+        # v8: stats are user counts only, no backend corpus size.
+        self.assertNotIn("sources", body)
+        self.assertNotIn("chunks", body)
+        self.assertEqual(body["documents"], 0)
+        self.assertEqual(body["memories"], 0)
         self.assertEqual(body["recent"], [])
         # Guest ask with a chat_id is refused, guest ask alone works.
         status, _ = self.app.ask(
@@ -408,13 +414,16 @@ class TestImageGeneration(V6Base):
                           "provider": None, "model": None,
                           "working_model": None,
                           "attempted_models": [],
-                          "candidate_models": []})
+                          "candidate_models": [],
+                          "key_source": None})
         self.assertEqual(body["images"][0]["generated"], False)
         self.assertEqual(body["images"][0]["retrieved"], True)
         self.assertIn("not AI-generated", body["answer"])
 
     def test_generate_image_mock_provider(self):
+        # v8: IMAGE_API_KEY alone = NVIDIA; OpenAI needs provider.
         os.environ["IMAGE_API_KEY"] = "img-secret"
+        os.environ["IMAGE_PROVIDER"] = "openai"
         seen = {}
 
         def fake_urlopen(request, timeout=None):
