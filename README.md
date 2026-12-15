@@ -208,11 +208,12 @@ expose the backend corpus inventory, malformed inputs return 400
   brand; its generation engine today is **NVIDIA NIM**.
   `IMAGE_API_KEY` is the primary image key (paste the same NVIDIA
   key value there in Render); `NVIDIA_API_KEY` is the fallback.
-  Default chain, newest catalog first:
-  `black-forest-labs/flux-3-image-klein` →
+  Default chain, fastest first (v10.4; timeout retries once at
+  768px, low steps):
   `black-forest-labs/flux.2-klein-4b` →
   `black-forest-labs/flux_1-schnell` →
-  `black-forest-labs/flux.1-schnell` → `qwen/qwen-image` →
+  `black-forest-labs/flux.1-schnell` →
+  `black-forest-labs/flux-3-image-klein` → `qwen/qwen-image` →
   `stabilityai/stable-diffusion-3.5-large` (+ underscore/dev
   variants), via `POST https://ai.api.nvidia.com/v1/genai/{slug}`.
   `IMAGE_MODEL` overrides the slug; `IMAGE_PROVIDER=openai`
