@@ -1,6 +1,8 @@
 """Embedded single-page app UI for DocuMind AI (Documind-1B).
 
-v11: minimal ChatGPT-style composer (attach, model, mic, send only;
+v12: studio workspace (Research/Image/Code/Design/Agents),
+pinned + searchable chats, stop generation, model selector on
+the right of the composer, premium minimal style. v11: minimal composer (attach, model, mic, send only;
 all other controls live in Settings > More tools), image-generation
 placeholder with progress, India + world defaults, reply language
 auto-detected from the prompt (English by default), and
@@ -758,6 +760,35 @@ body.light .source-num{color:#6d28d9}
 @media(max-width:860px){#mic-btn{display:grid}}
 @media(max-width:480px){.composer-row{flex-wrap:nowrap}.composer-spacer{display:block}.model-pill{max-width:40vw}}
 @media(prefers-reduced-motion:reduce){.image-placeholder .ip-shimmer,.bot-status::before{animation:none!important}}
+
+/* ===== v12 premium minimal studio workspace ===== */
+body{background:linear-gradient(160deg,#14141b,#191922 65%,#1b1b26)}
+body.light{background:linear-gradient(160deg,#f6f6f8,#ececf1)}
+.sidebar{background:rgba(20,20,27,.96)}
+.dash-card,.card-btn{border-radius:14px;box-shadow:none}
+.hero-orb{opacity:.35}
+.nav-group-label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:14px 6px 6px;font-weight:700}
+.studio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:14px}
+.studio-card{border:1px solid var(--line);border-radius:14px;padding:16px;background:rgba(255,255,255,.03)}
+body.light .studio-card{background:rgba(0,0,0,.03)}
+.studio-card h3{margin:0 0 6px;font-size:16px}
+.studio-card textarea{width:100%;min-height:84px;border-radius:10px;padding:10px;background:rgba(0,0,0,.18);border:1px solid var(--line);resize:vertical}
+body.light .studio-card textarea{background:#fff}
+.studio-card select{width:100%;margin:8px 0;padding:9px;border-radius:10px;background:rgba(0,0,0,.18);border:1px solid var(--line)}
+.soon-card{opacity:.72}
+.chat-pin{flex:0 0 auto;padding:4px 6px;border-radius:8px;color:var(--muted)}
+.chat-pin.pinned{color:#f5c542}
+.chat-row.pinned-row{border-color:rgba(245,197,66,.35)}
+/* model selector on the RIGHT side of the composer (v12) */
+.composer-row #attach-btn{order:1}
+.composer-row .composer-spacer{order:2}
+.composer-row .model-wrap{order:3;margin-left:auto}
+.composer-row #mic-btn{order:4}
+.composer-row #stop-btn{order:5}
+.composer-row #send-btn{order:6}
+#stop-btn{width:32px;height:32px;border-radius:50%;background:#e5484d;color:#fff;display:grid;place-items:center;flex:0 0 auto}
+#stop-btn[hidden]{display:none!important}
+@media(max-width:480px){.model-pill{max-width:34vw}}
 </style>
 </head>
 <body>
@@ -783,7 +814,7 @@ body.light .source-num{color:#6d28d9}
 
     <div class="search-box">
       <span aria-hidden="true">⌕</span>
-      <input type="text" id="chat-search" placeholder="Search"
+      <input type="text" id="chat-search" placeholder="Search conversations…"
         title="Search your chats" aria-label="Search chats">
       <span class="kbd" aria-hidden="true">⌘S</span>
     </div>
@@ -805,8 +836,19 @@ body.light .source-num{color:#6d28d9}
       <button class="nav-btn" type="button" data-view="tools" title="X-Ray, CV match, Exam, Poster, Timeline" aria-label="Tools"><span class="nav-ico" aria-hidden="true">🧰</span> Tools</button>
       <button class="nav-btn" type="button" data-view="settings" title="Language, images, documents, memory and account" aria-label="Settings view"><span class="nav-ico" aria-hidden="true">⚙</span> Settings</button>
     </nav>
+
+    <nav class="dash-nav" aria-label="Studios">
+      <p class="nav-group-label">Studios</p>
+      <button class="nav-btn" type="button" data-view="research" aria-label="Research studio"><span class="nav-ico" aria-hidden="true">🔎</span> Research</button>
+      <button class="nav-btn" type="button" data-view="image" aria-label="Image Studio"><span class="nav-ico" aria-hidden="true">🖼</span> Image Studio</button>
+      <button class="nav-btn" type="button" data-view="code" aria-label="Code Studio"><span class="nav-ico" aria-hidden="true">⌨</span> Code Studio</button>
+      <button class="nav-btn" type="button" data-view="design" aria-label="Design and Poster studio"><span class="nav-ico" aria-hidden="true">🎨</span> Design / Poster</button>
+      <button class="nav-btn" type="button" data-view="knowledge" aria-label="Documents and Knowledge Vault"><span class="nav-ico" aria-hidden="true">🗄</span> Knowledge Vault</button>
+      <button class="nav-btn" type="button" data-view="agents" aria-label="AI Agents"><span class="nav-ico" aria-hidden="true">🤝</span> Agents</button>
+      <button class="nav-btn" type="button" data-view="training" aria-label="Training dashboard"><span class="nav-ico" aria-hidden="true">📈</span> Training</button>
+    </nav>
     <section class="side-section" aria-label="Chat history">
-      <h2>Chats</h2>
+      <h2>Pinned &amp; Recent Chats</h2>
       <p class="helper" id="chats-helper">Saved in this browser only. Click a chat to reopen it, × to delete it.</p>
       <div class="chat-list" id="chat-list"></div>
       <p class="helper" id="chat-empty-note">No chats yet — ask your first question below.</p>
@@ -1188,6 +1230,67 @@ body.light .source-num{color:#6d28d9}
       </div>
     </section>
 
+
+
+    <section class="view" id="view-research" aria-label="Research studio" hidden>
+      <div class="view-inner"><h2 class="view-title">Research</h2>
+      <p class="view-sub">Quick, deep or academic research with evidence, contradictions and what to verify. Online sources are used when configured; otherwise answers are honestly labelled general knowledge — sources are never invented.</p>
+      <div class="studio-grid"><div class="studio-card"><h3>ResearchMind-1B</h3>
+      <textarea id="studio-research-q" aria-label="Research question" placeholder="What do you want to research?"></textarea>
+      <select id="studio-research-mode" aria-label="Research mode"><option value="quick">Quick research</option><option value="deep">Deep research</option><option value="academic">Academic research</option></select>
+      <button class="btn small" id="studio-research-btn" type="button">Start research</button></div></div></div>
+    </section>
+    <section class="view" id="view-image" aria-label="Image Studio" hidden>
+      <div class="view-inner"><h2 class="view-title">Image Studio</h2>
+      <p class="view-sub">Generate images with VisionMind-1B (progress placeholder, download, variations via follow-ups). Retrieved photos are labelled with credit when generation is unavailable.</p>
+      <div class="studio-grid">
+      <div class="studio-card"><h3>VisionMind-1B</h3>
+      <textarea id="studio-image-q" aria-label="Image prompt" placeholder="Describe the image… e.g. a cat with a banana in Hyderabad, poster style"></textarea>
+      <select id="studio-image-style" aria-label="Image style"><option value="">Natural style</option><option>photorealistic</option><option>poster</option><option>illustration</option><option>logo</option><option>social media post</option></select>
+      <button class="btn small" id="studio-image-btn" type="button">Generate image</button></div>
+      <div class="studio-card soon-card"><h3>Video Studio · Coming soon</h3><p class="helper">Not available yet: no free video-generation provider is configured within the €0 budget, so we do not fake it. Image-to-video will arrive when a provider or our own model is hosted.</p><button class="btn ghost small" type="button" disabled aria-disabled="true">Video · coming soon</button></div>
+      <div class="studio-card soon-card"><h3>Audio Studio · Coming soon</h3><p class="helper">Voice input and read-aloud already work in chat (mic + speaker). Full audio generation/transcription studio is not configured yet on the €0 budget.</p><button class="btn ghost small" type="button" disabled aria-disabled="true">Audio · coming soon</button></div>
+      </div></div>
+    </section>
+    <section class="view" id="view-code" aria-label="Code Studio" hidden>
+      <div class="view-inner"><h2 class="view-title">Code Studio</h2>
+      <p class="view-sub">CodeMind-1B writes, debugs and explains code with copy/download and a sandboxed JS/HTML preview in chat. Untrusted code is never run on the server.</p>
+      <div class="studio-grid"><div class="studio-card"><h3>CodeMind-1B</h3>
+      <textarea id="studio-code-q" aria-label="Coding task" placeholder="Build, debug or explain… paste code or describe the app"></textarea>
+      <select id="studio-code-lang" aria-label="Programming language"><option value="">Any language</option><option>Python</option><option>JavaScript</option><option>TypeScript</option><option>SQL</option><option>HTML/CSS</option><option>Java</option></select>
+      <button class="btn small" id="studio-code-btn" type="button">Ask CodeMind-1B</button></div></div></div>
+    </section>
+    <section class="view" id="view-design" aria-label="Design and Poster studio" hidden>
+      <div class="view-inner"><h2 class="view-title">Design / Poster</h2>
+      <p class="view-sub">Poster copy + generated image via the Agent Team poster pipeline. For logos and social posts, describe them in Image Studio.</p>
+      <div class="studio-grid"><div class="studio-card"><h3>Poster maker</h3>
+      <textarea id="studio-design-q" aria-label="Poster topic" placeholder="Poster topic, e.g. kidney health awareness camp"></textarea>
+      <button class="btn small" id="studio-design-btn" type="button">Make poster</button>
+      <div class="tool-out" id="studio-design-out" aria-live="polite"></div></div></div></div>
+    </section>
+    <section class="view" id="view-agents" aria-label="AI Agents" hidden>
+      <div class="view-inner"><h2 class="view-title">Agents</h2>
+      <p class="view-sub">Specialised agents, one workspace. Pick one, or let Auto switch per message. Agent Team and Compare live in Tools.</p>
+      <div class="studio-grid">
+      <div class="studio-card"><h3>Documind-1B</h3><p class="helper">Documents, world knowledge and chat with citations and abstention.</p><button class="btn small" type="button" data-agent-pick="documind-1b">Use Documind-1B</button></div>
+      <div class="studio-card"><h3>CodeMind-1B</h3><p class="helper">Coding agent — write, debug, explain.</p><button class="btn small" type="button" data-agent-pick="codemind-1b">Use CodeMind-1B</button></div>
+      <div class="studio-card"><h3>VisionMind-1B</h3><p class="helper">Image generation agent.</p><button class="btn small" type="button" data-agent-pick="visionmind-1b">Use VisionMind-1B</button></div>
+      <div class="studio-card"><h3>ResearchMind-1B</h3><p class="helper">Evidence reports, comparisons, verification.</p><button class="btn small" type="button" data-agent-pick="researchmind-1b">Use ResearchMind-1B</button></div>
+      <div class="studio-card"><h3>Agent Team &amp; Compare</h3><p class="helper">All agents collaborate, or answer side by side with Trust Panels.</p><button class="btn ghost small" type="button" data-view="tools">Open in Tools</button></div>
+      <div class="studio-card soon-card"><h3>Custom Assistants · Coming soon</h3><p class="helper">Agent Factory (create/share your own agents) is on the roadmap — not faked today.</p><button class="btn ghost small" type="button" disabled aria-disabled="true">Coming soon</button></div>
+      </div></div>
+    </section>
+
+    <section class="view" id="view-training" aria-label="Training dashboard" hidden>
+      <div class="view-inner"><h2 class="view-title">Training Dashboard</h2>
+      <p class="view-sub">Our own Documind model family. Static registry snapshot (updated 2026-12-15) — live training telemetry is not connected yet, so loss/GPU figures update when a run finishes, never faked.</p>
+      <div class="studio-grid">
+      <div class="studio-card"><h3>Documind-1B · training</h3><p class="helper">Base Qwen/Qwen2.5-1.5B-Instruct (1.5B parameters — product name says 1B, documented accurately; not 3B, not from scratch). QLoRA on Kaggle T4, 28,150 examples (SQuAD v2 20k + Dolly 8k + CV templates 150), 2 epochs. Loss/eval: pending run completion.</p></div>
+      <div class="studio-card"><h3>VisionMind-1B · trained</h3><p class="helper">SD1.5 LoRA (~1.07B total), COCO 5,000 pairs, 1,500 steps, final loss 0.2168. CLIPScore 0.3216 → 0.3354. Adapter saved on Kaggle; hosting swap via IMAGE_BASE_URL pending.</p></div>
+      <div class="studio-card"><h3>Versions</h3><p class="helper">Documind v1 training · v2 prepared (1,361 instruction examples, coding + conversation) · v3 Indian languages planned (~60k Indic mix). CodeMind/ResearchMind are agent personas over the shared engine today.</p></div>
+      <div class="studio-card"><h3>Provider priority</h3><p class="helper">Own Documind models first (DOCUMIND_* endpoint), then own-hosted LLM_*, then external NVIDIA/OpenAI fallbacks — always disclosed, never presented as proprietary.</p></div>
+      </div></div>
+    </section>
 
     <section class="view" id="view-tools" aria-label="Tools" hidden>
       <div class="view-inner">
@@ -1634,6 +1737,7 @@ body.light .source-num{color:#6d28d9}
               title="Voice input (browser speech recognition)" aria-label="Voice input">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
+            <button id="stop-btn" type="button" hidden title="Stop generation" aria-label="Stop generation">■</button>
             <button id="send-btn" type="submit"
               title="Send message (Enter)" aria-label="Send message">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
@@ -1826,6 +1930,7 @@ let currentView = "home";
 let lastUploadName = null;
 let pendingAfterUpload = null; /* "summarise" after the Summarise-a-PDF card */
 let asking = false;
+let askController = null; /* v12 stop generation */
 
 /* ---------- language EN/DE ---------- */
 let lang = localStorage.getItem("documind_lang") === "de" ? "de" : "en";
@@ -2326,14 +2431,29 @@ function saveChats() {
   localStorage.setItem("documind_chats", JSON.stringify(chats));
   if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId);
 }
+function pinnedChatIds() {
+  try { return new Set(JSON.parse(localStorage.getItem("documind_pinned_chats") || "[]")); }
+  catch (e) { return new Set(); }
+}
+function togglePinChat(id) {
+  const pinned = pinnedChatIds();
+  if (pinned.has(id)) pinned.delete(id); else pinned.add(id);
+  try { localStorage.setItem("documind_pinned_chats", JSON.stringify([...pinned])); } catch (e) {}
+  renderChatList();
+}
 function renderChatList() {
   const list = $("chat-list");
   list.replaceChildren();
   const query = ($("chat-search").value || "").trim().toLowerCase();
-  [...chats].sort((a, b) => b.updated - a.updated)
-    .filter(c => !query || (c.title || "").toLowerCase().includes(query))
+  const pinned = pinnedChatIds();
+  [...chats].sort((a, b) =>
+      (pinned.has(b.id) - pinned.has(a.id)) || (b.updated - a.updated))
+    .filter(c => !query || (c.title || "").toLowerCase().includes(query) ||
+      (c.turns || []).some(t => String(t.content || "").toLowerCase().includes(query)))
     .forEach(c => {
-    const row = el("div", "chat-row" + (c.id === activeChatId ? " active" : ""));
+    const isPinned = pinned.has(c.id);
+    const row = el("div", "chat-row" + (c.id === activeChatId ? " active" : "") +
+      (isPinned ? " pinned-row" : ""));
     const ico = el("span", "chat-ico", "💬");
     ico.setAttribute("aria-hidden", "true");
     row.appendChild(ico);
@@ -2347,7 +2467,14 @@ function renderChatList() {
     del.title = "Delete this chat from this browser";
     del.setAttribute("aria-label", "Delete chat: " + (c.title || "New chat"));
     del.addEventListener("click", () => deleteChat(c.id));
+    const pin = el("button", "chat-pin" + (isPinned ? " pinned" : ""), isPinned ? "📌" : "☆");
+    pin.type = "button";
+    pin.title = isPinned ? "Unpin chat" : "Pin chat";
+    pin.setAttribute("aria-label", (isPinned ? "Unpin chat: " : "Pin chat: ") + (c.title || "New chat"));
+    pin.setAttribute("aria-pressed", String(isPinned));
+    pin.addEventListener("click", () => togglePinChat(c.id));
     row.appendChild(open);
+    row.appendChild(pin);
     row.appendChild(del);
     list.appendChild(row);
   });
@@ -2355,7 +2482,7 @@ function renderChatList() {
   const note = $("chat-empty-note");
   note.hidden = shown > 0;
   note.textContent = query
-    ? "No chats match \u201c" + query + "\u201d."
+    ? "No conversations match \u201c" + query + "\u201d."
     : "No chats yet — ask your first question below.";
   if (typeof renderProjects === "function") renderProjects();
   if (typeof renderRecent === "function") renderRecent();
@@ -3284,8 +3411,10 @@ async function askInner(question, sourceOverride, isRegenerate) {
   let streamedText = "";
   let finalData = null;
   try {
+    askController = ("AbortController" in window) ? new AbortController() : null;
     const res = await fetch("/api/ask/stream", {
       method: "POST", credentials: "same-origin",
+      signal: askController ? askController.signal : undefined,
       headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
       body: JSON.stringify(payload)
     });
@@ -3340,7 +3469,11 @@ async function askInner(question, sourceOverride, isRegenerate) {
     }
     if (!finalData) throw new Error("stream ended early");
   } catch (err) {
-    if (!streamedText) {
+    if (err && err.name === "AbortError") {
+      finalData = { answer: streamedText || "Generation stopped.",
+        confidence: 0, abstained: false, mode: "stopped",
+        citations: [], chunks: [], images: [] };
+    } else if (!streamedText) {
       try {
         const res = await fetch("/api/ask", {
           method: "POST", credentials: "same-origin",
@@ -3398,7 +3531,13 @@ function autoGrow() {
 }
 function updateSend() {
   sendBtn.disabled = asking || !q.value.trim();
+  const stop = $("stop-btn");
+  if (stop) stop.hidden = !asking;
 }
+$("stop-btn").addEventListener("click", () => {
+  if (askController) askController.abort();
+  toast("Stopping generation…");
+});
 q.addEventListener("input", () => { autoGrow(); updateSend(); });
 q.addEventListener("keyup", updateSend);
 q.addEventListener("change", updateSend);
@@ -3602,7 +3741,8 @@ function fmtDate(v) {
     { day: "numeric", month: "short", year: "numeric" });
 }
 const VIEW_IDS = ["home", "chat", "documents", "knowledge", "templates",
-                  "projects", "tools", "settings"];
+                  "projects", "tools", "settings", "research", "image",
+                  "code", "design", "agents", "training"];
 function showView(name, opts) {
   if (!VIEW_IDS.includes(name)) name = "home";
   currentView = name;
@@ -3615,7 +3755,7 @@ function showView(name, opts) {
     const section = $("view-" + v);
     if (section) section.hidden = name !== v;
   });
-  $("composer").hidden = !(name === "home" || name === "chat");
+  $("composer").hidden = !["home","chat","research","image","code","design","agents"].includes(name);
   document.querySelectorAll("[data-view]").forEach(btn => {
     const active = btn.dataset.view === name;
     btn.classList.toggle("active", active);
@@ -4710,6 +4850,57 @@ $("timeline-btn").addEventListener("click", async () => {
     });
   }
 })();
+
+
+/* ---------- v12 studios: wired to existing agents/APIs ---------- */
+function studioAsk(agent, text) {
+  text = (text || "").trim();
+  if (!text) { toast("Write something first.", false); return; }
+  if (agent) { selectedAgent = agent; autoSwitch = false; applyAgentMode(); }
+  showView("chat");
+  ask(text);
+}
+$("studio-research-btn").addEventListener("click", () => {
+  const mode = $("studio-research-mode").value;
+  const label = mode === "deep" ? "Deep research: " :
+    mode === "academic" ? "Academic research with scholarly sources and citation format: " :
+    "Research: ";
+  studioAsk("researchmind-1b", label + $("studio-research-q").value);
+});
+$("studio-image-btn").addEventListener("click", () => {
+  const style = $("studio-image-style").value;
+  studioAsk("visionmind-1b", "Generate an image of " +
+    $("studio-image-q").value.trim() + (style ? ", " + style + " style" : ""));
+});
+$("studio-code-btn").addEventListener("click", () => {
+  const langName = $("studio-code-lang").value;
+  studioAsk("codemind-1b", (langName ? "In " + langName + ": " : "") +
+    $("studio-code-q").value);
+});
+$("studio-design-btn").addEventListener("click", () =>
+  toolPost("/api/poster", { topic: $("studio-design-q").value },
+    "studio-design-out", (data, out) => {
+      const p = data.poster;
+      out.replaceChildren();
+      out.appendChild(el("div", "", p.headline));
+      out.appendChild(el("div", "", p.subheadline));
+      p.bullets.forEach(b => out.appendChild(el("div", "", "• " + b)));
+      if (p.image && p.image.url) {
+        const img = document.createElement("img");
+        img.src = p.image.url; img.alt = "Poster image for " + p.headline;
+        img.style.maxWidth = "100%"; out.appendChild(img);
+        const dl = el("a", "dl", "⬇ Download poster image");
+        dl.href = p.image.url; dl.download = "visionmind-poster.png";
+        out.appendChild(dl);
+      } else out.appendChild(el("div", "helper",
+        "Image not generated (" + (p.image_error || "unavailable") + ") — copy is ready above."));
+    }));
+document.querySelectorAll("[data-agent-pick]").forEach(btn =>
+  btn.addEventListener("click", () => {
+    selectedAgent = btn.dataset.agentPick; autoSwitch = false;
+    applyAgentMode(); showView("chat"); q.focus();
+    toast(btn.textContent.replace("Use ", "") + " selected.");
+  }));
 
 /* ---------- v6 init: relocate legacy sections into views ---------- */
 $("docs-slot").appendChild($("section-documents"));

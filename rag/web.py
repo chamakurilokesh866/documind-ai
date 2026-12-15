@@ -168,6 +168,7 @@ from .model import (
     MODEL_ID,
     MODEL_NAME,
 )
+from .model_registry import model_registry_summary
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
@@ -511,7 +512,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v11",
+            "version": "v12",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -579,13 +580,26 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v11",
+                "version": "v12",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
                 "auto_language": True,
                 "image_progress": True,
                 "online_sources": perplexity_config() is not None,
+                # v12 studio workspace (honest availability).
+                "studios": ["chat", "research", "image", "code",
+                            "design", "knowledge_vault", "agents",
+                            "tools", "settings"],
+                "pinned_chats": True,
+                "stop_generation": True,
+                "video_generation": False,
+                "audio_studio": False,
+                # v12.1 model audit: own models first, static
+                # registry snapshot (live telemetry not connected).
+                "model_registry": model_registry_summary(),
+                "training_dashboard": True,
+                "own_models_first": True,
                 "visionmind_engine": (
                     f'{img["provider"]}:'
                     f'{img["working_model"] or img["model"]}'
@@ -2842,7 +2856,7 @@ class RagWebApp:
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/11.0"
+        server_version = "DocuMindAI/12.0"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name

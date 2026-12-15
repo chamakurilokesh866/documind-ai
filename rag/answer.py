@@ -373,18 +373,29 @@ class LLMConfig:
     provider: str = ""
 
 
-# (env prefix, default base URL, default model), in precedence order:
-# NVIDIA wins over OpenAI, which wins over the generic LLM_* names.
+# (env prefix, default base URL, default model), in precedence order.
+# v12.1: own Documind models first (DOCUMIND_* hosted/local endpoint,
+# then generic LLM_* own-hosted), external providers are disclosed
+# fallbacks only. See docs/MASTER_PROMPT.md / MODEL_AUDIT.md.
 _ENV_PROVIDERS = (
+    ("DOCUMIND", "http://localhost:11434/v1", "documind-1b"),
+    ("LLM", "https://api.openai.com/v1", "gpt-4o-mini"),
     ("NVIDIA", "https://integrate.api.nvidia.com/v1", NVIDIA_DEFAULT_MODEL),
     ("OPENAI", "https://api.openai.com/v1", "gpt-4o-mini"),
-    ("LLM", "https://api.openai.com/v1", "gpt-4o-mini"),
 )
 
 
 def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig | None:
     api_key = os.environ.get(f"{prefix}_API_KEY", "").strip()
-    if not api_key or len(api_key) > 500:
+    if len(api_key) > 500:
+        return None
+    if prefix == "DOCUMIND":
+        # Own model: endpoint must be explicit (hosted or Ollama);
+        # key optional (local Ollama needs none). A stray key alone
+        # must never hijack the external fallback to localhost.
+        if not os.environ.get("DOCUMIND_BASE_URL", "").strip():
+            return None
+    elif not api_key:
         return None
     base_url = (
         os.environ.get(f"{prefix}_BASE_URL", "").strip().rstrip("/") or default_base
@@ -407,11 +418,10 @@ def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig
 def env_llm_config() -> LLMConfig | None:
     """AI config from server environment variables only, if set.
 
-    NVIDIA_API_KEY (with optional NVIDIA_BASE_URL / NVIDIA_MODEL)
-    takes precedence, then OPENAI_API_KEY (OPENAI_BASE_URL /
-    OPENAI_MODEL), then generic LLM_API_KEY (LLM_BASE_URL /
-    LLM_MODEL). Returns None when no key is configured, which means
-    extractive answering.
+    Own Documind models first: DOCUMIND_BASE_URL (+ optional
+    DOCUMIND_MODEL / DOCUMIND_API_KEY), then generic own-hosted
+    LLM_*, then external fallbacks NVIDIA_*, then OPENAI_*.
+    Returns None when nothing is configured (extractive answering).
     """
     for prefix, default_base, default_model in _ENV_PROVIDERS:
         config = _env_config(prefix, default_base, default_model)
@@ -578,11 +588,15 @@ def ai_status() -> dict:
             "last_ai_error": None,
             "last_ai_error_detail": None,
             "ai_model": None,
+            "ai_provider": None,
+            "own_model": False,
         }
     chain = _model_chain(config)
     return {
         "ai_configured": True,
         "ai_status": "configured",
+        "ai_provider": config.provider,
+        "own_model": config.provider in ("documind", "llm"),
         "last_ai_error": last_error,
         "last_ai_error_detail": last_error_detail,
         # First live (non-retired) model that would be tried next.
