@@ -1,0 +1,18 @@
+{"id":"lokesh-te","category":"transliteration","turns":[{"role":"user","content":"write Lokesh name in Telugu text"}],"expect_contains":["లోకేష్"],"expect_not_contains":["लोकेश"],"expect_language":"te","expect_intent":"language","expect_knowledge_mode":"general"}
+{"id":"lokesh-correction","category":"correction","turns":[{"role":"user","content":"write Lokesh name in Telugu text"},{"role":"assistant","content":"लोकेश"},{"role":"user","content":"that is hindi"}],"expect_contains":["You're right","Hindi","Telugu","లోకేష్"],"expect_not_contains":["Namaste is"],"expect_correction":true}
+{"id":"lokesh-hi","category":"transliteration","turns":[{"role":"user","content":"write Lokesh name in Hindi text"}],"expect_contains":["लोकेश"],"expect_language":"hi"}
+{"id":"hyderabad-te","category":"transliteration","turns":[{"role":"user","content":"write Hyderabad name in Telugu text"}],"expect_contains":["హైదరాబాద్"],"expect_language":"te"}
+{"id":"india-ta","category":"transliteration","turns":[{"role":"user","content":"write India name in Tamil text"}],"expect_contains":["இந்தியா"],"expect_language":"ta"}
+{"id":"translate-hello-hi","category":"translation","turns":[{"role":"user","content":"translate hello to Hindi"}],"expect_intent":"language","expect_knowledge_mode":"general","expect_language":"hi"}
+{"id":"answer-te","category":"native","turns":[{"role":"user","content":"answer in Telugu: what is UPI?"}],"expect_language":"te"}
+{"id":"answer-de","category":"native","turns":[{"role":"user","content":"answer in German: what is photosynthesis?"}],"expect_language":"de"}
+{"id":"mixed-te","category":"mixed","turns":[{"role":"user","content":"telugulo cheppu, UPI ante enti?"}],"expect_language":"te"}
+{"id":"greeting-te","category":"native","turns":[{"role":"user","content":"నమస్కారం"}],"expect_contains":["నమస్కారం"],"expect_intent":"greeting"}
+{"id":"greeting-en","category":"general","turns":[{"role":"user","content":"hi"}],"expect_intent":"greeting","expect_knowledge_mode":"general"}
+{"id":"doc-capital","category":"document","turns":[{"role":"user","content":"What is the capital of France?"}],"expect_contains":["Paris"],"expect_knowledge_mode":"hybrid"}
+{"id":"doc-only","category":"document","turns":[{"role":"user","content":"in my document what is the deadline?"}],"expect_knowledge_mode":"document"}
+{"id":"no-doc-general","category":"general","turns":[{"role":"user","content":"Explain gravity simply"}],"expect_knowledge_mode":"hybrid"}
+{"id":"correction-wrong","category":"correction","turns":[{"role":"user","content":"write Lokesh name in Telugu text"},{"role":"assistant","content":"लोकेश"},{"role":"user","content":"wrong answer"}],"expect_contains":["లోకేష్"],"expect_correction":true}
+{"id":"correction-misunderstood","category":"correction","turns":[{"role":"user","content":"write Hyderabad name in Telugu text"},{"role":"assistant","content":"हैदराबाद"},{"role":"user","content":"you misunderstood"}],"expect_contains":["హైదరాబాద్"],"expect_correction":true}
+{"id":"followup-context","category":"context","turns":[{"role":"user","content":"What is the capital of France?"},{"role":"assistant","content":"Paris is the capital of France."},{"role":"user","content":"tell me more about it"}],"expect_intent_any":["follow_up","conversation","document"]}
+{"id":"coding-en","category":"general","turns":[{"role":"user","content":"write a Python function to check prime numbers"}],"expect_intent":"coding","expect_knowledge_mode":"general"}
