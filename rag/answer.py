@@ -22,8 +22,9 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from .ingest import split_sentences
-from .languages import (language_name, suggestions_for, template,
-    script_ok, script_instruction, transliterate_name, mentioned_language)
+from .languages import (apology_text, has_apology, language_name,
+    suggestions_for, template, script_ok, script_instruction,
+    transliterate_name, mentioned_language)
 from .model import calibrated_threshold
 from .retrieval import HybridRetriever, SearchResult
 from .router import (
@@ -52,6 +53,8 @@ from .research import (
     perplexity_config,
 )
 from .text import SYNONYM_GROUPS, expand_query, is_fuzzy_match, normalize, tokenize
+from .verify import (analyze_language, detect_correction,
+                     regen_instruction, verify_answer)
 
 ABSTAIN_MESSAGE = (
     "I don't have reliable evidence for that yet, so I won't "
@@ -119,6 +122,13 @@ class Answer:
     # v11: online sources used (title/url/source), when the answer
     # came from live web research instead of documents.
     online_sources: list[dict] = field(default_factory=list)
+    # v14 verification pipeline result + language analysis.
+    verification: dict | None = None
+    language_analysis: dict | None = None
+    correction: bool = False
+    # v14.1: True when verification caught our own mistake and the
+    # answer self-corrected with a natural apology opening.
+    self_corrected: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -150,6 +160,10 @@ class Answer:
                 for c in self.citations
             ],
             "online_sources": list(self.online_sources),
+            "verification": self.verification,
+            "language_analysis": self.language_analysis,
+            "correction": self.correction,
+            "self_corrected": self.self_corrected,
             "retrieved": [
                 {
                     "source": r.chunk.source,
@@ -1374,11 +1388,13 @@ def _ai_chat_answer(
     """
     # Deterministic transliteration: "Lokesh in Telugu" must never
     # come back in Devanagari from a small model.
+    _subject = getattr(route, "language_subject", "") or ""
     _m = re.search(r"\b(lokesh|chamakuri|india|hyderabad|berlin)\b",
                    question, re.I)
-    if _m and route.language not in ("en", "de") and \
+    if (_subject or _m) and route.language not in ("en", "de") and \
             re.search(r"write|spell|in\s+\w+|script|name", question, re.I):
-        native = transliterate_name(_m.group(1), route.language)
+        native = transliterate_name(
+            _subject or _m.group(1), route.language)
         if native:
             return Answer(question=question, text=native, confidence=1.0,
                 abstained=False, mode="general-ai", route=route.to_dict(),
@@ -1445,6 +1461,18 @@ def _ai_chat_answer(
             ),
             suggestions=_suggestions(route.language),
         )
+    if route.intent == "language":
+        return Answer(
+            question=question,
+            text=("I don't have a verified "
+                  f"{language_name(route.language)} rendering for "
+                  "that yet, and free-form translation needs server "
+                  "AI, which isn't available right now — so I "
+                  "won't guess the script."),
+            confidence=0.0, abstained=True, mode="general-ai",
+            route=route.to_dict(), sources_used=[],
+            label=GENERAL_LABEL,
+            suggestions=_suggestions(route.language))
     if route.intent == "research":
         return _offline_research_fallback(retriever, question, route)
     if route.intent == "coding":
@@ -1622,7 +1650,7 @@ def _answer_question_impl(
 
 
 
-def answer_question(
+def _answer_question_routed(
     retriever: HybridRetriever,
     question: str,
     *,
@@ -1706,7 +1734,8 @@ def answer_question(
             retriever, question, route, history, use_llm=use_llm,
             active_agent=RESEARCHMIND_NAME, context=context,
         ))
-    if route.intent in ("coding", "conversation", "creative"):
+    if route.intent in ("coding", "conversation", "creative",
+                        "language"):
         return _stamp(_ai_chat_answer(
             retriever, question, route, history, use_llm=use_llm,
             active_agent=active_agent, context=context,
@@ -1962,3 +1991,209 @@ def stream_llm_text(
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
     ])
+
+
+# ------------------------------------------------------------------
+# v14: correction handling + verification pipeline (public entry)
+# ------------------------------------------------------------------
+def _correction_answer(retriever, question, correction, *, route,
+                       history, use_llm, top_k, source,
+                       allowed_sources, confidence_threshold,
+                       has_uploads, agent, context) -> Answer:
+    """Re-answer the ORIGINAL request after a user correction."""
+    desired = correction.desired_language or route.language
+    analysis = analyze_language(correction.original_request)
+    # Apologise in the language the user is speaking; for a
+    # transliteration/translation request that is the input
+    # language, not the requested script (Lokesh case: English
+    # apology, Telugu spelling).  Native answers apologise in the
+    # reply language.
+    apology_language = (
+        analysis.input_language
+        if analysis.task in ("transliteration", "translation")
+        else desired)
+    apology = correction.apology(apology_language)
+    # Deterministic transliteration correction (the Lokesh case):
+    # general mechanism via the verified name table, not a
+    # hardcoded one-off answer.
+    if analysis.task == "transliteration" and analysis.subject:
+        native = transliterate_name(analysis.subject, desired)
+        if native:
+            if apology_language == "en":
+                text = (f"{apology} The correct "
+                        f"{language_name(desired)} spelling is "
+                        f"{native}.")
+            else:
+                text = f"{apology} {native}"
+            return Answer(
+                question=question, text=text, confidence=1.0,
+                abstained=False, mode="general-ai",
+                route=route.to_dict(), sources_used=[],
+                label=GENERAL_LABEL,
+                suggestions=_suggestions(desired), correction=True,
+                language_analysis=analysis.to_dict())
+    config = env_llm_config() if use_llm else None
+    if config is not None:
+        try:
+            text = call_ai(config, general_messages(
+                correction.regen_instruction(apology_language),
+                history,
+                "general", context, language=desired))
+            if not has_apology(text):
+                text = apology + " " + text.strip()
+            return Answer(
+                question=question, text=text, confidence=1.0,
+                abstained=False, mode="general-ai",
+                route=route.to_dict(), sources_used=[],
+                label=GENERAL_LABEL,
+                suggestions=_suggestions(desired), correction=True,
+                language_analysis=analysis.to_dict())
+        except AIError:
+            pass  # fall through to deterministic re-answer
+    # No AI: re-run the original request through normal routing
+    # with the desired language pinned, then acknowledge.
+    original_route = classify(
+        correction.original_request, has_uploads=has_uploads,
+        has_history=True)
+    original_route.language = desired
+    inner = _answer_question_routed(
+        retriever, correction.original_request, top_k=top_k,
+        use_llm=False, source=source,
+        allowed_sources=allowed_sources,
+        confidence_threshold=confidence_threshold,
+        route=original_route, has_uploads=has_uploads,
+        history=history, agent=agent, context=context)
+    if inner.abstained:
+        text = (apology + " I still don't have a reliable "
+                "corrected answer, so I won't guess — please "
+                "rephrase the original request.")
+    else:
+        body = inner.text.split("\n\nSources:")[0].strip()
+        text = apology + " " + body
+    inner.question = question
+    inner.text = text
+    inner.correction = True
+    inner.language_analysis = analysis.to_dict()
+    return inner
+
+
+def answer_question(
+    retriever: HybridRetriever,
+    question: str,
+    *,
+    top_k: int = 5,
+    use_llm: bool = True,
+    source: str | None = None,
+    allowed_sources: set[str] | None = None,
+    confidence_threshold: float = CONFIDENCE_THRESHOLD,
+    retrieval_query: str | None = None,
+    route: Route | None = None,
+    has_uploads: bool = False,
+    history: list[dict] | None = None,
+    agent: str = "documind-1b",
+    context: str | None = None,
+) -> Answer:
+    """Public entry: correction resolution, routing, verification.
+
+    Verification failures get exactly one controlled regeneration;
+    if that still fails on script/instruction/grounding, the user
+    sees an honest uncertainty acknowledgement, not a fabricated
+    answer.  No infinite loops.
+    """
+    if route is None:
+        route = classify(question, has_uploads=has_uploads,
+                         has_history=bool(history))
+    analysis = analyze_language(question)
+    correction = detect_correction(question, history)
+    if correction is not None:
+        answer = _correction_answer(
+            retriever, question, correction, route=route,
+            history=history, use_llm=use_llm, top_k=top_k,
+            source=source, allowed_sources=allowed_sources,
+            confidence_threshold=confidence_threshold,
+            has_uploads=has_uploads, agent=agent, context=context)
+        language = correction.desired_language or route.language
+        verification = verify_answer(
+            question=correction.original_request,
+            answer=answer.text, language=language,
+            mode=answer.mode, citations=answer.citations,
+            abstained=answer.abstained, correction=correction,
+            analysis=analyze_language(correction.original_request))
+        answer.verification = verification.to_dict()
+        return answer
+
+    answer = _answer_question_routed(
+        retriever, question, top_k=top_k, use_llm=use_llm,
+        source=source, allowed_sources=allowed_sources,
+        confidence_threshold=confidence_threshold,
+        retrieval_query=retrieval_query, route=route,
+        has_uploads=has_uploads, history=history, agent=agent,
+        context=context)
+    answer.language_analysis = analysis.to_dict()
+    verification = verify_answer(
+        question=question, answer=answer.text,
+        language=route.language, mode=answer.mode,
+        citations=answer.citations, abstained=answer.abstained,
+        analysis=analysis)
+    if not verification.passed and not answer.abstained:
+        fixed = None
+        # v14.1: we caught our own mistake — the corrected answer
+        # opens with a natural, localised apology naming what went
+        # wrong (script / source / general).
+        fail_reason = (
+            "script" if {"script", "language"}
+            & set(verification.failures)
+            else "source" if "grounding" in verification.failures
+            else None)
+        apology = apology_text(route.language, fail_reason)
+        # Deterministic script fix for verified names first.
+        if analysis.task == "transliteration" and analysis.subject:
+            native = transliterate_name(analysis.subject,
+                                        route.language)
+            if native:
+                fixed = f"{apology} {native}"
+        if fixed is None and use_llm:
+            config = env_llm_config()
+            if config is not None and answer.mode in (
+                    "general-ai", "chat", "research"):
+                try:
+                    fixed = call_ai(config, general_messages(
+                        regen_instruction(question, verification,
+                                          route.language),
+                        history, "general", context,
+                        language=route.language))
+                except AIError:
+                    fixed = None
+        if fixed:
+            retry = verify_answer(
+                question=question, answer=fixed,
+                language=route.language, mode=answer.mode,
+                citations=answer.citations, analysis=analysis)
+            if retry.passed or len(retry.failures) < \
+                    len(verification.failures):
+                # Self-correction must sound human, not silent:
+                # natural apology first, then the corrected answer
+                # (unless the regeneration already apologised).
+                answer.text = fixed if has_apology(fixed) else \
+                    apology + " " + fixed.strip()
+                answer.self_corrected = True
+                verification = retry
+        if not verification.passed and set(verification.failures) & {
+                "script", "language", "instruction", "grounding"}:
+            answer.text = (
+                apology + " I couldn't produce a verified "
+                "answer to that — "
+                "my attempt failed checks for "
+                + ", ".join(verification.failures)
+                + ", so I won't present it as correct. Please "
+                "try asking again, or rephrase the request.")
+            answer.abstained = True
+            answer.self_corrected = True
+            answer.citations = []
+            answer.sources_used = []
+            verification = verify_answer(
+                question=question, answer=answer.text,
+                language="en", mode=answer.mode, abstained=True,
+                analysis=analysis)
+    answer.verification = verification.to_dict()
+    return answer

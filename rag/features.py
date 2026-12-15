@@ -33,18 +33,19 @@ _NEGATION_PAIRS = [
 
 def truth_score(*, mode: str, confidence: float, citations: list,
                 abstained: bool, answer: str = "",
-                sources_used: list | None = None) -> dict:
-    """Heuristic trust breakdown for one answer (not a fact check).
+                sources_used: list | None = None,
+                verification: dict | None = None) -> dict:
+    """Honest trust breakdown (v14) — labels and evidence counts.
 
-    Grounded document answers with citations score highest;
-    abstention is scored as honest (not as failure); general AI /
-    chat answers are labelled ungrounded. Contradictions are a
-    simple negation-pair heuristic over the answer text.
+    No fabricated percentages: ``score``/``grounded_pct`` are None
+    (kept as keys for API compatibility).  Factual correctness,
+    grounding, relevance, instruction compliance, language/script
+    and routing confidence are separate metrics.  Zero grounding
+    means "no documents used", never "wrong".  Retrieval
+    ``confidence`` is reported as what it is — a retrieval-match
+    signal, not a truth probability.
     """
     citations = citations or []
-    # v8: never surface backend dataset/corpus filenames.  Web
-    # citations (URLs/hosts) and the user's own documents may be
-    # named; everything else collapses to "Sources checked".
     sources = set()
     for c in citations:
         if not isinstance(c, dict):
@@ -58,7 +59,8 @@ def truth_score(*, mode: str, confidence: float, citations: list,
             sources.add(title or source)
     if sources_used:
         for label in sources_used:
-            if label in ("Sources checked", "Your documents"):
+            if label in ("Sources checked", "Your documents",
+                         "Online sources"):
                 sources.add(label)
     if citations and not sources:
         sources = {"Sources checked"}
@@ -68,40 +70,75 @@ def truth_score(*, mode: str, confidence: float, citations: list,
     for positive, negative in _NEGATION_PAIRS:
         if re.search(positive, lowered) and re.search(negative, lowered):
             contradictions.append(
-                f"Contains both '{positive}' and its negation — "
+                "Contains both a claim and its negation — "
                 "check the cited sources.")
-    sentences = [s for s in re.split(r"[.!?]+", answer or "")
-                 if len(s.strip()) > 12]
+    sentences = [x for x in re.split(r"[.!?]+", answer or "")
+                 if len(x.strip()) > 12]
+    checks = (verification or {}).get("checks") or {}
+
+    def metric(name, fallback_status, fallback_detail):
+        check = checks.get(name) or {}
+        return {"status": check.get("status", fallback_status),
+                "detail": check.get("detail", fallback_detail)}
+
     if abstained:
-        score, grounded = 90, 0
-        verdict = "Honest abstention — no source, no guess"
-    elif mode in ("ai", "llm", "extractive") and citations:
-        grounded = min(100, round(
-            55 + 45 * max(0.0, min(1.0, confidence))))
-        score = grounded
-        verdict = "Grounded in cited documents"
+        verdict = "Honest abstention — no evidence, no guess"
+        grounding = {"status": "unknown",
+                     "detail": "Abstained — no evidence claimed"}
+        factual = {"status": "pass",
+                   "detail": "Abstention instead of guessing"}
+    elif citations:
+        verdict = f"Cited evidence attached ({len(citations)} citation(s))"
+        grounding = {"status": "pass",
+                     "detail": f"{len(citations)} cited source(s) "
+                               f"actually retrieved"}
+        factual = {"status": "unknown",
+                   "detail": "Supported by cited sources; not "
+                             "independently fact-checked"}
     elif mode in ("ai", "llm", "extractive"):
-        grounded, score = 40, 45
         verdict = "Document mode but no citations attached"
-    elif mode == "research" and citations:
-        grounded = min(100, round(
-            50 + 50 * max(0.0, min(1.0, confidence))))
-        score = grounded
-        verdict = "Research report with cited evidence"
-    elif mode == "research":
-        grounded, score = 25, 45
-        verdict = "Research report — limited cited evidence"
+        grounding = {"status": "fail",
+                     "detail": "No citations attached to a "
+                               "document-mode answer"}
+        factual = {"status": "unknown",
+                   "detail": "Not independently verified"}
     elif mode == "image":
-        grounded, score = 0, 70
         verdict = "Generated image — visual, not a factual claim"
+        grounding = {"status": "unknown",
+                     "detail": "No documents used for an image"}
+        factual = {"status": "unknown",
+                   "detail": "Visual output, not a factual claim"}
     else:
-        grounded, score = 0, 50
-        verdict = "General AI / chat — not grounded in documents"
-    if contradictions:
-        score = max(0, score - 15 * len(contradictions))
+        verdict = "General answer — no documents used"
+        grounding = {"status": "unknown",
+                     "detail": "No documents used; that does not "
+                               "mean the answer is wrong"}
+        factual = {"status": "unknown",
+                   "detail": "Not independently verified"}
+    metrics = {
+        "factual_correctness": metric(
+            "factual", factual["status"], factual["detail"]),
+        "grounding": metric(
+            "grounding", grounding["status"], grounding["detail"]),
+        "relevance": metric(
+            "relevance", "unknown",
+            "Relevance not automatically confirmed"),
+        "instruction_compliance": metric(
+            "instruction", "unknown",
+            "No special instruction checked"),
+        "language": metric(
+            "language", "unknown", "Language not checked"),
+        "script": metric("script", "unknown", "Script not checked"),
+        "context": metric(
+            "context", "pass", "No correction in this turn"),
+    }
     return {
-        "score": int(score),
-        "grounded_pct": int(grounded),
+        # Deprecated fabricated percentages: always None in v14.
+        "score": None,
+        "grounded_pct": None,
+        "metrics": metrics,
+        "retrieval_confidence": round(
+            max(0.0, min(1.0, float(confidence or 0))), 4),
         "sources": sources,
         "source_count": len(sources),
         "citation_count": len(citations),
@@ -109,8 +146,9 @@ def truth_score(*, mode: str, confidence: float, citations: list,
         "contradictions": contradictions,
         "abstained": bool(abstained),
         "verdict": verdict,
-        "method": "heuristic: mode + confidence + citations + "
-                  "negation check; not an external fact check",
+        "method": "evidence counts + verification checks; no "
+                  "fabricated truth percentage; retrieval "
+                  "confidence is a match signal, not truth",
     }
 
 
@@ -533,45 +571,57 @@ def smart_suggestions(question: str, answer: str = "", *,
 def trust_panel(truth: dict, *, decision_confidence=None,
                 memory_used: list | None = None,
                 abstain_recommended: bool = False,
-                active_agent: str = "") -> dict:
-    """One user-facing trust summary per answer.
+                active_agent: str = "",
+                decision_source: str = "local-router") -> dict:
+    """User-facing trust summary (v14): separated honest metrics.
 
-    Combines the heuristic Truth Score with the Decision Engine /
-    local-router confidence and memory use.  No backend dataset
-    names, probabilities or model slugs — only what a user needs
-    to judge the answer.  ``level`` drives the UI colour.
+    Summary is words + evidence counts, never a Truth %.  Routing
+    confidence is labelled as routing confidence with its source;
+    it is not answer correctness.
     """
     truth = truth or {}
-    score = int(truth.get("score") or 0)
+    metrics = truth.get("metrics") or {}
     decision_pct = None
     if isinstance(decision_confidence, (int, float)):
         decision_pct = int(round(
             max(0.0, min(1.0, float(decision_confidence))) * 100))
     if truth.get("abstained"):
         level = "honest"
-    elif score >= 75:
-        level = "high"
-    elif score >= 50:
-        level = "medium"
-    else:
+    elif int(truth.get("citation_count") or 0) > 0:
+        level = "cited"
+    elif (metrics.get("grounding") or {}).get("status") == "fail":
         level = "low"
+    else:
+        level = "general"
     memory_count = len(memory_used or [])
-    bits = [f"Truth {score}%"]
+    bits = []
+    citations = int(truth.get("citation_count") or 0)
+    if truth.get("abstained"):
+        bits.append("Honest abstention")
+    elif citations:
+        bits.append(f"{citations} citation(s)")
+    else:
+        bits.append("No documents used")
+    script = (metrics.get("script") or {}).get("status")
+    if script == "pass":
+        bits.append("Script ✓")
+    elif script == "fail":
+        bits.append("Script ✗")
     if decision_pct is not None:
-        bits.append(f"Decision {decision_pct}%")
-    if truth.get("grounded_pct"):
-        bits.append(f"Grounded {int(truth['grounded_pct'])}%")
+        bits.append(f"Routing confidence {decision_pct}%")
     if memory_count:
         bits.append(f"Memory used ({memory_count})")
     return {
-        "score": score,
-        "grounded_pct": int(truth.get("grounded_pct") or 0),
+        "score": None,
+        "grounded_pct": None,
+        "metrics": metrics,
         "decision_confidence_pct": decision_pct,
+        "decision_source": decision_source,
         "level": level,
         "verdict": truth.get("verdict") or "",
         "sources": list(truth.get("sources") or []),
         "source_count": int(truth.get("source_count") or 0),
-        "citation_count": int(truth.get("citation_count") or 0),
+        "citation_count": citations,
         "contradictions": list(truth.get("contradictions") or []),
         "abstained": bool(truth.get("abstained")),
         "abstain_recommended": bool(abstain_recommended),
@@ -579,6 +629,14 @@ def trust_panel(truth: dict, *, decision_confidence=None,
         "active_agent": active_agent,
         "summary": " · ".join(bits),
         "method": truth.get("method") or "",
+        "how_calculated": (
+            "Grounding = citations actually retrieved and attached. "
+            "Language/script/relevance/instruction = automated "
+            "verification checks on this answer. Factual "
+            "correctness is not independently verified unless "
+            "cited evidence is attached. Routing confidence only "
+            "describes agent routing, not answer truth. No "
+            "percentage is invented."),
     }
 
 

@@ -621,7 +621,8 @@ body.agent-researchmind .model-pill{background:rgba(56,189,248,.14);border-color
 /* v9 Trust Panel, personalization, Agent Team, Compare, doc actions */
 .trust-panel{margin-top:8px;border:1px solid var(--line);border-radius:11px;padding:8px 11px;background:rgba(255,255,255,.03)}
 .trust-panel .trust-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;font-weight:700}
-.trust-panel .trust-verdict{color:var(--muted);font-size:12px;margin-top:3px;line-height:1.45}
+.trust-panel .trust-metrics{display:grid;gap:2px;margin-top:6px;font-size:12px}.trust-metric{display:flex;gap:6px;align-items:baseline}.tm-mark{width:14px;text-align:center}.tm-pass{color:#7ee2a8}.tm-fail{color:#ff9c9c}.tm-unknown{color:#9aa3b2}.tm-label{min-width:150px;font-weight:600}.tm-detail{opacity:.85}.trust-how{margin-top:6px;font-size:12px;opacity:.9}
+.trust-verdict{color:var(--muted);font-size:12px;margin-top:3px;line-height:1.45}
 .trust-panel.level-high{border-color:rgba(46,160,67,.45)}
 .trust-panel.level-medium{border-color:rgba(255,180,0,.4)}
 .trust-panel.level-low{border-color:rgba(248,81,73,.45)}
@@ -3042,7 +3043,7 @@ const TTS_LOCALES = {en:"en-US",de:"de-DE",hi:"hi-IN",te:"te-IN",
   gu:"gu-IN",pa:"pa-IN",or:"or-IN",as:"as-IN",ur:"ur-PK",sa:"sa-IN"};
 function trustPanelEl(panel) {
   if (!panel) return null;
-  const box = el("div", "trust-panel level-" + (panel.level || "medium"));
+  const box = el("div", "trust-panel level-" + (panel.level || "general"));
   box.setAttribute("aria-label", "Trust Panel");
   const head = el("div", "trust-head");
   head.appendChild(el("span", "", "🛡 Trust Panel"));
@@ -3052,6 +3053,33 @@ function trustPanelEl(panel) {
     box.appendChild(el("div", "trust-verdict", panel.verdict +
       (panel.abstain_recommended && !panel.abstained
         ? " · Decision engine suggests caution." : "")));
+  /* v14: separated honest metrics — labels + evidence, no
+     fabricated Truth %. Grounding 0 = no documents used, not wrong. */
+  const labels = {factual_correctness: "Factual correctness",
+    grounding: "Document grounding", relevance: "Relevance",
+    instruction_compliance: "Instruction compliance",
+    language: "Language", script: "Script", context: "Context"};
+  const marks = {pass: "✓", fail: "✗", unknown: "—"};
+  if (panel.metrics) {
+    const list = el("div", "trust-metrics");
+    Object.keys(labels).forEach(k => {
+      const m = panel.metrics[k];
+      if (!m) return;
+      const row = el("div", "trust-metric");
+      row.appendChild(el("span", "tm-mark tm-" + m.status,
+        marks[m.status] || "—"));
+      row.appendChild(el("span", "tm-label", labels[k]));
+      row.appendChild(el("span", "tm-detail", m.detail || ""));
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+  }
+  if (panel.how_calculated) {
+    const det = el("details", "trust-how");
+    det.appendChild(el("summary", "", "How is this calculated?"));
+    det.appendChild(el("div", "", panel.how_calculated));
+    box.appendChild(det);
+  }
   box.title = panel.method || "";
   return box;
 }
@@ -3179,9 +3207,9 @@ function finalizeBot(shell, data, question, sourceOverride) {
   }
   if (typeof data.decision_confidence === "number") {
     const dc = el("span", "decision-chip",
-      "Decision confidence " +
+      "Routing confidence " +
       Math.round(data.decision_confidence * 100) + "%");
-    dc.title = "How confident the routing/decision engine is";
+    dc.title = "Agent routing confidence only — not answer correctness";
     meta.appendChild(dc);
   }
   /* Confidence is only meaningful for document-grounded answers —
@@ -3208,8 +3236,9 @@ function finalizeBot(shell, data, question, sourceOverride) {
   }
   if (data.truth_score) {
     const ts = data.truth_score;
-    const badge = el("span", "badge truth" + (ts.score < 60 ? " low" : ""),
-      "Truth Score " + ts.score + "% · grounded " + ts.grounded_pct + "%");
+    const badge = el("span", "badge truth",
+      ts.citation_count ? ts.citation_count + " citation(s)"
+                        : "No documents used");
     badge.title = ts.verdict + " · sources: " + ts.source_count +
       " · citations: " + ts.citation_count +
       (ts.contradictions && ts.contradictions.length

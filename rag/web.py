@@ -137,6 +137,7 @@ from .languages import (
     public_languages,
     resolve_reply_language,
 )
+from .verify import detect_correction
 from .research import (
     RESEARCH_GENERAL_LABEL,
     RESEARCHMIND_ID,
@@ -513,7 +514,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v13",
+            "version": "v14.1",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -581,7 +582,7 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v13",
+                "version": "v14.1",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
@@ -604,6 +605,13 @@ class RagWebApp:
                 "feedback_training": True,
                 "ab_preference": True,
                 "compact_images": True,
+                # v14 language/context/verification/honest trust.
+                "correction_detection": True,
+                "natural_self_correction": True,
+                "answer_verification": True,
+                "honest_trust_metrics": True,
+                "knowledge_routing": ["general", "document",
+                                      "hybrid"],
                 "visionmind_engine": (
                     f'{img["provider"]}:'
                     f'{img["working_model"] or img["model"]}'
@@ -1319,6 +1327,17 @@ class RagWebApp:
         # detection, else English.
         route.language = resolve_reply_language(
             question, reply_language)
+        # v14: corrections outrank every other intent/agent.  They
+        # re-answer the original request; never research/image/
+        # memory-recall the correction words themselves.
+        correction = detect_correction(question, clean_history)
+        if correction is not None:
+            route.intent = "correction"
+            route.knowledge_mode = "general"
+            route.sources, route.source_labels = [], []
+            route.wants_images = False
+            if correction.desired_language:
+                route.language = correction.desired_language
         # VisionMind-1B manual mode is image-only: a plain
         # description ("the Taj Mahal at sunrise") is an image prompt;
         # questions/coding/chat redirect to the other agents.
@@ -1461,7 +1480,8 @@ class RagWebApp:
         memory_text = extract_memory(question)
         if model_id not in (CODEMIND_ID, VISIONMIND_ID,
                             RESEARCHMIND_ID) \
-                and route.intent not in ("image_generate", "research"):
+                and route.intent not in ("image_generate", "research",
+                                         "correction", "language"):
             if memory_text and user is not None and self.db is not None:
                 try:
                     self.db.create_memory(user["id"], memory_text)
@@ -1655,7 +1675,8 @@ class RagWebApp:
         truth = truth_score(
             mode=data["mode"], confidence=data["confidence"],
             citations=citations, abstained=data["abstained"],
-            answer=body, sources_used=sources_used)
+            answer=body, sources_used=sources_used,
+            verification=data.get("verification"))
         # Decision Engine: Truth Score scoring + answer/abstain.
         # Only the blended score and a small confidence percentage
         # reach users; probabilities/slugs stay server-side.
@@ -1671,16 +1692,6 @@ class RagWebApp:
                     f"{len(citations)}; confidence: "
                     f"{data['confidence']}",
                     [
-                        {"id": "truth_score", "type": "score",
-                         "min": 0, "max": 100,
-                         "instructions": "Score how well grounded "
-                                         "and reliable this answer "
-                                         "is, from 0 to 100.",
-                         "criteria": {
-                             "0": "Unsupported, invented or "
-                                  "contradictory.",
-                             "100": "Fully grounded in cited "
-                                    "evidence, no overclaiming."}},
                         {"id": "should_abstain", "type": "noul",
                          "options": ["yes", "no", "uncertain"],
                          "instructions": "Should the assistant "
@@ -1694,11 +1705,9 @@ class RagWebApp:
                     ],
                 )
                 answers = result["answers"]
-                scored = answers.get("truth_score") or {}
-                if scored.get("score") is not None:
-                    truth["score"] = int(round(
-                        0.7 * truth["score"] + 0.3 * scored["score"]))
-                    truth["method"] += " + Decider scoring"
+                # v14: Decider never mints a truth percentage; it
+                # may only recommend abstention / routing caution.
+                truth["method"] += " + Decider abstention check"
                 abstain = answers.get("should_abstain") or {}
                 if abstain.get("noul") == "yes" and \
                         (abstain.get("confidence") or 0) >= 0.75:
@@ -1730,7 +1739,9 @@ class RagWebApp:
             truth, decision_confidence=decision_confidence,
             memory_used=prep.get("memory_used") or [],
             abstain_recommended=abstain_recommended,
-            active_agent=prep["active_agent"])
+            active_agent=prep["active_agent"],
+            decision_source=prep.get("decision_source")
+            or "local-router")
         memory_used = prep.get("memory_used") or []
         context_used = prep.get("context_used") or {}
         personalization = None
@@ -1792,6 +1803,11 @@ class RagWebApp:
             "research_engine": prep.get("research_engine"),
             # v9: combined Trust Panel + personalization banner.
             "trust_panel": panel,
+            "verification": data.get("verification"),
+            "language_analysis": data.get("language_analysis"),
+            "correction": bool(data.get("correction")),
+            "self_corrected": bool(data.get("self_corrected")),
+            "knowledge_mode": route.knowledge_mode,
             "personalization": personalization,
         }
 
@@ -1999,8 +2015,7 @@ class RagWebApp:
                 "answer": "No visual requested — ask for a poster "
                           "or image and VisionMind-1B joins in.",
                 "trust_panel": None})
-        scores = [s["trust_panel"]["score"] for s in steps
-                  if s.get("trust_panel")]
+        scores = []  # v14: no fabricated truth scores to average
         return 200, {"team": {
             "task": task,
             "agents": [MODEL_NAME, CODEMIND_NAME, VISIONMIND_NAME,
@@ -2041,9 +2056,12 @@ class RagWebApp:
             return 400, {"error": "No valid agents requested."}
         results = [self._agent_ask(user, payload, agent_id, question)
                    for agent_id in agents[:4]]
+        # Rank by evidence actually attached, then non-abstention.
         ranked = sorted(
             (r for r in results if r.get("trust_panel")),
-            key=lambda r: r["trust_panel"]["score"], reverse=True)
+            key=lambda r: (
+                int(r["trust_panel"].get("citation_count") or 0),
+                not r.get("abstained")), reverse=True)
         return 200, {"compare": {
             "question": question,
             "results": results,
@@ -2628,6 +2646,22 @@ class RagWebApp:
                 prep["agent_mode"] != CODEMIND_ID:
             answer = chat_answer(prep["question"], route)
             yield from _sentence_deltas(answer.text)
+        elif route.intent in ("correction", "language"):
+            # Verified whole-answer path (correction resolution +
+            # script verification); streaming unverified tokens
+            # would reintroduce the wrong-script failure.
+            answer = answer_question(
+                prep["retriever"], prep["question"],
+                top_k=prep["top_k"], use_llm=True,
+                source=prep["source"],
+                allowed_sources=prep["allowed_sources"],
+                confidence_threshold=prep["threshold"],
+                retrieval_query=prep["retrieval_query"], route=route,
+                has_uploads=bool(prep["uploads"]),
+                history=prep["history"], agent=prep["agent_mode"],
+                context=prep.get("context"))
+            yield {"event": "delta", "data": {
+                "text": answer.text.split("\n\nSources:")[0].strip()}}
         elif route.intent in ("coding", "conversation", "creative") or \
                 prep["agent_mode"] == CODEMIND_ID:
             # v5: coding/chat/creative generate via server AI with a
@@ -2871,7 +2905,7 @@ class RagWebApp:
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/12.0"
+        server_version = "DocuMindAI/14.1"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name

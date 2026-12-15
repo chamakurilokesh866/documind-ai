@@ -652,3 +652,87 @@ def script_instruction(code: str) -> str:
     return (f"Write ONLY in {name} using {script} script. "
             f"Never use Devanagari/Hindi script unless {name} uses it. "
             f"Example: Lokesh = {transliterate_name('lokesh', code) or 'Lokesh'}.")
+
+# --- v14.1 natural self-correction apologies (all languages) ---
+# Friendly, human opening used whenever the app catches its own
+# mistake (user correction, failed verification, wrong script or
+# wrong source) before giving the corrected answer.  Each entry is
+# (base, wrong-script clause, wrong-source clause).
+_APOLOGIES: dict[str, tuple[str, str, str]] = {
+    "en": ("Oh sorry! I made a mistake — let me fix that.",
+           "I used the wrong script.",
+           "I used the wrong source."),
+    "de": ("Oh, Entschuldigung! Ich habe einen Fehler gemacht — "
+           "ich korrigiere das.",
+           "Ich habe die falsche Schrift verwendet.",
+           "Ich habe die falsche Quelle verwendet."),
+    "hi": ("अरे, माफ़ कीजिए! मुझसे गलती हो गई — मैं इसे ठीक करता हूँ।",
+           "मैंने गलत लिपि इस्तेमाल की।",
+           "मैंने गलत स्रोत इस्तेमाल किया।"),
+    "te": ("అయ్యో, మన్నించండి! నేను పొరపాటు చేశాను — దాన్ని సరిచేస్తాను.",
+           "నేను తప్పు లిపిని వాడాను.",
+           "నేను తప్పు మూలాన్ని వాడాను."),
+    "ta": ("அடடா, மன்னிக்கவும்! நான் தவறு செய்துவிட்டேன் — "
+           "அதைச் சரிசெய்கிறேன்.",
+           "நான் தவறான எழுத்துமுறையைப் பயன்படுத்தினேன்.",
+           "நான் தவறான மூலத்தைப் பயன்படுத்தினேன்."),
+    "kn": ("ಅಯ್ಯೋ, ಕ್ಷಮಿಸಿ! ನಾನು ತಪ್ಪು ಮಾಡಿದೆ — ಅದನ್ನು ಸರಿಪಡಿಸುತ್ತೇನೆ.",
+           "ನಾನು ತಪ್ಪು ಲಿಪಿಯನ್ನು ಬಳಸಿದೆ.",
+           "ನಾನು ತಪ್ಪು ಮೂಲವನ್ನು ಬಳಸಿದೆ."),
+    "ml": ("അയ്യോ, ക്ഷമിക്കണം! എനിക്ക് തെറ്റ് പറ്റി — ഞാൻ അത് തിരുത്താം.",
+           "ഞാൻ തെറ്റായ ലിപി ഉപയോഗിച്ചു.",
+           "ഞാൻ തെറ്റായ ഉറവിടം ഉപയോഗിച്ചു."),
+    "mr": ("अरे, माफ करा! माझी चूक झाली — मी ते दुरुस्त करतो.",
+           "मी चुकीची लिपी वापरली.",
+           "मी चुकीचा स्रोत वापरला."),
+    "bn": ("আরে, দুঃখিত! আমার ভুল হয়ে গেছে — আমি ঠিক করে দিচ্ছি।",
+           "আমি ভুল লিপি ব্যবহার করেছি।",
+           "আমি ভুল উৎস ব্যবহার করেছি।"),
+    "gu": ("અરે, માફ કરશો! મારી ભૂલ થઈ ગઈ — હું તે સુધારી દઉં છું.",
+           "મેં ખોટી લિપિ વાપરી.",
+           "મેં ખોટો સ્ત્રોત વાપર્યો."),
+    "pa": ("ਓਹ, ਮਾਫ਼ ਕਰੋ! ਮੇਰੇ ਤੋਂ ਗਲਤੀ ਹੋ ਗਈ — ਮੈਂ ਇਸਨੂੰ ਠੀਕ ਕਰਦਾ ਹਾਂ।",
+           "ਮੈਂ ਗਲਤ ਲਿਪੀ ਵਰਤੀ।",
+           "ਮੈਂ ਗਲਤ ਸਰੋਤ ਵਰਤਿਆ।"),
+    "or": ("ଆରେ, ଦୁଃଖିତ! ମୋର ଭୁଲ ହୋଇଗଲା — ମୁଁ ତାକୁ ଠିକ୍ କରୁଛି।",
+           "ମୁଁ ଭୁଲ ଲିପି ବ୍ୟବହାର କଲି।",
+           "ମୁଁ ଭୁଲ ଉତ୍ସ ବ୍ୟବହାର କଲି।"),
+    "as": ("আৰে, দুঃখিত! মোৰ ভুল হৈ গ’ল — মই ঠিক কৰি দিছোঁ।",
+           "মই ভুল লিপি ব্যৱহাৰ কৰিলোঁ।",
+           "মই ভুল উৎস ব্যৱহাৰ কৰিলোঁ।"),
+    "ur": ("ارے، معاف کیجیے! مجھ سے غلطی ہو گئی — میں اسے درست کر دیتا ہوں۔",
+           "میں نے غلط رسم الخط استعمال کیا۔",
+           "میں نے غلط ماخذ استعمال کیا۔"),
+    "sa": ("अहो, क्षम्यताम्! मया त्रुटिः कृता — अहं तत् संशोधयामि।",
+           "अहं त्रुटिपूर्णां लिपिं प्रयुक्तवान्।",
+           "अहं त्रुटिपूर्णं स्रोतं प्रयुक्तवान्।"),
+}
+
+_APOLOGY_MARKERS = (
+    "sorry", "apolog", "entschuldigung", "tut mir leid",
+    "माफ़", "माफ", "माफी", "क्षमा", "क्षम्यताम्",
+    "మన్నించండి", "క్షమించండి", "மன்னிக்கவும்", "ಕ್ಷಮಿಸಿ",
+    "ക്ഷമിക്കണം", "दुःखित", "দুঃখিত", "માફ", "ਮਾਫ਼",
+    "ଦୁଃଖିତ", "معاف",
+)
+
+
+def apology_text(code: str, reason: str | None = None) -> str:
+    """Natural localised apology opening for a self-correction.
+
+    ``reason`` is ``"script"`` or ``"source"`` to name what went
+    wrong; anything else gives the friendly generic opening.
+    """
+    base, script_clause, source_clause = _APOLOGIES.get(
+        code or "en", _APOLOGIES["en"])
+    if reason == "script":
+        return f"{base} {script_clause}"
+    if reason == "source":
+        return f"{base} {source_clause}"
+    return base
+
+
+def has_apology(text: str) -> bool:
+    """True if ``text`` already opens with an apology (any language)."""
+    opening = (text or "").strip()[:120].lower()
+    return any(marker in opening for marker in _APOLOGY_MARKERS)

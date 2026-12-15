@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 
 from .languages import detect_language as _detect_language
 from .languages import mentioned_language as _mentioned_language
+from .verify import analyze_language
 from .text import normalize, tokenize
 
 # Friendly labels for the "Used: ..." chip in the UI.
@@ -634,6 +635,14 @@ class Route:
     document_only: bool = False
     use_uploads: bool = False
     needs_upload: bool = False
+    # v14: general | document | hybrid knowledge routing, and the
+    # separated language/script/task analysis.
+    knowledge_mode: str = "hybrid"
+    language_task: str = "general"
+    input_language: str = "en"
+    requested_language: str | None = None
+    requested_script: str | None = None
+    language_subject: str = ""
 
     def to_dict(self) -> dict:
         # v8 privacy of implementation: users see that sources were
@@ -651,6 +660,11 @@ class Route:
             "document_only": self.document_only,
             "use_uploads": self.use_uploads,
             "needs_upload": self.needs_upload,
+            "knowledge_mode": self.knowledge_mode,
+            "language_task": self.language_task,
+            "input_language": self.input_language,
+            "requested_language": self.requested_language,
+            "requested_script": self.requested_script,
         }
 
 
@@ -755,7 +769,7 @@ def topic_sources(text: str) -> list[str]:
     return picked[:8]
 
 
-def classify(
+def _classify_impl(
     text: str,
     *,
     has_uploads: bool = False,
@@ -769,11 +783,27 @@ def classify(
     language = detect_language(raw)
 
     route = Route(intent="document", language=language)
+    _analysis = analyze_language(raw)
+    route.language_task = _analysis.task
+    route.input_language = _analysis.input_language
+    route.requested_language = _analysis.requested_language
+    route.requested_script = _analysis.requested_script
+    route.language_subject = _analysis.subject
     route.sources = topic_sources(raw)
     route.source_labels = [
         SOURCE_LABELS.get(s, s) for s in route.sources[:3]
     ]
     route.document_only = any(p in lowered for p in _DOCUMENT_ONLY_PHRASES)
+
+    # --- v14: translation / transliteration is a general-AI task.
+    # Never force document retrieval for it (that was a root cause
+    # of wrong-script answers quoting unrelated corpus text).
+    if route.language_task in ("transliteration", "translation") \
+            and not route.document_only:
+        route.intent = "language"
+        route.knowledge_mode = "general"
+        route.sources, route.source_labels = [], []
+        return route
 
     # --- smalltalk: short messages that are only a greeting/thanks ---
     if len(raw) <= 60 and any(p in raw or p in lowered
@@ -915,4 +945,21 @@ def classify(
             and not route.sources):
         route.intent = "follow_up"
 
+    return route
+
+
+def classify(text: str, *, has_uploads: bool = False,
+             has_history: bool = False) -> Route:
+    """Classify + stamp v14 knowledge mode (general/document/hybrid)."""
+    route = _classify_impl(text, has_uploads=has_uploads,
+                           has_history=has_history)
+    if route.intent in ("greeting", "thanks", "help", "coding",
+                        "conversation", "creative", "language",
+                        "image_generate"):
+        route.knowledge_mode = "general"
+    elif route.document_only or route.needs_upload or (
+            route.intent == "cv" and route.use_uploads):
+        route.knowledge_mode = "document"
+    else:
+        route.knowledge_mode = "hybrid"
     return route
