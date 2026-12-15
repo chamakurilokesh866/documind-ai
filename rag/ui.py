@@ -633,6 +633,85 @@ body.light .code-block{color:#ececec}
   #upload-doc-btn .up-label{display:none}
   .hero{padding:18px}
 }
+
+/* ---------- v10 declutter + audit fixes ---------- */
+:root{--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--r:12px}
+html,body{overflow-x:hidden}
+.sidebar{gap:var(--s3)}
+.logo p{line-height:1.4}
+.dash-nav{gap:1px}
+.nav-btn{min-height:36px}
+.side-section h2{margin-bottom:2px}
+#chats-helper{display:none} /* helper text was noise; title/aria remain */
+.chat-list{max-height:38dvh;overflow-y:auto}
+.usage-card{padding:9px 11px}
+.footnote{font-size:10.5px;line-height:1.45}
+.view{padding:var(--s5) 20px}
+.view-inner{max-width:1080px}
+.hero{padding:20px 22px}
+.hero h2{font-size:23px}
+.feature-grid{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px}
+.card-btn{min-height:104px;display:flex;flex-direction:column}
+.dash-card{padding:14px}
+.model-radio{padding:8px 11px;margin-top:6px}
+.stat-box{padding:8px 11px}.stat-box strong{font-size:17px}
+.tool-grid{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.list-row{flex-wrap:wrap}
+.list-row .lr-main{flex:1 1 140px}
+.composer-chips{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;
+  padding:2px 2px 6px;scrollbar-width:none}
+.composer-chips::-webkit-scrollbar{display:none}
+.composer-chips .chip{flex:0 0 auto;min-height:30px}
+.toolbar{flex-wrap:wrap;gap:6px 12px;margin:0 2px 6px;font-size:12.5px}
+#model-menu{width:min(320px,calc(100vw - 24px))}
+.code-head{flex-wrap:wrap}
+.gallery{grid-template-columns:repeat(auto-fill,minmax(min(170px,100%),1fr))}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:120;
+  max-width:min(520px,92vw);background:#2a2a2a;color:var(--ink);
+  border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:13px;
+  line-height:1.45;box-shadow:0 12px 36px rgba(0,0,0,.5);text-align:center}
+.toast.err{border-color:rgba(255,122,122,.55)}
+.toast.ok{border-color:rgba(46,160,67,.55)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.menu-btn{display:none}
+.sidebar-close{display:none}
+@media(max-width:860px){
+  .menu-btn{display:grid!important;place-items:center;width:38px;height:38px;flex:0 0 auto;
+    border-radius:9px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-size:17px}
+  .sidebar-close{display:grid;place-items:center;margin-left:auto;width:34px;height:34px;
+    border-radius:8px;color:var(--muted);font-size:17px}
+  .sidebar{visibility:hidden;transition:transform .25s,visibility .25s}
+  .sidebar.open{visibility:visible}
+  .main{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+  .topbar{gap:8px;padding:8px 10px}
+  .top-search{flex:1 1 auto;min-width:0}
+  .top-search .kbd{display:none}
+  #upload-doc-btn{padding:8px 10px}
+  .icon-btn,#send-btn{width:38px;height:38px}
+  .answer-actions button{min-height:32px}
+  .chat-del{width:34px;height:34px}
+  .view{padding:16px 12px}
+  .hero h2{font-size:21px}
+  .drop-box{padding:34px 22px}
+  .toast{bottom:calc(70px + env(safe-area-inset-bottom))}
+}
+@media(max-width:480px){
+  .feature-grid{grid-template-columns:1fr 1fr}
+  .card-btn{min-height:0;padding:11px}
+  .cards{grid-template-columns:1fr 1fr}
+  .empty h2{font-size:23px}
+  .hint{font-size:11px}
+}
+body.light .mobile-nav{background:#ece8f7}
+body.light .chunk{background:#f1edfb;color:var(--ink)}
+body.light .msg.bot .md pre{background:#f1edfb;color:var(--ink)}
+body.light .msg.bot .md code{background:rgba(30,20,60,.08)}
+body.light .toast{background:#fff}
+body.light .menu-btn{background:rgba(30,20,60,.06)}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
 </style>
 </head>
 <body>
@@ -640,13 +719,15 @@ body.light .code-block{color:#ececec}
   <nav class="mobile-nav" aria-label="Mobile navigation">
     <button type="button" data-view="home" aria-label="Home">⌂<span>Home</span></button>
     <button type="button" data-view="chat" aria-label="Chat">💬<span>Chat</span></button>
-    <button type="button" data-view="documents" aria-label="Documents">🗂<span>Docs</span></button>
+    <button type="button" data-view="documents" aria-label="Uploads">🗂<span>Uploads</span></button>
+    <button type="button" data-view="tools" aria-label="Tools">🧰<span>Tools</span></button>
     <button type="button" data-view="knowledge" aria-label="Library">📚<span>Library</span></button>
     <button type="button" data-view="settings" aria-label="Settings">⚙<span>Settings</span></button>
   </nav>
   <div class="backdrop" id="backdrop" aria-hidden="true"></div>
   <aside class="sidebar" id="sidebar" aria-label="Chats, documents and settings">
     <div class="logo">
+      <button class="sidebar-close" id="sidebar-close" type="button" aria-label="Close menu">×</button>
       <div class="logo-mark" aria-hidden="true"></div>
       <div>
         <h1>Documind <span>AI</span></h1>
@@ -671,7 +752,7 @@ body.light .code-block{color:#ececec}
     <nav class="dash-nav" aria-label="Dashboard">
       <button class="nav-btn active" type="button" data-view="home" aria-current="page" title="Home dashboard" aria-label="Home"><span class="nav-ico" aria-hidden="true">⌂</span> Home</button>
       <button class="nav-btn" type="button" data-view="chat" title="Chat with Documind-1B / CodeMind-1B" aria-label="Chat"><span class="nav-ico" aria-hidden="true">💬</span> Chat</button>
-      <button class="nav-btn" type="button" data-view="documents" title="Your uploaded documents" aria-label="Documents"><span class="nav-ico" aria-hidden="true">🗂</span> Documents</button>
+      <button class="nav-btn" type="button" data-view="documents" title="Your uploaded documents" aria-label="Uploads"><span class="nav-ico" aria-hidden="true">🗂</span> Uploads</button>
       <button class="nav-btn" type="button" data-view="knowledge" title="Your Library — documents you uploaded" aria-label="Library"><span class="nav-ico" aria-hidden="true">📚</span> Library</button>
       <button class="nav-btn" type="button" data-view="templates" title="Prompt templates and discover topics" aria-label="Templates"><span class="nav-ico" aria-hidden="true">🔖</span> Templates</button>
       <button class="nav-btn" type="button" data-view="projects" title="Your saved chats grouped by date" aria-label="Projects"><span class="nav-ico" aria-hidden="true">▦</span> Projects</button>
@@ -689,7 +770,7 @@ body.light .code-block{color:#ececec}
         <span class="kbd" aria-hidden="true">⌘A</span></button>
     </section>
 
-    <nav aria-label="Templates, discover and settings">
+    <nav aria-label="Templates, discover and settings" hidden>
       <button class="nav-btn" id="nav-templates" type="button" aria-expanded="false"
         title="Prompt Templates — ready-made prompts"
         aria-label="Prompt Templates">
@@ -835,7 +916,7 @@ body.light .code-block{color:#ececec}
 
     <section class="side-section" id="section-ai" aria-label="AI status">
       <h2>AI status</h2>
-      <div class="row"><span class="pill off" id="ai-pill"><span class="dot"></span><span class="pill-text">AI: checking…</span></span></div>
+      <div class="row"><span class="pill off" id="ai-pill"><span class="dot"></span><span class="pill-text">AI: ready</span></span></div>
       <p class="helper" id="ai-status-note" style="margin-top:9px">Checking server AI status…</p>
       <p class="helper">No API key is asked for or stored in this browser.
         AI generation is configured by the operator on the server only.
@@ -866,6 +947,7 @@ body.light .code-block{color:#ececec}
 
   <main class="main">
     <div class="topbar">
+      <button class="menu-btn" id="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">☰</button>
       <div class="top-agent" aria-label="Current agent">
         <span class="top-agent-name" id="top-agent-name">Auto</span>
         <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind / CodeMind / VisionMind / ResearchMind</span>
@@ -888,7 +970,7 @@ body.light .code-block{color:#ececec}
         title="Upload a document (CV, PDF, DOCX, text or image for OCR)"
         aria-label="Upload Document">⬆ <span class="up-label">Upload Document</span></button>
       <span class="pill off" id="ai-pill-top" title="Whether server AI generation is configured">
-        <span class="dot"></span><span class="pill-text">AI: checking…</span></span>
+        <span class="dot"></span><span class="pill-text">AI: ready</span></span>
     </div>
 
 
@@ -988,7 +1070,7 @@ body.light .code-block{color:#ececec}
 
     <section class="view" id="view-documents" aria-label="Documents" hidden>
       <div class="view-inner">
-        <h2 class="view-title">Documents</h2>
+        <h2 class="view-title">Uploads</h2>
         <p class="view-sub" id="documents-sub">Your uploaded documents for this session.</p>
         <div class="row" style="margin-bottom:14px">
           <button class="btn small" id="docs-upload-btn" type="button"
@@ -1072,7 +1154,7 @@ body.light .code-block{color:#ececec}
             <div class="row" style="margin-top:8px">
               <button class="btn small" id="xray-btn" type="button">Run X-Ray</button>
             </div>
-            <div class="tool-out" id="xray-out"></div>
+            <div class="tool-out" id="xray-out" aria-live="polite"></div>
           </div>
           <div class="dash-card">
             <h3>🎯 CV-to-Job Match</h3>
@@ -1083,7 +1165,7 @@ body.light .code-block{color:#ececec}
             <div class="row" style="margin-top:8px">
               <button class="btn small" id="cv-match-btn" type="button">Match CV</button>
             </div>
-            <div class="tool-out" id="cv-match-out"></div>
+            <div class="tool-out" id="cv-match-out" aria-live="polite"></div>
           </div>
           <div class="dash-card">
             <h3>🎓 Exam Mode</h3>
@@ -1103,7 +1185,7 @@ body.light .code-block{color:#ececec}
             <div class="row" style="margin-top:8px">
               <button class="btn small" id="poster-btn" type="button">Make poster</button>
             </div>
-            <div class="tool-out" id="poster-out"></div>
+            <div class="tool-out" id="poster-out" aria-live="polite"></div>
           </div>
           <div class="dash-card">
             <h3>🤝 Agent Team</h3>
@@ -1114,7 +1196,7 @@ body.light .code-block{color:#ececec}
             <div class="row" style="margin-top:8px">
               <button class="btn small" id="team-btn" type="button">Run Agent Team</button>
             </div>
-            <div class="tool-out" id="team-out"></div>
+            <div class="tool-out" id="team-out" aria-live="polite"></div>
           </div>
           <div class="dash-card">
             <h3>⚖ Compare Agents</h3>
@@ -1125,7 +1207,7 @@ body.light .code-block{color:#ececec}
             <div class="row" style="margin-top:8px">
               <button class="btn small" id="compare-btn" type="button">Compare</button>
             </div>
-            <div class="tool-out" id="compare-out"></div>
+            <div class="tool-out" id="compare-out" aria-live="polite"></div>
           </div>
           <div class="dash-card">
             <h3>🕰 Memory Timeline</h3>
@@ -1133,7 +1215,7 @@ body.light .code-block{color:#ececec}
             <div class="row">
               <button class="btn small" id="timeline-btn" type="button">Load timeline</button>
             </div>
-            <div class="tool-out" id="timeline-out"></div>
+            <div class="tool-out" id="timeline-out" aria-live="polite"></div>
           </div>
         </div>
       </div>
@@ -1186,11 +1268,11 @@ body.light .code-block{color:#ececec}
           <div class="dash-card">
             <h3>Account</h3>
             <p class="helper" id="account-info">You are browsing as a guest. Chats stay in this browser.</p>
-            <p class="helper" id="account-db"></p>
+            <details><summary class="helper" style="cursor:pointer">Engine details</summary><p class="helper" id="account-db"></p>
             <p class="helper" id="visionmind-engine"></p>
             <p class="helper" id="researchmind-engine"></p>
             <p class="helper" id="decider-status"></p>
-            <p class="helper" id="whatsapp-status"></p>
+            <p class="helper" id="whatsapp-status"></p></details>
             <label class="toggle-line">
               <input type="checkbox" id="privacy-mode">
               <span>Offline Privacy Mode<small>Local-only guest flow:
@@ -1231,7 +1313,7 @@ body.light .code-block{color:#ececec}
       </div>
     </section>
 
-    <div class="chat" id="chat" aria-live="polite" hidden>
+    <div class="chat" id="chat" hidden>
       <div class="chat-inner" id="chat-inner">
         <div class="empty" id="empty">
           <div class="logo-mark" aria-hidden="true"></div>
@@ -1481,7 +1563,7 @@ body.light .code-block{color:#ececec}
               aria-label="Open settings">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
             </button>
-            <button id="send-btn" type="submit" disabled
+            <button id="send-btn" type="submit"
               title="Send message (Enter)" aria-label="Send message">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
             </button>
@@ -1496,13 +1578,13 @@ body.light .code-block{color:#ececec}
             title="Attach a file — CV, PDF, DOCX or image for OCR"
             aria-label="Attach File">📎 Attach File</button>
           <button class="chip" type="button" id="chip-web" aria-pressed="true"
-            title="Web Search — include credited images in answers"
-            aria-label="Web Search images toggle">🌐 Web Search</button>
+            title="Images — include credited pictures in answers"
+            aria-label="Images toggle">🖼 Images</button>
           <button class="chip" type="button" id="chip-code" aria-pressed="false"
             title="Code Mode — lock to CodeMind-1B coding agent"
             aria-label="Code Mode toggle">⌨ Code Mode</button>
-          <button class="chip" type="button" id="chip-voice" disabled
-            title="Voice coming soon" aria-label="Voice Input, voice coming soon">🎙 Voice Input</button>
+          <button class="chip" type="button" id="chip-voice"
+            title="Voice input (browser speech recognition)" aria-label="Voice Input">🎙 Voice</button>
           <button class="chip" type="button" id="chip-research" aria-pressed="false"
             title="Research Mode — lock to ResearchMind-1B evidence reports"
             aria-label="Research Mode toggle">🔎 Research</button>
@@ -1525,6 +1607,8 @@ body.light .code-block{color:#ececec}
   </main>
 </div>
 
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="sr-only" id="sr-announcer" aria-live="polite"></div>
 <div class="modal-overlay" id="auth-modal" hidden role="dialog" aria-modal="true"
   aria-label="Sign in or create an account">
   <div class="modal">
@@ -1549,7 +1633,7 @@ body.light .code-block{color:#ececec}
       <label class="f" for="auth-password">Password</label>
       <input type="password" id="auth-password" autocomplete="current-password" required
         minlength="6" maxlength="200" placeholder="Your password" aria-label="Password">
-      <p class="auth-error" id="auth-error" aria-live="polite"></p>
+      <p class="auth-error" id="auth-error" role="alert"></p>
       <button class="btn" id="auth-submit" type="submit">Log in</button>
     </form>
   </div>
@@ -1563,6 +1647,26 @@ body.light .code-block{color:#ececec}
 </div>
 <script>
 "use strict";
+/* v10: storage may be blocked (private mode) — fall back to memory
+   so the whole app never dies on first localStorage access. */
+try { localStorage.setItem("__dm_probe","1"); localStorage.removeItem("__dm_probe"); }
+catch (e) {
+  const mem = {};
+  const shim = { getItem:k=>k in mem?mem[k]:null, setItem:(k,v)=>{mem[k]=String(v);},
+    removeItem:k=>{delete mem[k];}, clear:()=>{Object.keys(mem).forEach(k=>delete mem[k]);} };
+  try { Object.defineProperty(window,"localStorage",{value:shim}); } catch (e2) {}
+}
+let toastTimer = null;
+function toast(text, ok) {
+  const t = document.getElementById("toast");
+  if (!t) return;
+  t.textContent = text;
+  t.className = "toast" + (ok===true?" ok":ok===false?" err":"");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ t.hidden = true; }, 4200);
+}
+function announce(text){ const a=document.getElementById("sr-announcer"); if(a) a.textContent=text; }
 const $ = id => document.getElementById(id);
 const chat = $("chat"), chatInner = $("chat-inner"), q = $("q"),
       form = $("form"), sendBtn = $("send-btn");
@@ -1739,9 +1843,26 @@ $("auto-toggle").addEventListener("change", e => {
 function closeSidebar() {
   $("sidebar").classList.remove("open");
   $("backdrop").classList.remove("show");
+  const mb = $("menu-btn"); if (mb) mb.setAttribute("aria-expanded","false");
+  syncSidebarInert();
 }
+function openSidebar() {
+  $("sidebar").classList.add("open");
+  $("backdrop").classList.add("show");
+  const mb = $("menu-btn"); if (mb) mb.setAttribute("aria-expanded","true");
+  syncSidebarInert();
+}
+function syncSidebarInert() {
+  const sb = $("sidebar");
+  const mobileClosed = window.innerWidth <= 860 && !sb.classList.contains("open");
+  if ("inert" in sb) sb.inert = mobileClosed;
+}
+window.addEventListener("resize", syncSidebarInert);
 
 $("backdrop").addEventListener("click", closeSidebar);
+if ($("menu-btn")) $("menu-btn").addEventListener("click", openSidebar);
+if ($("sidebar-close")) $("sidebar-close").addEventListener("click", closeSidebar);
+syncSidebarInert();
 
 /* ---------- AI status (server-configured; no key in browser) ---------- */
 try { localStorage.removeItem("documind_llm"); } catch (e) {}
@@ -1754,12 +1875,13 @@ function setAiPills(text, on) {
   });
 }
 async function fetchHealthWithTimeout() {
-  /* v9.1: health must never hang the UI — 8s timeout, one retry. */
-  for (let attempt = 0; attempt < 2; attempt++) {
+  /* v10.1: health is informational only — 3s timeout, no retry,
+     Send/chat never wait on it. */
+  for (let attempt = 0; attempt < 1; attempt++) {
     const controller = ("AbortController" in window)
       ? new AbortController() : null;
     const timer = controller
-      ? setTimeout(() => controller.abort(), 8000) : null;
+      ? setTimeout(() => controller.abort(), 3000) : null;
     try {
       const res = await fetch("/api/health", controller
         ? { signal: controller.signal, cache: "no-store" }
@@ -1767,7 +1889,7 @@ async function fetchHealthWithTimeout() {
       if (!res.ok) throw new Error("health " + res.status);
       return await res.json();
     } catch (e) {
-      if (attempt === 1) throw e;
+      throw e;
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -1881,6 +2003,7 @@ function refreshCvButtons() {
 
 /* ---------- upload + OCR ---------- */
 function uploadStatus(text, ok) {
+  if (text) toast(text, ok);
   [$("upload-status"), $("composer-status")].forEach(n => {
     n.textContent = text;
     n.className = "status" + (ok === true ? " ok" : ok === false ? " err" : "");
@@ -1907,8 +2030,9 @@ async function postUpload(payload) {
     headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
     body: JSON.stringify(Object.assign({ session_id: sessionId }, payload))
   });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Upload failed.");
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = {}; }
+  if (!res.ok) throw new Error(data.error || ("Upload failed (HTTP " + res.status + ")."));
   return data;
 }
 async function afterUpload(filename, message) {
@@ -2042,9 +2166,12 @@ function pickFile(accept, pending) {
   fileInput.accept = accept;
   fileInput.click();
 }
-fileInput.addEventListener("change", () => {
-  handleFile(fileInput.files[0]);
+fileInput.addEventListener("cancel", () => { pendingAfterUpload = null; });
+fileInput.addEventListener("change", async () => {
+  const files = [...fileInput.files];
   fileInput.value = "";
+  if (!files.length) { pendingAfterUpload = null; return; }
+  for (const f of files) await handleFile(f);
 });
 /* Drag & drop anywhere, with a full-page overlay. */
 let dragDepth = 0;
@@ -2062,7 +2189,7 @@ document.addEventListener("drop", e => {
   e.preventDefault();
   dragDepth = 0;
   $("drop-overlay").classList.remove("show");
-  if (e.dataTransfer && e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  if (e.dataTransfer && e.dataTransfer.files.length) { const fs=[...e.dataTransfer.files]; (async()=>{ for (const f of fs) await handleFile(f); })(); }
 });
 $("paste-toggle").addEventListener("click", () => {
   $("paste-box").hidden = !$("paste-box").hidden;
@@ -2079,6 +2206,7 @@ $("paste-add").addEventListener("click", async () => {
   }
 });
 $("clear-docs").addEventListener("click", async () => {
+  if (!confirm("Remove all your uploaded documents?")) return;
   try {
     await fetch("/api/session/clear", {
       method: "POST", credentials: "same-origin",
@@ -2171,12 +2299,18 @@ function renderChatList() {
     row.appendChild(del);
     list.appendChild(row);
   });
-  $("chat-empty-note").hidden = chats.length > 0;
+  const shown = list.children.length;
+  const note = $("chat-empty-note");
+  note.hidden = shown > 0;
+  note.textContent = query
+    ? "No chats match \u201c" + query + "\u201d."
+    : "No chats yet — ask your first question below.";
   if (typeof renderProjects === "function") renderProjects();
   if (typeof renderRecent === "function") renderRecent();
 }
 function showEmpty(show) { $("empty").hidden = !show; }
 function renderTurns() {
+  if (asking) return; /* never detach a streaming answer */
   [...chatInner.querySelectorAll(".msg")].forEach(n => n.remove());
   const turns = historyTurns();
   showEmpty(!turns.length);
@@ -2209,6 +2343,7 @@ async function openChat(id) {
 }
 async function deleteChat(id) {
   const target = chats.find(c => c.id === id);
+  if (!confirm("Delete chat \u201c" + ((target && target.title) || "New chat") + "\u201d?")) return;
   if (currentUser && target && target.serverId) {
     try { await apiFetch("/api/chats/" + encodeURIComponent(target.serverId),
       { method: "DELETE" }); } catch (e) {}
@@ -2268,6 +2403,8 @@ EXAMPLES.forEach(t => {
 });
 function fillComposer(text) {
   showView("chat");
+  if (q.value.trim() && q.value.trim() !== text.trim() &&
+      !confirm("Replace your current draft with this template?")) return;
   q.value = text;
   autoGrow();
   updateSend();
@@ -2936,11 +3073,24 @@ async function askTeamOrCompare(question) {
 /* ---------- ask (SSE streaming, /api/ask fallback) ---------- */
 async function ask(question, sourceOverride, isRegenerate) {
   question = (question || "").trim();
-  if (!question || asking) return;
+  if (!question) return;
+  if (asking) { toast("Still answering — wait a moment, then send again."); return; }
+  try { await askInner(question, sourceOverride, isRegenerate); }
+  catch (e) { toast("Something went wrong: " + (e.message || e), false); }
+  finally {
+    asking = false;
+    sendBtn.title = "Send message (Enter)";
+    sendBtn.setAttribute("aria-label", "Send message");
+    updateSend();
+    announce("Answer ready");
+  }
+}
+async function askInner(question, sourceOverride, isRegenerate) {
   asking = true;
   showView("chat");
   const chatRecord = ensureChat();
-  if (currentUser && !chatRecord.serverId && !isRegenerate)
+  const privacyOn = localStorage.getItem("documind_privacy") === "1";
+  if (currentUser && !chatRecord.serverId && !isRegenerate && !privacyOn)
     await ensureServerChat(chatRecord, question);
   if (!isRegenerate) addUser(question);
   sendBtn.disabled = true;
@@ -3100,11 +3250,15 @@ form.addEventListener("submit", e => {
   e.preventDefault();
   const question = q.value.trim();
   if (!question) return;
+  if (asking) { toast("Still answering — your text is kept, send again in a moment."); return; }
   q.value = "";
   autoGrow();
   updateSend();
-  if (teamMode || compareMode) askTeamOrCompare(question);
-  else ask(question);
+  if (teamMode || compareMode) {
+    const run = askTeamOrCompare(question);
+    teamMode = false; compareMode = false; syncTeamCompareChips();
+    run.catch(()=>{});
+  } else ask(question);
 });
 function syncImagesState() {
   $("images-state").textContent = $("images").checked ? "on" : "off";
@@ -3159,10 +3313,10 @@ renderTurns();
 refreshSources();
 autoGrow();
 updateSend();
-q.focus();
+if (window.innerWidth > 860) q.focus();
 
 /* ---------- v4: search, panels, templates, discover, settings ---------- */
-$("settings-slot").appendChild(document.querySelector(".toolbar"));
+/* v10: answer toolbar stays in the composer where users expect it. */
 $("chat-search").addEventListener("input", renderChatList);
 $("view-all-history").addEventListener("click", () => {
   $("chat-search").value = "";
@@ -3199,7 +3353,7 @@ const TEMPLATES = {
   "cv-summary": () => uploads.length
     ? ask("Summarise my CV: education, experience, skills and projects",
           "__uploads__")
-    : fillComposer("Summarise my CV (upload it first with the + button)"),
+    : (() => { toast("Upload your CV first with the + button, then tap CV summary again."); pickFile(ACCEPT_ALL, "summarise"); })(),
   "job-match": () => fillComposer(
     "Match my CV to this job description: "),
   "explain": () => fillComposer("Explain simply: "),
@@ -3235,16 +3389,12 @@ document.querySelectorAll("[data-discover]").forEach(btn => {
   });
 });
 document.addEventListener("keydown", e => {
-  if (!(e.metaKey || e.ctrlKey)) return;
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+  if (!$("auth-modal").hidden) return;
   const key = e.key.toLowerCase();
-  if (key === "n") { e.preventDefault(); $("new-chat").click(); }
-  else if (key === "s") {
-    e.preventDefault();
-    $("sidebar").classList.add("open");
-    $("chat-search").focus();
-  }
-  else if (key === "t") { e.preventDefault(); showView("templates"); }
-  else if (key === "d") { e.preventDefault(); showView("templates"); }
+  if (key === "s") { e.preventDefault(); openSidebar(); $("chat-search").focus(); }
   else if (key === "g") { e.preventDefault(); showView("settings"); }
 });
 /* ---------- v6 dashboard: views, auth, server data ---------- */
@@ -3283,9 +3433,13 @@ function fmtDate(v) {
 }
 const VIEW_IDS = ["home", "chat", "documents", "knowledge", "templates",
                   "projects", "tools", "settings"];
-function showView(name) {
+function showView(name, opts) {
   if (!VIEW_IDS.includes(name)) name = "home";
   currentView = name;
+  closeMenus(null);
+  const sr = $("search-results"); if (sr) sr.hidden = true;
+  if (location.hash !== "#" + name)
+    history.replaceState(null, "", "#" + name);
   VIEW_IDS.forEach(v => {
     if (v === "chat") { $("chat").hidden = name !== "chat"; return; }
     const section = $("view-" + v);
@@ -3304,6 +3458,11 @@ function showView(name) {
   if (name === "projects") renderProjects();
   if (name === "settings") { renderMemory(); syncSettingsSourceOptions(); }
   if (name === "home") { renderRecent(); updateStatsUI(); }
+  if (!(opts && opts.noFocus)) {
+    const sec = name === "chat" ? null : $("view-" + name);
+    const h = sec && sec.querySelector(".view-title");
+    if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
+  }
 }
 document.querySelectorAll("[data-view]").forEach(btn =>
   btn.addEventListener("click", () => showView(btn.dataset.view)));
@@ -3589,7 +3748,7 @@ function renderDocumentsView() {
     del.title = currentUser && d.id !== undefined
       ? "Delete this document from your account"
       : "Clear session uploads (guest uploads are cleared together)";
-    del.setAttribute("aria-label", "Delete document: " + docName(d));
+    del.setAttribute("aria-label", currentUser && d.id !== undefined ? "Delete document: " + docName(d) : "Clear all session uploads");
     del.addEventListener("click", () => deleteDocument(d));
     row.appendChild(del);
     box.appendChild(row);
@@ -3701,6 +3860,10 @@ function renderMemory() {
     ? "Facts Documind-1B remembers about you in answers."
     : "Sign in to save facts Documind-1B should remember about you.";
   box.replaceChildren();
+  if (!memoryItems.length)
+    box.appendChild(el("p", "helper", currentUser
+      ? "Nothing remembered yet — add a fact below."
+      : "Sign in, then add facts to remember."));
   memoryItems.forEach(m => {
     const text = typeof m === "string" ? m
       : (m.content || m.text || m.fact || "");
@@ -3711,6 +3874,7 @@ function renderMemory() {
     del.title = "Forget this";
     del.setAttribute("aria-label", "Delete memory: " + text);
     del.addEventListener("click", async () => {
+      if (!confirm("Forget this memory?")) return;
       if (m && m.id !== undefined) {
         try {
           await apiFetch("/api/memory/" + encodeURIComponent(m.id),
@@ -3839,30 +4003,44 @@ async function ensureServerChat(chatRecord, question) {
   }
 }
 async function clearAllChats() {
+  if (!confirm("Delete all chats? This cannot be undone.")) return;
+  let failed = 0;
   if (currentUser) {
     const ids = chats.filter(c => c.serverId).map(c => c.serverId);
-    await Promise.all(ids.map(id =>
-      apiFetch("/api/chats/" + encodeURIComponent(id), { method: "DELETE" })
-        .catch(() => {})));
+    const results = await Promise.allSettled(ids.map(id =>
+      apiFetch("/api/chats/" + encodeURIComponent(id), { method: "DELETE" })));
+    failed = results.filter(r => r.status === "rejected").length;
   }
   chats = [];
   activeChatId = null;
+  try {
+    localStorage.removeItem("documind_chats");
+    localStorage.removeItem("documind_active_chat");
+  } catch (e) {}
   saveChats();
   renderChatList();
   renderTurns();
   refreshStats();
-  uploadStatus("All chats cleared.", true);
+  uploadStatus(failed
+    ? "Chats cleared here, but " + failed + " server chat(s) could not be deleted."
+    : "All chats cleared.", !failed);
 }
 
 /* ---------- auth ---------- */
 let authMode = "login";
+let authReturnFocus = null;
 function openAuth(mode) {
+  authReturnFocus = document.activeElement;
   setAuthMode(mode || "login");
   $("auth-error").textContent = "";
   $("auth-modal").hidden = false;
-  $("auth-email").focus();
+  (mode === "signup" ? $("auth-name") : $("auth-email")).focus();
 }
-function closeAuth() { $("auth-modal").hidden = true; }
+function closeAuth() {
+  $("auth-modal").hidden = true;
+  $("auth-password").value = "";
+  if (authReturnFocus && authReturnFocus.focus) authReturnFocus.focus();
+}
 function setAuthMode(mode) {
   authMode = mode;
   const signup = mode === "signup";
@@ -3876,6 +4054,16 @@ function setAuthMode(mode) {
 $("auth-tab-login").addEventListener("click", () => setAuthMode("login"));
 $("auth-tab-signup").addEventListener("click", () => setAuthMode("signup"));
 $("auth-close").addEventListener("click", closeAuth);
+$("auth-modal").addEventListener("keydown", e => {
+  if (e.key !== "Tab") return;
+  const focusables = [...$("auth-modal").querySelectorAll(
+    "button:not([disabled]), input:not([hidden])")]
+    .filter(n => n.offsetParent !== null);
+  if (!focusables.length) return;
+  const first = focusables[0], last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 $("auth-modal").addEventListener("click", e => {
   if (e.target === $("auth-modal")) closeAuth();
 });
@@ -4100,14 +4288,22 @@ function citationGraph(citations, det) {
   });
   return svg;
 }
-async function toolPost(path, payload, outId, render) {
+async function toolPost(path, payload, outId, render, btn) {
   const out = $(outId);
+  const vals = Object.values(payload || {}).filter(v => typeof v === "string");
+  if (vals.length && vals.every(v => !v.trim())) {
+    out.textContent = "Paste some text first, then run this tool.";
+    toast("Paste some text first.", false);
+    return;
+  }
+  if (btn) btn.disabled = true;
   out.textContent = "Working…";
   try {
     const data = await apiFetch(path, {
       method: "POST", body: JSON.stringify(payload) });
     render(data, out);
-  } catch (e) { out.textContent = "Error: " + e.message; }
+  } catch (e) { out.textContent = "Error: " + (e.message || "request failed"); }
+  finally { if (btn) btn.disabled = false; }
 }
 function lines(title, items) {
   return items && items.length
@@ -4237,13 +4433,15 @@ $("team-btn").addEventListener("click", () => {
   const task = $("team-task").value.trim();
   if (!task) { $("team-out").textContent = "Enter a task first."; return; }
   teamMode = true; compareMode = false; syncTeamCompareChips();
-  askTeamOrCompare(task);
+  askTeamOrCompare(task).finally(() => {
+    teamMode = false; syncTeamCompareChips(); });
 });
 $("compare-btn").addEventListener("click", () => {
   const question = $("compare-q").value.trim();
   if (!question) { $("compare-out").textContent = "Enter a question first."; return; }
   compareMode = true; teamMode = false; syncTeamCompareChips();
-  askTeamOrCompare(question);
+  askTeamOrCompare(question).finally(() => {
+    compareMode = false; syncTeamCompareChips(); });
 });
 $("timeline-btn").addEventListener("click", async () => {
   const out = $("timeline-out");
@@ -4286,6 +4484,8 @@ $("timeline-btn").addEventListener("click", async () => {
   });
   /* voice input via browser SpeechRecognition when available */
   const mic = $("mic-btn");
+  const voiceChip = $("chip-voice");
+  if (voiceChip && mic) voiceChip.addEventListener("click", () => mic.click());
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (mic && !SR) {
     mic.disabled = true;
@@ -4326,6 +4526,10 @@ syncModelRadios();
 syncImagesState();
 showView("home");
 initAuth();
+(function initHashView() {
+  const h = (location.hash || "").replace("#", "");
+  if (VIEW_IDS.includes(h) && h !== "home") showView(h, { noFocus: true });
+})();
 
 </script>
 </body>

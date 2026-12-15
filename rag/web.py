@@ -61,6 +61,7 @@ import base64
 import binascii
 import gzip
 import hashlib
+import hmac
 import html
 import json
 import os
@@ -163,6 +164,7 @@ from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
 from .uploads import (
     IMAGE_SUFFIXES,
+    SUPPORTED_SUFFIXES,
     MAX_TEXT_CHARS,
     MAX_UPLOAD_BYTES,
     SessionStore,
@@ -424,8 +426,13 @@ class RagWebApp:
         # retriever: user_id -> signature tuple (see _ensure_user_docs).
         self._loaded_docs: dict[object, tuple] = {}
         self._loaded_docs_lock = threading.Lock()
-        # Cached DB ping for health (never blocks health for long).
-        self._db_ping: tuple[float, bool] = (0.0, False)
+        # Cached DB ping for health. v10.1: health NEVER blocks on
+        # the DB — ping runs in a background thread, health waits at
+        # most 0.25s for a fresh result and otherwise returns the
+        # cached status ("unknown" before the first ping lands).
+        self._db_ping: tuple[float, bool | None] = (0.0, None)
+        self._db_ping_lock = threading.Lock()
+        self._db_ping_thread: threading.Thread | None = None
         # Small response cache: repeated questions (example chips,
         # regenerate) answer instantly.
         self._cache: dict[str, tuple[float, dict]] = {}
@@ -450,28 +457,59 @@ class RagWebApp:
     # -- read endpoints ----------------------------------------------------
 
     def _db_status(self) -> str:
+        """Instant DB status for /api/health (v10.1).
+
+        A slow/hung DB (e.g. Supabase ping with a 10s socket
+        timeout) must never hang health or the UI. The ping runs
+        in a daemon thread; health waits <=0.25s for a fresh
+        result (fast DBs still report ok/unavailable immediately)
+        and otherwise returns the cached value, or "unknown"
+        before the first ping completes. No external network call
+        is made on the health request path itself.
+        """
         if self.db is None:
             return "not_configured"
         now = time.time()
-        checked_at, ok = self._db_ping
-        if now - checked_at > 30:
-            ok = self.db.ping()
-            self._db_ping = (now, ok)
+        with self._db_ping_lock:
+            checked_at, ok = self._db_ping
+            thread = self._db_ping_thread
+            if now - checked_at <= 30 and ok is not None:
+                return "ok" if ok else "unavailable"
+            if thread is None or not thread.is_alive():
+                def _ping() -> None:
+                    try:
+                        result = bool(self.db.ping())
+                    except Exception:
+                        result = False
+                    with self._db_ping_lock:
+                        self._db_ping = (time.time(), result)
+                thread = threading.Thread(
+                    target=_ping, name="db-health-ping", daemon=True)
+                self._db_ping_thread = thread
+                thread.start()
+        thread.join(timeout=0.25)
+        with self._db_ping_lock:
+            _checked_at, ok = self._db_ping
+        if ok is None:
+            return "unknown"
         return "ok" if ok else "unavailable"
 
     def health(self) -> dict:
+        # v10.1: instant — env/state reads only, DB status cached/
+        # background-pinged, no provider/network probes.
         db_kind = self.db.kind if self.db is not None else "none"
+        ai = ai_status()
+        img = image_status()
         return {
             "status": "ok",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
-            "sources": self._sources,
             "features": {
                 "model": MODEL_NAME,
                 # ai_configured + ai_status + last_ai_error (category
                 # only) + ai_model in use — never the key.
-                **ai_status(),
+                **ai,
                 "upload": True,
                 "ocr": "browser",
                 "images": True,
@@ -488,15 +526,15 @@ class RagWebApp:
                 "memory": self.db is not None,
                 "image_generation": image_generation_configured(),
                 # Provider/model names only — never the key.
-                "image_generation_provider": image_status()["provider"],
-                "image_generation_model": image_status()["model"],
+                "image_generation_provider": img["provider"],
+                "image_generation_model": img["model"],
                 # v7.1 slug chain diagnostics (names only, no key).
                 "image_generation_working_model":
-                    image_status()["working_model"],
+                    img["working_model"],
                 "image_generation_attempted_models":
-                    image_status()["attempted_models"],
+                    img["attempted_models"],
                 "image_generation_candidate_models":
-                    image_status()["candidate_models"],
+                    img["candidate_models"],
                 # VisionMind-1B agent + its current engine (honest
                 # disclosure; engine swaps via env, brand stays).
                 "visionmind": VISIONMIND_NAME,
@@ -524,15 +562,16 @@ class RagWebApp:
                 # is a separate paid API, not NVIDIA NIM) and the
                 # Decider Decision Engine status. Names only.
                 **research_status(fallback_engine=(
-                    f"server-ai:{ai_status()['ai_model']}+retrieval"
-                    if ai_status()["ai_configured"] else None)),
+                    f"server-ai:{ai['ai_model']}+retrieval"
+                    if ai["ai_configured"] else None)),
                 **decider_status(),
                 "smart_suggestions": True,
                 "backend_sources_hidden": True,
+                "health_instant": True,
                 "visionmind_engine": (
-                    f'{image_status()["provider"]}:'
-                    f'{image_status()["working_model"] or image_status()["model"]}'
-                    if image_status()["configured"] else None
+                    f'{img["provider"]}:'
+                    f'{img["working_model"] or img["model"]}'
+                    if img["configured"] else None
                 ),
             },
         }
@@ -574,6 +613,8 @@ class RagWebApp:
         suffix = Path(filename).suffix.lower()
         text = payload.get("text")
         if isinstance(text, str) and text.strip():
+            if suffix not in SUPPORTED_SUFFIXES:
+                return 400, {"error": f"Unsupported file type '{suffix or filename}'."}
             if len(text) > MAX_TEXT_CHARS:
                 return 400, {"error": "Text is too large (max 2M characters)."}
             extracted = text.strip()
@@ -1203,6 +1244,8 @@ class RagWebApp:
             or self.retriever
 
         source = payload.get("source") or None
+        if source is not None and not isinstance(source, str):
+            return None, (400, {"error": "Field 'source' must be a string."})
         allowed_sources: set[str] | None = None
         threshold = CONFIDENCE_THRESHOLD
         if source == UPLOADS_SOURCE:
@@ -1761,12 +1804,8 @@ class RagWebApp:
                     return doc.get("filename") or "Document", \
                         doc.get("text") or "", None
             return None, None, (404, {"error": "Document not found."})
-        source = payload.get("source")
-        if isinstance(source, str) and source in self._sources:
-            chunks = [c for c in self.retriever.chunks
-                      if c.source == source]
-            title = chunks[0].title if chunks else source
-            return title, "\n".join(c.text for c in chunks), None
+        # v10: built-in corpus files are never extractable via
+        # tools — only the user's own text/documents.
         return None, None, (400, {
             "error": "Provide 'text' or 'document_id'."})
 
@@ -1800,7 +1839,8 @@ class RagWebApp:
         """Agent Team: Documind-1B copy -> VisionMind-1B image."""
         if not isinstance(payload, dict):
             return 400, {"error": "Request body must be a JSON object."}
-        topic = str(payload.get("topic") or "").strip()
+        topic = payload.get("topic") if isinstance(payload.get("topic"), str) else ""
+        topic = topic.strip()
         text = str(payload.get("text") or "")
         if not topic and not text.strip():
             return 400, {"error": "Provide 'topic' or 'text'."}
@@ -1860,8 +1900,8 @@ class RagWebApp:
         """
         if not isinstance(payload, dict):
             return 400, {"error": "Request body must be a JSON object."}
-        task = str(payload.get("task") or payload.get("question")
-                   or "").strip()
+        _task = payload.get("task") or payload.get("question")
+        task = _task.strip() if isinstance(_task, str) else ""
         if not task:
             return 400, {"error": "Field 'task' is required."}
         if len(task) > MAX_QUESTION_CHARS:
@@ -1933,13 +1973,19 @@ class RagWebApp:
         """Same question, agents side by side (Compare mode)."""
         if not isinstance(payload, dict):
             return 400, {"error": "Request body must be a JSON object."}
-        question = str(payload.get("question") or "").strip()
+        question = payload.get("question")
+        question = question.strip() if isinstance(question, str) else ""
         if not question:
             return 400, {"error": "Field 'question' is required."}
         if len(question) > MAX_QUESTION_CHARS:
             return 400, {"error": "Question is too long."}
-        requested = payload.get("agents") or [
-            MODEL_ID, RESEARCHMIND_ID]
+        requested = payload.get("agents")
+        if requested is None:
+            requested = [MODEL_ID, RESEARCHMIND_ID]
+        elif isinstance(requested, str):
+            requested = [requested]
+        elif not isinstance(requested, list):
+            return 400, {"error": "Field 'agents' must be a list."}
         allowed = {MODEL_ID: MODEL_NAME, CODEMIND_ID: CODEMIND_NAME,
                    VISIONMIND_ID: VISIONMIND_NAME,
                    RESEARCHMIND_ID: RESEARCHMIND_NAME}
@@ -1971,7 +2017,8 @@ class RagWebApp:
             return 400, {"error": "Field 'format' must be "
                                   "markdown, pdf or share_card."}
         question = str(payload.get("question") or "").strip()[:500]
-        answer = str(payload.get("answer") or "").strip()
+        answer = payload.get("answer")
+        answer = answer.strip() if isinstance(answer, str) else ""
         if not answer:
             return 400, {"error": "Field 'answer' is required."}
         if len(answer) > 50_000:
@@ -2038,7 +2085,8 @@ class RagWebApp:
             return 503, {"error": "WhatsApp webhook not configured "
                                   "(set WHATSAPP_VERIFY_TOKEN)."}
         if query.get("hub.mode") == "subscribe" and \
-                query.get("hub.verify_token") == token:
+                hmac.compare_digest(
+                    str(query.get("hub.verify_token") or ""), token):
             return 200, {"challenge": query.get("hub.challenge") or ""}
         return 403, {"error": "Verification failed."}
 
@@ -2055,8 +2103,6 @@ class RagWebApp:
             and os.environ.get("WHATSAPP_PHONE_NUMBER_ID"))
         return 200, {
             "received": len(messages),
-            "messages": [{"from": m["from"], "text": m["text"]}
-                         for m in messages],
             "reply_configured": configured,
             "note": ("Reply sending configured." if configured else
                      "Stub: messages received; reply sending needs "
@@ -2619,7 +2665,7 @@ class RagWebApp:
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/6.0"
+        server_version = "DocuMindAI/10.0"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
@@ -2632,6 +2678,10 @@ def make_handler(app: RagWebApp):
         def _security_headers(self) -> None:
             for name, value in SECURITY_HEADERS.items():
                 self.send_header(name, value)
+            if self._is_https():
+                self.send_header(
+                    "Strict-Transport-Security",
+                    "max-age=31536000; includeSubDomains")
             # Same-origin only: no Access-Control-Allow-Origin is
             # ever emitted, so cross-origin browser reads are blocked
             # by the browser's same-origin policy.
@@ -2664,9 +2714,11 @@ def make_handler(app: RagWebApp):
             # for rate-limit bucketing. Spoofing it only evades the
             # spoofer's own limit; it grants no access.
             forwarded = self.headers.get("X-Forwarded-For") or ""
-            first = forwarded.split(",")[0].strip()
-            if first and re.fullmatch(r"[0-9A-Fa-f:.]{3,45}", first):
-                return first
+            # Last entry is appended by the trusted proxy; the
+            # first is client-supplied and spoofable (rate limits).
+            last = forwarded.split(",")[-1].strip()
+            if last and re.fullmatch(r"[0-9A-Fa-f:.]{3,45}", last):
+                return last
             return self.client_address[0] if self.client_address else "unknown"
 
         def _rate_limited(self, bucket: str | None = None) -> bool:
@@ -2790,7 +2842,10 @@ def make_handler(app: RagWebApp):
         # -- routes ------------------------------------------------------
 
         def do_GET(self):  # noqa: N802 - stdlib handler API
-            if self._rate_limited():
+            # v10.1: health bypasses rate limiting — it is instant
+            # and must always answer (Render checks + UI pill).
+            if urlparse(self.path).path != "/api/health" \
+                    and self._rate_limited():
                 return
             try:
                 self._handle_get()
@@ -2810,7 +2865,7 @@ def make_handler(app: RagWebApp):
                     body = gzip.compress(body, compresslevel=6)
                     self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Cache-Control", "no-store")
                 self._security_headers()
                 self.end_headers()
                 if self.command != "HEAD":
@@ -2873,7 +2928,8 @@ def make_handler(app: RagWebApp):
                     self.send_header("Content-Length", str(len(raw)))
                     self._security_headers()
                     self.end_headers()
-                    self.wfile.write(raw)
+                    if self.command != "HEAD":
+                        self.wfile.write(raw)
                 else:
                     self._send_json(status, body)
                 return
@@ -2931,6 +2987,8 @@ def make_handler(app: RagWebApp):
         def _method_not_allowed(self) -> None:
             # Includes OPTIONS: same-origin only, so no CORS
             # preflight is ever granted.
+            if self._rate_limited():
+                return
             self._send_json(
                 405, {"error": "Method not allowed."},
                 {"Allow": "GET, HEAD, POST, DELETE"},
@@ -2944,7 +3002,10 @@ def make_handler(app: RagWebApp):
             path = urlparse(self.path).path
             bucket = (
                 "ask" if path in ("/api/ask", "/api/ask/stream",
-                                  "/api/team", "/api/compare")
+                                  "/api/team", "/api/compare",
+                                  "/api/poster", "/api/xray",
+                                  "/api/cv-match", "/api/exam",
+                                  "/api/export")
                 else "upload" if path == "/api/upload"
                 else "auth" if path in ("/api/auth/signup",
                                         "/api/auth/login")
@@ -3037,7 +3098,7 @@ def make_handler(app: RagWebApp):
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Accel-Buffering", "no")
                 self._security_headers()
                 self.end_headers()
@@ -3117,6 +3178,8 @@ def serve(
     port: int = 8000,
 ) -> None:
     app = RagWebApp.from_directories(corpus, datasets)
+    ThreadingHTTPServer.daemon_threads = True
+    ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer((host, port), make_handler(app))
     health = app.health()
     print(

@@ -341,11 +341,24 @@ def parse_whatsapp_payload(payload: dict) -> list[dict]:
     messages = []
     if not isinstance(payload, dict):
         return messages
-    for entry in payload.get("entry") or []:
-        for change in (entry or {}).get("changes") or []:
-            value = (change or {}).get("value") or {}
-            for msg in value.get("messages") or []:
-                text = ((msg.get("text") or {}).get("body") or "")
+    entries = payload.get("entry")
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        changes = entry.get("changes")
+        for change in changes if isinstance(changes, list) else []:
+            if not isinstance(change, dict):
+                continue
+            value = change.get("value")
+            if not isinstance(value, dict):
+                continue
+            msgs = value.get("messages")
+            for msg in msgs if isinstance(msgs, list) else []:
+                if not isinstance(msg, dict):
+                    continue
+                text_obj = msg.get("text")
+                text = (text_obj.get("body") or ""
+                        if isinstance(text_obj, dict) else "")
                 if text:
                     messages.append({
                         "from": str(msg.get("from") or ""),
@@ -675,9 +688,9 @@ def export_share_card(question: str, answer: str, *,
                       trust: dict | None = None) -> str:
     """Self-contained HTML share card (inline CSS, escaped text)."""
     import html as _html
-    q = _html.escape(question.strip()[:200])
-    body = _html.escape((answer or "").strip()[:1200])
-    summary = _html.escape((trust or {}).get("summary", ""))
+    q = _html.escape(str(question or "").strip()[:200])
+    body = _html.escape(str(answer or "").strip()[:1200])
+    summary = _html.escape(str((trust or {}).get("summary") or ""))
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,"

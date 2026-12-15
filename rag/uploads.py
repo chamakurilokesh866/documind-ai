@@ -62,7 +62,11 @@ class UploadError(ValueError):
 
 
 def valid_session_id(session_id: object) -> bool:
-    return isinstance(session_id, str) and bool(_SESSION_ID_RE.match(session_id))
+    # v10 P0: "user-<id>" is the internal signed-in namespace; a
+    # guest must never claim it to read/plant/clear user documents.
+    return (isinstance(session_id, str)
+            and bool(_SESSION_ID_RE.match(session_id))
+            and not session_id.lower().startswith("user-"))
 
 
 def safe_filename(filename: object) -> str:
