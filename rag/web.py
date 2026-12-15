@@ -62,6 +62,7 @@ import gzip
 import hashlib
 import html
 import json
+import os
 import re
 import threading
 import time
@@ -107,12 +108,23 @@ from .imagegen import (
     image_generation_configured,
     image_status,
 )
+from .features import (
+    cv_job_match,
+    detect_language,
+    document_xray,
+    exam_cards,
+    parse_whatsapp_payload,
+    poster_copy,
+    truth_score,
+)
 from .router import AI_LABELS, classify, resolve_agent
 from .text import tokenize
 from .images import search_images, wants_images
 from .model import (
     CODEMIND_ID,
     CODEMIND_NAME,
+    VISIONMIND_ID,
+    VISIONMIND_NAME,
     COMING_SOON_MODELS,
     MODEL_ID,
     MODEL_NAME,
@@ -231,8 +243,9 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
 
     Missing model defaults to Documind-1B (back-compat). Available
     (case-insensitive): ``auto`` (router picks Documind-1B or the
-    CodeMind-1B coding agent per message), ``documind-1b`` and
-    ``codemind-1b``; ``mode`` is accepted as an alias field. 2B/3B
+    CodeMind-1B for coding, VisionMind-1B for image generation),
+    ``documind-1b``, ``codemind-1b`` and ``visionmind-1b``;
+    ``mode`` is accepted as an alias field. 2B/3B
     are "coming soon" (HTTP 400, friendly JSON); anything else is
     an unknown-model 400.
     """
@@ -244,11 +257,12 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
     if not isinstance(raw, str) or not raw.strip():
         return None, (400, {
             "error": f"Unknown model. Available: auto, {MODEL_NAME} ({MODEL_ID}), "
-                f"{CODEMIND_NAME} ({CODEMIND_ID}).",
+                f"{CODEMIND_NAME} ({CODEMIND_ID}), "
+                f"{VISIONMIND_NAME} ({VISIONMIND_ID}).",
             "code": "unknown_model",
         })
     model_id = raw.strip().lower()
-    if model_id in ("auto", MODEL_ID, CODEMIND_ID):
+    if model_id in ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID):
         return model_id, None
     if model_id in COMING_SOON_MODELS:
         name = COMING_SOON_MODELS[model_id]
@@ -264,7 +278,8 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
         "error": (
             f"Unknown model '{raw.strip()[:64]}'. "
             f"Available: auto, {MODEL_NAME} ({MODEL_ID}), "
-            f"{CODEMIND_NAME} ({CODEMIND_ID})."
+            f"{CODEMIND_NAME} ({CODEMIND_ID}), "
+            f"{VISIONMIND_NAME} ({VISIONMIND_ID})."
         ),
         "code": "unknown_model",
     })
@@ -429,7 +444,7 @@ class RagWebApp:
                 "ocr": "browser",
                 "images": True,
                 "auto_routing": True,
-                "agents": ["auto", MODEL_NAME, CODEMIND_NAME],
+                "agents": ["auto", MODEL_NAME, CODEMIND_NAME, VISIONMIND_NAME],
                 "auto_switch": True,
                 "coding": True,
                 "conversation": True,
@@ -439,6 +454,30 @@ class RagWebApp:
                 "auth": self.db is not None,
                 "memory": self.db is not None,
                 "image_generation": image_generation_configured(),
+                # Provider/model names only — never the key.
+                "image_generation_provider": image_status()["provider"],
+                "image_generation_model": image_status()["model"],
+                # VisionMind-1B agent + its current engine (honest
+                # disclosure; engine swaps via env, brand stays).
+                "visionmind": VISIONMIND_NAME,
+                "truth_score": True,
+                "document_xray": True,
+                "cv_job_match": True,
+                "exam_mode": True,
+                "agent_team_poster": True,
+                "memory_timeline": True,
+                "citation_graph": True,
+                "languages": ["en", "de", "te"],
+                "privacy_mode": True,
+                # WhatsApp is a webhook stub until Meta setup is
+                # done by the owner (see README) — never faked.
+                "whatsapp_webhook": bool(
+                    os.environ.get("WHATSAPP_VERIFY_TOKEN")),
+                "visionmind_engine": (
+                    f'{image_status()["provider"]}:'
+                    f'{image_status()["model"]}'
+                    if image_status()["configured"] else None
+                ),
             },
         }
 
@@ -1030,6 +1069,15 @@ class RagWebApp:
         """
         if not isinstance(payload, dict):
             return None, (400, {"error": "Request body must be a JSON object."})
+        # Offline Privacy Mode: local-only guest flow — no DB
+        # persistence, no memory, even when signed in.
+        privacy_mode = payload.get("privacy_mode") is True
+        if privacy_mode:
+            user = None
+        reply_language = payload.get("reply_language")
+        if reply_language not in (None, "auto", "en", "de", "te"):
+            return None, (400, {
+                "error": "Field 'reply_language' must be auto/en/de/te."})
         model_id, model_error = validate_model(payload)
         if model_error:
             return None, model_error
@@ -1060,7 +1108,7 @@ class RagWebApp:
                 if content.strip():
                     clean_history.append({"role": turn["role"], "content": content})
 
-        chat_id = payload.get("chat_id")
+        chat_id = None if privacy_mode else payload.get("chat_id")
         chat = None
         if chat_id is not None:
             if user is None or self.db is None:
@@ -1128,6 +1176,36 @@ class RagWebApp:
             question, has_uploads=bool(uploads),
             has_history=bool(clean_history),
         )
+        detected = detect_language(question)
+        if reply_language in ("en", "de", "te"):
+            route.language = reply_language
+        elif detected == "te":
+            route.language = "te"
+        # VisionMind-1B manual mode is image-only: a plain
+        # description ("a cat in Berlin") is an image prompt;
+        # questions/coding/chat redirect to the other agents.
+        visionmind_redirect = False
+        if model_id == VISIONMIND_ID and route.intent != "image_generate":
+            lowered_q = question.strip().lower()
+            question_like = (
+                lowered_q.endswith("?")
+                or lowered_q.split(" ", 1)[0] in (
+                    "what", "why", "how", "when", "where", "who",
+                    "which", "can", "could", "is", "are", "do",
+                    "does", "was", "were", "wie", "was", "warum",
+                    "wann", "wo", "wer",
+                )
+                or route.intent in (
+                    "coding", "greeting", "thanks", "help",
+                    "conversation", "cv",
+                )
+            )
+            if question_like:
+                visionmind_redirect = True
+            else:
+                route.intent = "image_generate"
+                route.image_prompt = question.strip()
+                route.wants_images = False
         auto_routed = False
         if source is None and allowed_sources is None and route.sources:
             picked: set[str] = set()
@@ -1187,7 +1265,8 @@ class RagWebApp:
                  "all_memories": []}
         direct_answer = None
         memory_text = extract_memory(question)
-        if model_id != CODEMIND_ID and route.intent != "image_generate":
+        if model_id not in (CODEMIND_ID, VISIONMIND_ID) \
+                and route.intent != "image_generate":
             if memory_text and user is not None and self.db is not None:
                 try:
                     self.db.create_memory(user["id"], memory_text)
@@ -1213,7 +1292,8 @@ class RagWebApp:
                 return None, self._db_error_response(exc)
             if memory_saved and memory_saved not in saved["memory_used"]:
                 saved["memory_used"] = [memory_saved] + saved["memory_used"]
-            if direct_answer is None and model_id != CODEMIND_ID:
+            if direct_answer is None and model_id not in (
+                        CODEMIND_ID, VISIONMIND_ID):
                 lowered = question.lower()
                 if any(phrase in lowered for phrase in _RECALL_PHRASES):
                     relevant = saved["memory_used"] or saved["all_memories"][:5]
@@ -1229,6 +1309,13 @@ class RagWebApp:
                             "\"remember that ...\" and I'll keep it in "
                             "your dashboard."
                         )
+        if visionmind_redirect and direct_answer is None:
+            direct_answer = (
+                "I'm VisionMind-1B, I only generate images — "
+                "describe the picture you want (for example: "
+                "\"a cat in Berlin at sunset\"), or switch to "
+                "Documind-1B for questions and CodeMind-1B for coding."
+            )
         return {
             "model": active_agent,
             "agent_mode": model_id,
@@ -1256,6 +1343,8 @@ class RagWebApp:
             "context_used": saved["context_used"],
             "memory_saved": memory_saved,
             "direct_answer": direct_answer,
+            "privacy_mode": privacy_mode,
+            "reply_language": route.language,
         }, None
 
     def _cache_key(self, prep: dict) -> str:
@@ -1278,10 +1367,12 @@ class RagWebApp:
         data = answer.to_dict()
         body = data["answer"].split("\n\nSources:")[0].strip()
         return {
-            "model": data.get("active_agent") or prep["active_agent"],
-            "active_agent": data.get("active_agent") or prep["active_agent"],
-            "agent_mode": data.get("agent_mode") or prep["agent_mode"],
-            "auto_switched": bool(data.get("auto_switched")),
+            # Prep routing is authoritative for the agent identity
+            # (Answer defaults to Documind-1B).
+            "model": prep["active_agent"],
+            "active_agent": prep["active_agent"],
+            "agent_mode": prep["agent_mode"],
+            "auto_switched": bool(prep["auto_switched"]),
             "question": prep["question"],
             "answer": body,
             "answer_full": data["answer"],
@@ -1308,6 +1399,13 @@ class RagWebApp:
             "generated_images": prep.get("generated_images") or [],
             "image_generation": prep.get("image_generation")
                 or image_status(),
+            "truth_score": truth_score(
+                mode=data["mode"], confidence=data["confidence"],
+                citations=data["citations"],
+                abstained=data["abstained"], answer=body,
+                sources_used=data.get("sources_used") or []),
+            "privacy_mode": bool(prep.get("privacy_mode")),
+            "reply_language": prep.get("reply_language"),
         }
 
     def _widen_if_needed(self, prep: dict) -> None:
@@ -1332,6 +1430,150 @@ class RagWebApp:
         if not results or confidence < prep["threshold"]:
             prep["allowed_sources"] = None
             prep["auto_routed"] = False
+
+
+    # -- v7 tools ----------------------------------------------------
+
+    def _resolve_doc_text(self, user, payload, text_field="text"):
+        """(title, text, error) from pasted text, a saved document
+        id, a built-in source name, or the session uploads."""
+        if not isinstance(payload, dict):
+            return None, None, (400, {
+                "error": "Request body must be a JSON object."})
+        text = payload.get(text_field)
+        if isinstance(text, str) and text.strip():
+            return str(payload.get("title") or "Document")[:120], \
+                text[:200_000], None
+        document_id = payload.get("document_id")
+        if document_id is not None:
+            if user is None or self.db is None:
+                return None, None, (401, {
+                    "error": "Sign in to use saved documents.",
+                    "code": "auth_required"})
+            try:
+                docs = self.db.list_documents(
+                    user["id"], include_text=True)
+            except DbError as exc:
+                return None, None, self._db_error_response(exc)
+            for doc in docs:
+                if str(doc["id"]) == str(document_id):
+                    return doc.get("filename") or "Document", \
+                        doc.get("text") or "", None
+            return None, None, (404, {"error": "Document not found."})
+        source = payload.get("source")
+        if isinstance(source, str) and source in self._sources:
+            chunks = [c for c in self.retriever.chunks
+                      if c.source == source]
+            title = chunks[0].title if chunks else source
+            return title, "\n".join(c.text for c in chunks), None
+        return None, None, (400, {
+            "error": "Provide 'text', 'document_id' or a built-in "
+                     "'source'."})
+
+    def xray(self, user, payload):
+        title, text, error = self._resolve_doc_text(user, payload)
+        if error:
+            return error
+        return 200, {"xray": document_xray(title, text)}
+
+    def cv_match(self, user, payload):
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        job = payload.get("job_text")
+        if not isinstance(job, str) or not job.strip():
+            return 400, {"error": "Field 'job_text' is required."}
+        title, cv_text, error = self._resolve_doc_text(
+            user, payload, text_field="cv_text")
+        if error:
+            return error
+        result = cv_job_match(cv_text, job[:50_000])
+        result["cv_title"] = title
+        return 200, {"match": result}
+
+    def exam(self, user, payload):
+        title, text, error = self._resolve_doc_text(user, payload)
+        if error:
+            return error
+        return 200, {"exam": exam_cards(title, text)}
+
+    def poster(self, user, payload):
+        """Agent Team: Documind-1B copy -> VisionMind-1B image."""
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        topic = str(payload.get("topic") or "").strip()
+        text = str(payload.get("text") or "")
+        if not topic and not text.strip():
+            return 400, {"error": "Provide 'topic' or 'text'."}
+        copy = poster_copy(topic or "DocuMind AI", text)
+        image, image_error = None, None
+        try:
+            image = generate_image(copy["image_prompt"])
+        except ImageGenError as exc:
+            image_error = exc.category
+        return 200, {"poster": {
+            **copy, "image": image, "image_error": image_error,
+            "agents": ["Documind-1B", "VisionMind-1B"],
+        }}
+
+    def timeline(self, user):
+        """Memory Timeline: memories/chats/documents, chronological."""
+        if user is None:
+            return 200, {"events": [], "note":
+                         "Sign in to see your memory timeline."}
+        error = self._require_db()
+        if error:
+            return error
+        try:
+            memories = self.db.list_memories(user["id"])
+            chats = self.db.list_chats(user["id"])
+            documents = self.db.list_documents(user["id"])
+        except DbError as exc:
+            return self._db_error_response(exc)
+        events = (
+            [{"kind": "memory", "title": m["text"],
+              "created_at": m.get("created_at")} for m in memories]
+            + [{"kind": "chat",
+                "title": c.get("title") or "New chat",
+                "created_at": c.get("created_at")} for c in chats]
+            + [{"kind": "document",
+                "title": d.get("filename") or "Document",
+                "created_at": d.get("created_at")} for d in documents]
+        )
+        events.sort(key=lambda e: str(e["created_at"] or ""),
+                    reverse=True)
+        return 200, {"events": events[:200]}
+
+    def whatsapp_verify(self, query: dict):
+        """Meta webhook verification (hub.challenge handshake)."""
+        token = os.environ.get("WHATSAPP_VERIFY_TOKEN") or ""
+        if not token:
+            return 503, {"error": "WhatsApp webhook not configured "
+                                  "(set WHATSAPP_VERIFY_TOKEN)."}
+        if query.get("hub.mode") == "subscribe" and \
+                query.get("hub.verify_token") == token:
+            return 200, {"challenge": query.get("hub.challenge") or ""}
+        return 403, {"error": "Verification failed."}
+
+    def whatsapp_webhook(self, payload):
+        """Receive WhatsApp messages (stub: parse + acknowledge).
+
+        Sending replies needs WHATSAPP_ACCESS_TOKEN +
+        WHATSAPP_PHONE_NUMBER_ID and a Meta app — documented in
+        README, never claimed as connected until configured.
+        """
+        messages = parse_whatsapp_payload(payload)
+        configured = bool(
+            os.environ.get("WHATSAPP_ACCESS_TOKEN")
+            and os.environ.get("WHATSAPP_PHONE_NUMBER_ID"))
+        return 200, {
+            "received": len(messages),
+            "messages": [{"from": m["from"], "text": m["text"]}
+                         for m in messages],
+            "reply_configured": configured,
+            "note": ("Reply sending configured." if configured else
+                     "Stub: messages received; reply sending needs "
+                     "Meta WhatsApp setup (see README)."),
+        }
 
     def _persist_chat(self, prep: dict, answer_text: str) -> None:
         """Save user+assistant messages when a chat_id was passed.
@@ -1388,6 +1630,7 @@ class RagWebApp:
             generated = generate_image(prompt)
         except ImageGenError as exc:
             prep["image_generation"] = {
+                **image_status(),
                 "configured": exc.category != "not_configured",
                 "status": exc.category,
             }
@@ -1427,10 +1670,15 @@ class RagWebApp:
                     if retrieved else "Image generation unavailable",
             ), retrieved
         prep["generated_images"] = [generated]
-        prep["image_generation"] = {"configured": True, "status": "generated"}
+        prep["image_generation"] = {
+            **image_status(), "configured": True,
+            "status": "generated",
+            "provider": generated.get("provider"),
+            "model": generated.get("model"),
+        }
         return Answer(
             question=prep["question"],
-            text=f"Here's your generated image of {prompt}.",
+            text=f"Here's your VisionMind-1B image of {prompt}.",
             confidence=1.0, abstained=False, mode="image",
             route=route.to_dict(), label=AI_LABELS["image_generate"],
         ), []
@@ -2003,6 +2251,28 @@ def make_handler(app: RagWebApp):
                 status, body = app.list_documents(user)
                 self._send_json(status, body)
                 return
+            if path == "/api/timeline":
+                if db_down:
+                    self._send_db_unavailable()
+                    return
+                status, body = app.timeline(user)
+                self._send_json(status, body)
+                return
+            if path == "/api/whatsapp/webhook":
+                query = {k: v[0] for k, v in
+                         parse_qs(parsed.query).items()}
+                status, body = app.whatsapp_verify(query)
+                if status == 200 and "challenge" in body:
+                    raw = body["challenge"].encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self._security_headers()
+                    self.end_headers()
+                    self.wfile.write(raw)
+                else:
+                    self._send_json(status, body)
+                return
             if path == "/api/memory":
                 if db_down:
                     self._send_db_unavailable()
@@ -2119,6 +2389,14 @@ def make_handler(app: RagWebApp):
                     {"Set-Cookie": self._clear_cookie_header()})
                 return
 
+            if path == "/api/whatsapp/webhook":
+                payload, error = self._read_json(MAX_SMALL_BODY_BYTES)
+                if error:
+                    self._send_json(*error)
+                    return
+                status, body = app.whatsapp_webhook(payload)
+                self._send_json(status, body)
+                return
             user, db_down = self._current_user()
             if db_down and self._session_token():
                 # A session cookie exists but the DB cannot verify it:
@@ -2190,6 +2468,17 @@ def make_handler(app: RagWebApp):
                                lambda payload: app.create_chat(user, payload)),
                 "/api/memory": (MAX_SMALL_BODY_BYTES,
                                 lambda payload: app.create_memory(user, payload)),
+                "/api/xray": (MAX_ASK_BODY_BYTES,
+                              lambda payload: app.xray(user, payload)),
+                "/api/cv-match": (MAX_ASK_BODY_BYTES,
+                                  lambda payload: app.cv_match(user, payload)),
+                "/api/exam": (MAX_ASK_BODY_BYTES,
+                              lambda payload: app.exam(user, payload)),
+                "/api/poster": (MAX_ASK_BODY_BYTES,
+                                lambda payload: app.poster(user, payload)),
+                "/api/whatsapp/webhook": (
+                    MAX_SMALL_BODY_BYTES,
+                    lambda payload: app.whatsapp_webhook(payload)),
             }
             if path not in routes:
                 self._send_json(404, {"error": f"Not found: {path}"})

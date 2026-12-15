@@ -160,10 +160,16 @@ def system_prompt_for(intent: str) -> str:
     return _SYSTEM_PROMPTS.get(intent, GENERAL_SYSTEM_PROMPT)
 
 
-# --- Agents (v5): Documind-1B (general) + CodeMind-1B (coding) -----
+# --- Agents: Documind-1B (general) + CodeMind-1B (coding) +
+# VisionMind-1B (image generation, v6.1). VisionMind-1B is the
+# product/agent name; its generation engine today is NVIDIA NIM
+# FLUX.1-schnell (free Developer Program prototyping), swappable
+# via server env to our own trained LoRA endpoint later with no
+# UI change. Engine is disclosed in Settings/health. -------------
 DOCUMIND_NAME = "Documind-1B"
 CODEMIND_NAME = "CodeMind-1B"
-AGENT_MODES = ("auto", "documind-1b", "codemind-1b")
+VISIONMIND_NAME = "VisionMind-1B"
+AGENT_MODES = ("auto", "documind-1b", "codemind-1b", "visionmind-1b")
 
 CODEMIND_SYSTEM_PROMPT = (
     "You are CodeMind-1B, the coding agent of DocuMind AI, built by "
@@ -196,15 +202,20 @@ def normalize_agent_mode(value: object) -> str:
 def resolve_agent(requested: object, intent: str) -> tuple[str, bool]:
     """(active_agent_name, auto_switched) for one message.
 
-    Manual CodeMind-1B always answers as CodeMind-1B. Auto mode
-    switches to CodeMind-1B exactly when the router detected a
-    coding intent, and back to Documind-1B for everything else.
+    Manual CodeMind/VisionMind always answer as themselves. Auto
+    mode switches to CodeMind-1B for coding intent and to
+    VisionMind-1B for image-generation intent, and back to
+    Documind-1B for everything else.
     """
     mode = normalize_agent_mode(requested)
     if mode == "codemind-1b":
         return CODEMIND_NAME, False
+    if mode == "visionmind-1b":
+        return VISIONMIND_NAME, False
     if mode == "auto" and intent == "coding":
         return CODEMIND_NAME, True
+    if mode == "auto" and intent == "image_generate":
+        return VISIONMIND_NAME, True
     return DOCUMIND_NAME, False
 
 
@@ -214,7 +225,7 @@ AI_LABELS = {
     "conversation": "AI conversation — not from documents",
     "creative": "AI creative writing — not from documents",
     "general": "AI general answer — not from documents",
-    "image_generate": "AI-generated image — not from documents",
+    "image_generate": "VisionMind-1B generated image — not from documents",
 }
 
 # Topic -> corpus sources searched first for that topic. Order is

@@ -340,6 +340,18 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 .tok-com{color:#8b949e;font-style:italic}.tok-num{color:#79c0ff}
 .tok-fn{color:#d2a8ff}
 .badge.codemind{background:rgba(46,160,67,.22);color:#7ee2a8}
+.badge.visionmind{background:rgba(219,112,147,.20);color:#f2a7c3}
+.badge.truth{background:rgba(46,160,67,.18);color:#7ee2a8}
+.badge.truth.low{background:rgba(255,180,0,.16);color:#ffd27e}
+.tool-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.tool-grid textarea{width:100%;min-height:84px;background:var(--composer);color:var(--ink);
+border:1px solid var(--line);border-radius:10px;padding:9px;font:inherit;font-size:13px}
+.tool-out{font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.flashcard{border:1px solid var(--line);border-radius:12px;padding:18px;min-height:90px;
+display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer}
+.cite-graph{margin-top:8px}.cite-node{cursor:pointer}
+.privacy-on{color:#7ee2a8!important}
+body.agent-visionmind{--purple:#db7093;--blue:#db7093}
 .route-chip.autoswitch{background:rgba(46,160,67,.16);color:#7ee2a8;
   border-color:rgba(46,160,67,.45)}
 body.agent-codemind{--purple:#2ea043;--blue:#2ea043;--blue2:#238636;--teal:#7ee2a8}
@@ -612,6 +624,7 @@ body.light .code-block{color:#ececec}
       <button class="nav-btn" type="button" data-view="knowledge" title="Built-in knowledge sources" aria-label="Knowledge Base"><span class="nav-ico" aria-hidden="true">📚</span> Knowledge Base</button>
       <button class="nav-btn" type="button" data-view="templates" title="Prompt templates and discover topics" aria-label="Templates"><span class="nav-ico" aria-hidden="true">🔖</span> Templates</button>
       <button class="nav-btn" type="button" data-view="projects" title="Your saved chats grouped by date" aria-label="Projects"><span class="nav-ico" aria-hidden="true">▦</span> Projects</button>
+      <button class="nav-btn" type="button" data-view="tools" title="X-Ray, CV match, Exam, Poster, Timeline" aria-label="Tools"><span class="nav-ico" aria-hidden="true">🧰</span> Tools</button>
       <button class="nav-btn" type="button" data-view="settings" title="Language, images, sources, memory and account" aria-label="Settings view"><span class="nav-ico" aria-hidden="true">⚙</span> Settings</button>
     </nav>
     <section class="side-section" aria-label="Chat history">
@@ -804,7 +817,7 @@ body.light .code-block{color:#ececec}
     <div class="topbar">
       <div class="top-agent" aria-label="Current agent">
         <span class="top-agent-name" id="top-agent-name">Auto</span>
-        <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind-1B / CodeMind-1B</span>
+        <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind / CodeMind / VisionMind</span>
       </div>
       <div class="top-search">
         <div class="search-box">
@@ -890,10 +903,16 @@ body.light .code-block{color:#ececec}
               <small>Coding agent — write, debug, explain code</small></span>
             </label>
             <label class="model-radio">
+              <input type="radio" name="model-radio" value="visionmind-1b"
+                aria-label="VisionMind-1B model">
+              <span><strong>VisionMind-1B</strong>
+              <small>Image generation agent — describe a picture</small></span>
+            </label>
+            <label class="model-radio">
               <input type="radio" name="model-radio" value="auto"
                 aria-label="Auto Mode">
               <span><strong>Auto Mode</strong>
-              <small>Switches Documind-1B / CodeMind-1B per message</small></span>
+              <small>Switches Documind / CodeMind / VisionMind per message</small></span>
             </label>
           </div>
           <div class="dash-card" style="margin-top:14px">
@@ -981,6 +1000,66 @@ body.light .code-block{color:#ececec}
       </div>
     </section>
 
+
+    <section class="view" id="view-tools" aria-label="Tools" hidden>
+      <div class="view-inner">
+        <h2 class="view-title">Tools</h2>
+        <p class="view-sub">Document X-Ray · CV-to-Job Match · Exam Mode ·
+          Agent Team Poster · Memory Timeline. Paste text or use a
+          built-in source name.</p>
+        <div class="tool-grid">
+          <div class="dash-card">
+            <h3>🔎 Document X-Ray</h3>
+            <textarea id="xray-text" aria-label="Document text for X-Ray"
+              placeholder="Paste document text…"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="btn small" id="xray-btn" type="button">Run X-Ray</button>
+            </div>
+            <div class="tool-out" id="xray-out"></div>
+          </div>
+          <div class="dash-card">
+            <h3>🎯 CV-to-Job Match</h3>
+            <textarea id="cv-text" aria-label="Your CV text"
+              placeholder="Paste your CV text…"></textarea>
+            <textarea id="job-text" aria-label="Job description text"
+              placeholder="Paste the job description…" style="margin-top:8px"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="btn small" id="cv-match-btn" type="button">Match CV</button>
+            </div>
+            <div class="tool-out" id="cv-match-out"></div>
+          </div>
+          <div class="dash-card">
+            <h3>🎓 Exam Mode</h3>
+            <textarea id="exam-text" aria-label="Notes for Exam Mode"
+              placeholder="Paste notes / document text…"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="btn small" id="exam-btn" type="button">Make flashcards + quiz</button>
+            </div>
+            <div id="exam-out"></div>
+          </div>
+          <div class="dash-card">
+            <h3>🖼 Agent Team Poster</h3>
+            <p class="helper">Documind-1B writes the copy, VisionMind-1B
+              generates the image.</p>
+            <textarea id="poster-topic" aria-label="Poster topic"
+              placeholder="Poster topic, e.g. Sri Kamala Hospital kidney health camp"></textarea>
+            <div class="row" style="margin-top:8px">
+              <button class="btn small" id="poster-btn" type="button">Make poster</button>
+            </div>
+            <div class="tool-out" id="poster-out"></div>
+          </div>
+          <div class="dash-card">
+            <h3>🕰 Memory Timeline</h3>
+            <p class="helper">Your memories, chats and documents in order.</p>
+            <div class="row">
+              <button class="btn small" id="timeline-btn" type="button">Load timeline</button>
+            </div>
+            <div class="tool-out" id="timeline-out"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="view" id="view-settings" aria-label="Settings" hidden>
       <div class="view-inner">
         <h2 class="view-title">Settings</h2>
@@ -1029,6 +1108,20 @@ body.light .code-block{color:#ececec}
             <h3>Account</h3>
             <p class="helper" id="account-info">You are browsing as a guest. Chats stay in this browser.</p>
             <p class="helper" id="account-db"></p>
+            <p class="helper" id="visionmind-engine"></p>
+            <p class="helper" id="whatsapp-status"></p>
+            <label class="toggle-line">
+              <input type="checkbox" id="privacy-mode">
+              <span>Offline Privacy Mode<small>Local-only guest flow:
+                nothing saved to the database or memory.</small></span>
+            </label>
+            <label class="f" for="reply-language">Reply language</label>
+            <select id="reply-language" aria-label="Reply language">
+              <option value="auto">Auto (EN / DE / Telugu)</option>
+              <option value="en">English</option>
+              <option value="de">Deutsch</option>
+              <option value="te">తెలుగు (Telugu)</option>
+            </select>
             <div class="row">
               <button class="btn small" id="account-auth-btn" type="button"
                 title="Sign in or create an account" aria-label="Sign in from settings">Sign in</button>
@@ -1176,13 +1269,13 @@ body.light .code-block{color:#ececec}
             </div>
             <div class="model-wrap">
               <button class="model-pill" id="model-pill" type="button" aria-haspopup="menu" aria-expanded="false"
-                title="Choose model — Auto, Documind-1B or CodeMind-1B"
+                title="Choose model — Auto, Documind-1B, CodeMind-1B or VisionMind-1B"
                 aria-label="Model selector, currently Auto">Auto · Documind-1B <span aria-hidden="true">▾</span></button>
         <div class="menu" id="model-menu" role="menu" aria-label="Choose a model" hidden>
           <button class="menu-item" type="button" role="menuitemradio" aria-checked="true"
             data-model="auto"
-            title="Auto — Documind-1B for chat/documents, CodeMind-1B for coding"
-            aria-label="Auto, selected. Automatically switches between Documind-1B and CodeMind-1B">
+            title="Auto — Documind-1B chat/documents, CodeMind-1B coding, VisionMind-1B images"
+            aria-label="Auto, selected. Automatically switches between Documind-1B, CodeMind-1B and VisionMind-1B">
             <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/></svg></span>
             <span>
               <span class="mi-title">Auto</span>
@@ -1212,6 +1305,17 @@ body.light .code-block{color:#ececec}
             </span>
             <span class="check" aria-hidden="true">✓</span>
           </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="visionmind-1b"
+            title="VisionMind-1B — image generation agent, images only"
+            aria-label="VisionMind-1B image generation agent. Describe a picture to generate it">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 15-4.5-4.5L9 18"/></svg></span>
+            <span>
+              <span class="mi-title">VisionMind-1B</span>
+              <span class="mi-sub">Image Agent · generate pictures from text</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
           <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
             aria-disabled="true" data-model="documind-2b"
             title="Documind-2B — coming soon, not available yet"
@@ -1232,13 +1336,14 @@ body.light .code-block{color:#ececec}
               <span class="mi-sub">Larger model, in training</span>
             </span>
           </button>
-          <p class="menu-foot">Auto picks Documind-1B for documents/chat and
-            CodeMind-1B for coding. Product names, not parameter-count
+          <p class="menu-foot">Auto picks Documind-1B for documents/chat,
+            CodeMind-1B for coding and VisionMind-1B for image generation.
+            Product names, not parameter-count
             claims. Documind-2B/3B are in training, not selectable yet.</p>
             </div>
             </div>
             <div class="composer-spacer" aria-hidden="true"></div>
-            <label class="auto-toggle" title="Auto switch agents per message — on: coding goes to CodeMind-1B automatically; off: locked to the selected model">
+            <label class="auto-toggle" title="Auto switch agents per message — on: coding to CodeMind-1B, images to VisionMind-1B; off: locked to the selected model">
               <span id="auto-label">Auto</span>
               <span class="switch switch-small">
                 <input type="checkbox" id="auto-toggle" checked aria-labelledby="auto-label"
@@ -1246,8 +1351,8 @@ body.light .code-block{color:#ececec}
                 <span class="track" aria-hidden="true"></span>
               </span>
             </label>
-            <button class="icon-btn" id="mic-btn" type="button" disabled
-              title="Voice coming soon" aria-label="Voice input — voice coming soon">
+            <button class="icon-btn" id="mic-btn" type="button"
+              title="Voice input (browser speech recognition)" aria-label="Voice input">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
             <button class="icon-btn" id="settings-gear" type="button"
@@ -1278,7 +1383,7 @@ body.light .code-block{color:#ececec}
           <button class="chip" type="button" id="chip-voice" disabled
             title="Voice coming soon" aria-label="Voice Input, voice coming soon">🎙 Voice Input</button>
           <button class="chip" type="button" id="chip-image"
-            title="Generate an image — prefixes your prompt"
+            title="Generate an image with VisionMind-1B — prefixes your prompt"
             aria-label="Generate Image">🖼 Generate Image</button>
         </div>
         <p class="hint">Documind-1B can make mistakes. Document answers
@@ -1336,28 +1441,35 @@ const MODEL_ID = "documind-1b";
    Auto ON  -> payload model "auto" (server switches per message).
    Auto OFF -> locked to the selected Documind-1B / CodeMind-1B. */
 const _legacyAgent = localStorage.getItem("documind_agent");
-let selectedAgent = ["documind-1b", "codemind-1b"].includes(
+let selectedAgent = ["documind-1b", "codemind-1b", "visionmind-1b"].includes(
   localStorage.getItem("documind_selected_agent"))
   ? localStorage.getItem("documind_selected_agent")
-  : _legacyAgent === "codemind-1b" ? "codemind-1b" : "documind-1b";
+  : ["codemind-1b", "visionmind-1b"].includes(_legacyAgent)
+    ? _legacyAgent : "documind-1b";
 let autoSwitch = localStorage.getItem("documind_auto_switch") !== null
   ? localStorage.getItem("documind_auto_switch") === "1"
-  : !["documind-1b", "codemind-1b"].includes(_legacyAgent);
+  : !["documind-1b", "codemind-1b", "visionmind-1b"].includes(_legacyAgent);
 let agentMode = autoSwitch ? "auto" : selectedAgent;
 const AGENT_UI = {
-  "auto": { name: "Auto", sub: "Auto-switches Documind-1B / CodeMind-1B",
+  "auto": { name: "Auto", sub: "Auto-switches Documind / CodeMind / VisionMind",
             pill: "✦ Auto" },
   "documind-1b": { name: "Documind-1B",
             sub: "Fast · documents + world knowledge + chat",
             pill: "✦ Documind-1B" },
   "codemind-1b": { name: "CodeMind-1B",
             sub: "Coding Agent · coding only",
-            pill: "✦ CodeMind-1B" }
+            pill: "✦ CodeMind-1B" },
+  "visionmind-1b": { name: "VisionMind-1B",
+            sub: "Image Agent · describe a picture",
+            pill: "✦ VisionMind-1B" }
 };
 function agentPlaceholder() {
   if (!autoSwitch && selectedAgent === "codemind-1b")
     return lang === "de" ? "CodeMind-1B zum Coden fragen…"
                          : "Ask CodeMind-1B to code...";
+  if (!autoSwitch && selectedAgent === "visionmind-1b")
+    return lang === "de" ? "VisionMind-1B: Bild beschreiben…"
+                         : "Describe an image for VisionMind-1B...";
   return lang === "de" ? "Nachricht an Documind-1B…"
                        : "Message Documind-1B…";
 }
@@ -1374,13 +1486,15 @@ function applyAgentMode() {
   chev.setAttribute("aria-hidden", "true");
   pill.appendChild(chev);
   pill.title = autoSwitch
-    ? "Model: Auto (switches to CodeMind-1B for coding) — click to choose"
+    ? "Model: Auto (CodeMind-1B coding, VisionMind-1B images) — click to choose"
     : "Model: " + sel.name + " (locked) — click to choose";
   pill.setAttribute("aria-label",
     "Model selector, currently " + (autoSwitch ? "Auto" : sel.name));
   $("auto-toggle").checked = autoSwitch;
   document.body.classList.toggle("agent-codemind",
     !autoSwitch && selectedAgent === "codemind-1b");
+  document.body.classList.toggle("agent-visionmind",
+    !autoSwitch && selectedAgent === "visionmind-1b");
   document.querySelectorAll("#model-menu .menu-item").forEach(item => {
     const selected = item.dataset.model === agentMode;
     item.setAttribute("aria-checked", String(selected));
@@ -2189,6 +2303,8 @@ function modeLabel(data) {
   if (data.mode === "ai" || data.mode === "llm") return ["ai", "AI answer · documents"];
   if (data.active_agent === "CodeMind-1B")
     return ["codemind", data.label || "CodeMind-1B coding answer"];
+  if (data.active_agent === "VisionMind-1B")
+    return ["visionmind", data.label || "VisionMind-1B generated image"];
   if (data.mode === "general-ai") return ["general", data.label || "AI general answer — not from documents"];
   if (data.mode === "chat") return ["chat", "Chat"];
   if (data.mode === "error") return ["error", "Error"];
@@ -2215,7 +2331,7 @@ function addGallery(col, images, kind) {
     fig.appendChild(link);
     const cap = el("figcaption");
     cap.appendChild(el("div", "img-kind",
-      kind === "generated" ? "Generated" : "Retrieved"));
+      kind === "generated" ? "Generated · VisionMind-1B" : "Retrieved"));
     cap.appendChild(el("strong", "", im.title || im.prompt || "Image"));
     const credit = [im.attribution, im.license, im.provider].filter(Boolean).join(" · ");
     if (credit) cap.appendChild(el("div", "", credit));
@@ -2228,7 +2344,7 @@ function addGallery(col, images, kind) {
     if (kind === "generated" && fullUrl) {
       const dl = el("a", "dl", "⬇ Download image");
       dl.href = fullUrl;
-      dl.download = "documind-generated.png";
+      dl.download = "visionmind-generated.png";
       dl.target = "_blank"; dl.rel = "noopener noreferrer";
       dl.title = "Download this generated image";
       dl.setAttribute("aria-label", "Download generated image");
@@ -2250,7 +2366,7 @@ function finalizeBot(shell, data, question, sourceOverride) {
   meta.appendChild(el("span", "badge " + cls, label));
   if (data.auto_switched) {
     meta.appendChild(el("span", "route-chip autoswitch",
-      "Auto-switched to CodeMind-1B"));
+      "Auto-switched to " + (data.active_agent || "CodeMind-1B")));
   }
   if (data.sources_used && data.sources_used.length) {
     meta.appendChild(el("span", "route-chip",
@@ -2259,6 +2375,8 @@ function finalizeBot(shell, data, question, sourceOverride) {
     meta.appendChild(el("span", "route-chip",
       data.active_agent === "CodeMind-1B"
         ? "Used: CodeMind-1B coding agent"
+        : data.active_agent === "VisionMind-1B"
+        ? "Used: VisionMind-1B image agent"
         : "Used: AI general knowledge"));
   }
   /* Confidence is only meaningful for document-grounded answers —
@@ -2283,6 +2401,20 @@ function finalizeBot(shell, data, question, sourceOverride) {
       "Memory used" + (typeof data.memory_used === "number"
         ? " (" + data.memory_used + ")" : "")));
   }
+  if (data.truth_score) {
+    const ts = data.truth_score;
+    const badge = el("span", "badge truth" + (ts.score < 60 ? " low" : ""),
+      "Truth Score " + ts.score + "% · grounded " + ts.grounded_pct + "%");
+    badge.title = ts.verdict + " · sources: " + ts.source_count +
+      " · citations: " + ts.citation_count +
+      (ts.contradictions && ts.contradictions.length
+        ? " · ⚠ " + ts.contradictions.join(" ") : "") +
+      " · " + ts.method;
+    meta.appendChild(badge);
+  }
+  if (data.privacy_mode)
+    meta.appendChild(el("span", "route-chip privacy-on",
+      "🔒 Privacy Mode — not saved"));
   col.appendChild(meta);
   addGallery(col, data.generated_images, "generated");
   addGallery(col, data.images, "retrieved");
@@ -2296,6 +2428,19 @@ function finalizeBot(shell, data, question, sourceOverride) {
       det.appendChild(el("div", "src", text));
     });
     col.appendChild(det);
+    /* Citation Graph: answer node -> source nodes (SVG). */
+    const graphBtn = el("button", "chip", "Citation Graph");
+    graphBtn.type = "button";
+    graphBtn.setAttribute("aria-label", "Toggle citation graph");
+    const graphBox = el("div", "cite-graph");
+    graphBox.hidden = true;
+    graphBtn.addEventListener("click", () => {
+      graphBox.hidden = !graphBox.hidden;
+      if (!graphBox.hidden && !graphBox.firstChild)
+        graphBox.appendChild(citationGraph(data.citations, det));
+    });
+    col.appendChild(graphBtn);
+    col.appendChild(graphBox);
   }
   if ($("debug").checked && data.chunks && data.chunks.length) {
     const det = el("details", "cites");
@@ -2343,6 +2488,22 @@ function finalizeBot(shell, data, question, sourceOverride) {
     } catch (e) { copyBtn.textContent = "Copy failed"; }
   });
   actions.appendChild(copyBtn);
+  const ttsBtn = el("button", "", "🔊 Listen");
+  ttsBtn.type = "button";
+  ttsBtn.title = "Read this answer aloud";
+  ttsBtn.setAttribute("aria-label", "Listen to answer");
+  ttsBtn.addEventListener("click", () => {
+    if (!("speechSynthesis" in window)) {
+      ttsBtn.textContent = "No TTS"; return;
+    }
+    speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(
+      String(data.answer || "").slice(0, 600));
+    utter.lang = data.reply_language === "te" ? "te-IN"
+      : data.reply_language === "de" ? "de-DE" : "en-US";
+    speechSynthesis.speak(utter);
+  });
+  actions.appendChild(ttsBtn);
   if (question) {
     const regen = el("button", "", "↻ Regenerate");
     regen.type = "button";
@@ -2403,6 +2564,10 @@ async function ask(question, sourceOverride, isRegenerate) {
     images: $("images").checked
   };
   if (chatRecord.serverId) payload.chat_id = chatRecord.serverId;
+  payload.privacy_mode = localStorage.getItem("documind_privacy") === "1";
+  if (payload.privacy_mode) delete payload.chat_id;
+  payload.reply_language =
+    localStorage.getItem("documind_reply_language") || "auto";
   if (isRegenerate) payload.regenerate = true;
   if (payload.images === undefined) delete payload.images;
   let streamedText = "";
@@ -2436,8 +2601,11 @@ async function ask(question, sourceOverride, isRegenerate) {
           const nameEl = shell.col.querySelector(".bot-name");
           if (nameEl) nameEl.textContent = data.active_agent;
           if (data.auto_switched) {
-            $("model-pill").textContent = "CodeMind-1B";
-            document.body.classList.add("agent-codemind");
+            $("model-pill").textContent = data.active_agent;
+            document.body.classList.toggle("agent-codemind",
+              data.active_agent === "CodeMind-1B");
+            document.body.classList.toggle("agent-visionmind",
+              data.active_agent === "VisionMind-1B");
           }
         } else if (event === "delta") {
           streamedText += data.text || "";
@@ -2704,7 +2872,7 @@ function fmtDate(v) {
     { day: "numeric", month: "short", year: "numeric" });
 }
 const VIEW_IDS = ["home", "chat", "documents", "knowledge", "templates",
-                  "projects", "settings"];
+                  "projects", "tools", "settings"];
 function showView(name) {
   if (!VIEW_IDS.includes(name)) name = "home";
   currentView = name;
@@ -2811,13 +2979,22 @@ function applyHealthFeatures() {
   const db = $("account-db");
   if (db) db.textContent = healthFeatures.db === "supabase"
     ? "Data stored in Supabase" : "";
+  const vm = $("visionmind-engine");
+  if (vm) vm.textContent = healthFeatures.visionmind_engine
+    ? "VisionMind-1B engine: " + healthFeatures.visionmind_engine
+      + " (server-configured; own trained model swaps in via env)"
+    : "VisionMind-1B engine: not configured on this server yet";
+  const wa = $("whatsapp-status");
+  if (wa) wa.textContent = healthFeatures.whatsapp_webhook
+    ? "WhatsApp webhook: verify token configured (Meta setup)"
+    : "WhatsApp webhook: not configured yet (see README setup)";
   const chip = $("chip-image");
   if (chip && healthFeatures.image_generation === false) {
     chip.disabled = true;
     chip.title = "Image generation is unavailable on this server";
   } else if (chip) {
     chip.disabled = false;
-    chip.title = "Generate an image — prefixes your prompt";
+    chip.title = "Generate an image with VisionMind-1B — prefixes your prompt";
   }
 }
 
@@ -3411,6 +3588,241 @@ document.addEventListener("keydown", e => {
     $("search-results").hidden = true;
   }
 });
+
+
+/* ---------- v7 tools ---------- */
+function citationGraph(citations, det) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  const h = Math.max(70, citations.length * 34 + 20);
+  svg.setAttribute("viewBox", "0 0 520 " + h);
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Citation graph");
+  function node(x, y, label, fill) {
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("class", "cite-node");
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", x); c.setAttribute("cy", y);
+    c.setAttribute("r", 9); c.setAttribute("fill", fill);
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", x + 14); t.setAttribute("y", y + 4);
+    t.setAttribute("fill", "currentColor");
+    t.setAttribute("font-size", "11");
+    t.textContent = label.slice(0, 52);
+    g.appendChild(c); g.appendChild(t);
+    return g;
+  }
+  svg.appendChild(node(30, h / 2, "Answer", "#8b5cf6"));
+  citations.forEach((c, i) => {
+    const y = 24 + i * 34;
+    const line = document.createElementNS(NS, "line");
+    line.setAttribute("x1", 39); line.setAttribute("y1", h / 2);
+    line.setAttribute("x2", 191); line.setAttribute("y2", y);
+    line.setAttribute("stroke", "currentColor");
+    line.setAttribute("stroke-opacity", ".35");
+    svg.appendChild(line);
+    const g = node(200, y,
+      "[" + c.number + "] " + c.source +
+      (c.heading ? " — " + c.heading : ""), "#2ea043");
+    g.addEventListener("click", () => {
+      det.open = true;
+      det.querySelectorAll(".src").forEach((row, j) => {
+        row.style.fontWeight = j === i ? "700" : "";
+      });
+      det.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    svg.appendChild(g);
+  });
+  return svg;
+}
+async function toolPost(path, payload, outId, render) {
+  const out = $(outId);
+  out.textContent = "Working…";
+  try {
+    const data = await apiFetch(path, {
+      method: "POST", body: JSON.stringify(payload) });
+    render(data, out);
+  } catch (e) { out.textContent = "Error: " + e.message; }
+}
+function lines(title, items) {
+  return items && items.length
+    ? "\n" + title + ":\n" + items.map(x => "• " + x).join("\n") : "";
+}
+$("xray-btn").addEventListener("click", () =>
+  toolPost("/api/xray", { text: $("xray-text").value }, "xray-out",
+    (data, out) => {
+      const x = data.xray;
+      out.textContent = "Summary:\n" + x.summary.join("\n") +
+        lines("Dates", x.dates) + lines("Entities", x.entities) +
+        lines("Amounts", x.amounts) + lines("Risks", x.risks) +
+        lines("Missing", x.missing) +
+        lines("You can ask", x.answerable_questions);
+    }));
+$("cv-match-btn").addEventListener("click", () =>
+  toolPost("/api/cv-match",
+    { cv_text: $("cv-text").value, job_text: $("job-text").value },
+    "cv-match-out", (data, out) => {
+      const m = data.match;
+      out.textContent = "Match: " + m.match_pct + "%" +
+        lines("Present skills", m.present_skills) +
+        lines("Missing skills", m.missing_skills) +
+        lines("Bullet rewrites",
+          m.bullet_rewrites.map(r => r.rewrite)) +
+        lines("Interview prep", m.interview_prep);
+    }));
+let examState = { cards: [], quiz: [], index: 0, score: 0, answered: 0 };
+function renderExam() {
+  const out = $("exam-out");
+  out.replaceChildren();
+  const card = examState.cards[examState.index];
+  if (card) {
+    const box = el("div", "flashcard", card.front);
+    box.title = "Click to flip";
+    box.setAttribute("role", "button");
+    box.setAttribute("aria-label", "Flashcard, click to flip");
+    let flipped = false;
+    box.addEventListener("click", () => {
+      flipped = !flipped;
+      box.textContent = flipped ? card.back : card.front;
+    });
+    out.appendChild(box);
+    const nav = el("div", "row");
+    [["← Prev", -1], ["Know it ✓", 1], ["Next →", 1]].forEach(([label, d]) => {
+      const b = el("button", "btn ghost small", label);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        if (label.startsWith("Know")) {
+          const key = "documind_srs";
+          let srs = {};
+          try { srs = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) {}
+          const id = card.back.toLowerCase();
+          const prev = srs[id] || { interval: 1, ease: 2.5 };
+          prev.interval = Math.round(prev.interval * prev.ease);
+          prev.due = Date.now() + prev.interval * 86400000;
+          srs[id] = prev;
+          localStorage.setItem(key, JSON.stringify(srs));
+        }
+        examState.index = Math.max(0, Math.min(
+          examState.cards.length - 1, examState.index + d));
+        renderExam();
+      });
+      nav.appendChild(b);
+    });
+    nav.appendChild(el("span", "helper",
+      "Card " + (examState.index + 1) + "/" + examState.cards.length));
+    out.appendChild(nav);
+  }
+  examState.quiz.forEach((qz, qi) => {
+    const block = el("div");
+    block.appendChild(el("p", "", (qi + 1) + ". " + qz.question));
+    qz.options.forEach(opt => {
+      const b = el("button", "chip", opt);
+      b.type = "button";
+      b.addEventListener("click", () => {
+        examState.answered += 1;
+        if (opt === qz.answer) examState.score += 1;
+        b.textContent = opt + (opt === qz.answer ? " ✓" : " ✗");
+        b.disabled = true;
+        const score = $("exam-score");
+        if (score) score.textContent = "Quiz score: " +
+          examState.score + "/" + examState.answered +
+          " answered of " + examState.quiz.length;
+      });
+      block.appendChild(b);
+    });
+    out.appendChild(block);
+  });
+  const score = el("p", "helper", "Quiz score: 0/0");
+  score.id = "exam-score";
+  out.appendChild(score);
+}
+$("exam-btn").addEventListener("click", () =>
+  toolPost("/api/exam", { text: $("exam-text").value }, "exam-out",
+    data => {
+      examState = { cards: data.exam.flashcards, quiz: data.exam.quiz,
+                    index: 0, score: 0, answered: 0 };
+      renderExam();
+    }));
+$("poster-btn").addEventListener("click", () =>
+  toolPost("/api/poster", { topic: $("poster-topic").value },
+    "poster-out", (data, out) => {
+      const p = data.poster;
+      out.replaceChildren();
+      out.appendChild(el("div", "", p.headline));
+      out.appendChild(el("div", "", p.subheadline));
+      p.bullets.forEach(b => out.appendChild(el("div", "", "• " + b)));
+      out.appendChild(el("div", "helper", p.pipeline.join(" → ")));
+      if (p.image && p.image.url) {
+        const img = document.createElement("img");
+        img.src = p.image.url;
+        img.alt = "VisionMind-1B poster image for " + p.headline;
+        img.style.maxWidth = "100%";
+        out.appendChild(img);
+        const dl = el("a", "dl", "⬇ Download poster image");
+        dl.href = p.image.url;
+        dl.download = "visionmind-poster.png";
+        out.appendChild(dl);
+      } else {
+        out.appendChild(el("div", "helper",
+          "Image not generated (" + (p.image_error || "unavailable") +
+          ") — copy is ready above."));
+      }
+    }));
+$("timeline-btn").addEventListener("click", async () => {
+  const out = $("timeline-out");
+  out.textContent = "Loading…";
+  try {
+    const data = await apiFetch("/api/timeline");
+    out.textContent = data.events.length
+      ? data.events.map(e => (e.created_at || "").slice(0, 10) +
+          " · " + e.kind + " · " + e.title).join("\n")
+      : (data.note || "No events yet.");
+  } catch (e) { out.textContent = "Error: " + e.message; }
+});
+/* privacy + reply language settings */
+(function initV7Settings() {
+  const priv = $("privacy-mode");
+  if (priv) {
+    priv.checked = localStorage.getItem("documind_privacy") === "1";
+    priv.addEventListener("change", () => {
+      localStorage.setItem("documind_privacy", priv.checked ? "1" : "0");
+      uploadStatus(priv.checked
+        ? "🔒 Offline Privacy Mode on — nothing saved to DB/memory."
+        : "Privacy Mode off — normal saving restored.", true);
+    });
+  }
+  const rl = $("reply-language");
+  if (rl) {
+    rl.value = localStorage.getItem("documind_reply_language") || "auto";
+    rl.addEventListener("change", () =>
+      localStorage.setItem("documind_reply_language", rl.value));
+  }
+  /* voice input via browser SpeechRecognition when available */
+  const mic = $("mic-btn");
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (mic && !SR) {
+    mic.disabled = true;
+    mic.title = "Voice input not supported in this browser";
+  } else if (mic) {
+    mic.addEventListener("click", () => {
+      const rec = new SR();
+      const rlVal = localStorage.getItem("documind_reply_language");
+      rec.lang = rlVal === "te" ? "te-IN" : rlVal === "de" ? "de-DE"
+        : lang === "de" ? "de-DE" : "en-US";
+      rec.interimResults = false;
+      mic.title = "Listening…";
+      rec.onresult = e => {
+        q.value = (q.value + " " +
+          e.results[0][0].transcript).trim();
+        autoGrow(); updateSend(); q.focus();
+      };
+      rec.onend = () => { mic.title = "Voice input"; };
+      rec.onerror = () => { mic.title = "Voice input failed"; };
+      rec.start();
+    });
+  }
+})();
 
 /* ---------- v6 init: relocate legacy sections into views ---------- */
 $("docs-slot").appendChild($("section-documents"));
