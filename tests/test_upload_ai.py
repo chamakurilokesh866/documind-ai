@@ -285,7 +285,7 @@ class TestServerAiKey(unittest.TestCase):
                 "question": "How many hours per week can a Werkstudent work?",
             })
         self.assertEqual(status, 200)
-        self.assertEqual(body["mode"], "llm")
+        self.assertEqual(body["mode"], "ai")
         self.assertIn("20 hours", body["answer"])
         self.assertTrue(captured["url"].startswith(
             "https://integrate.api.nvidia.com/v1/chat/completions"))
@@ -327,7 +327,7 @@ class TestServerAiKey(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["mode"], "extractive")
         self.assertFalse(body["abstained"])
-        self.assertIn("extractive", body["llm_error"])
+        self.assertIn("AI unavailable", body["llm_error"])
         self.assertNotIn(SECRET, json.dumps(body))
 
     def test_health_ai_configured_boolean_only(self):
