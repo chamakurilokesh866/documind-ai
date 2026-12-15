@@ -14,7 +14,7 @@ class TestV3ModelSelector(unittest.TestCase):
     def test_model_selector_present(self):
         self.assertIn('id="model-btn"', INDEX_HTML)
         self.assertIn('id="model-menu"', INDEX_HTML)
-        self.assertIn("Model selector", INDEX_HTML)
+        self.assertIn("Agent selector", INDEX_HTML)
         self.assertIn('aria-haspopup="menu"', INDEX_HTML)
 
     def test_documind_1b_selected_with_subtitle(self):
@@ -39,7 +39,7 @@ class TestV3ModelSelector(unittest.TestCase):
 
     def test_ask_payload_carries_model_id(self):
         self.assertIn('const MODEL_ID = "documind-1b"', INDEX_HTML)
-        self.assertIn("model: MODEL_ID", INDEX_HTML)
+        self.assertIn("model: agentMode", INDEX_HTML)
 
 
 class TestV3Layout(unittest.TestCase):

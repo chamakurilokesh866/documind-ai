@@ -279,7 +279,7 @@ class TestReferenceUi(unittest.TestCase):
 
     def test_composer_pill_gear_disclaimer(self):
         self.assertIn('id="model-pill"', INDEX_HTML)
-        self.assertIn("Documind-1B</button>", INDEX_HTML)
+        self.assertIn("✦ Auto</button>", INDEX_HTML)
         self.assertIn('id="settings-gear"', INDEX_HTML)
         self.assertIn(
             "Documind-1B can make mistakes. Document answers",
