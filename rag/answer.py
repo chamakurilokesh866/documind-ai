@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -71,7 +72,8 @@ class Answer:
     llm_error: str | None = None
     # Safe diagnostics: error *category* only (auth, model_not_found,
     # model_retired,
-    # rate_limited, timeout, network, provider_error, bad_response).
+    # rate_limited, timeout, network, provider_error, bad_response,
+    # empty_response).
     ai_error: str | None = None
     # Safe detail for ai_error: {"category": ..., "http_status": ...}
     # only — never the provider body, never the key.
@@ -580,8 +582,97 @@ def _categorise_http_error(exc: urllib.error.HTTPError) -> str:
     return "provider_error"
 
 
+def _extract_content_text(content) -> str:
+    """Text from OpenAI-style content: string or list of parts.
+
+    Reasoning models (e.g. Nemotron) may return content as a list
+    of parts ({"type": "text", "text": ...}) instead of a plain
+    string; some gateways nest it under "content"/"value".
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict):
+                for key in ("text", "content", "value"):
+                    if isinstance(part.get(key), str):
+                        parts.append(part[key])
+                        break
+                    if isinstance(part.get(key), list):
+                        parts.append(_extract_content_text(part[key]))
+                        break
+        return "".join(parts)
+    if isinstance(content, dict):
+        return _extract_content_text(
+            content.get("text") or content.get("content") or "")
+    return ""
+
+
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+def _strip_think_blocks(text: str) -> str:
+    """Remove inline <think>...</think> reasoning from visible text."""
+    cleaned = _THINK_BLOCK.sub("", text)
+    # Unclosed think block: everything from <think> on is reasoning.
+    idx = cleaned.lower().find("<think>")
+    if idx != -1:
+        cleaned = cleaned[:idx]
+    return cleaned.strip()
+
+
+def _parse_completion(data) -> tuple[str, bool, str | None]:
+    """(visible_text, reasoning_only, finish_reason) from a response.
+
+    Reasoning models may put output in message.reasoning_content
+    with empty content (especially when max_tokens is consumed by
+    reasoning). Raw reasoning is never returned to the user; it is
+    only flagged so the caller can retry for a direct answer.
+    Partial content with finish_reason="length" is still usable.
+    """
+    try:
+        choice = data["choices"][0]
+    except (KeyError, IndexError, TypeError):
+        raise AIError("bad_response") from None
+    if not isinstance(choice, dict):
+        raise AIError("bad_response")
+    message = choice.get("message") or choice.get("delta") or {}
+    if not isinstance(message, dict):
+        message = {}
+    raw = _extract_content_text(message.get("content"))
+    if not raw:
+        raw = _extract_content_text(choice.get("text"))
+    reasoning = _extract_content_text(
+        message.get("reasoning_content") or message.get("reasoning"))
+    text = _strip_think_blocks(raw)
+    reasoning_only = bool(not text and (reasoning.strip()
+                                        or "<think>" in raw.lower()))
+    return text, reasoning_only, choice.get("finish_reason")
+
+
+_DIRECT_INSTRUCTION = (
+    " Answer directly with the final answer only. Do not include "
+    "reasoning, analysis, or <think> blocks."
+)
+
+
+def _direct_messages(messages: list[dict]) -> list[dict]:
+    """Copy of messages with a direct-answer instruction merged in."""
+    out = [dict(m) for m in messages]
+    for message in out:
+        if message.get("role") == "system" and isinstance(
+                message.get("content"), str):
+            message["content"] += _DIRECT_INSTRUCTION
+            return out
+    return [{"role": "system", "content": _DIRECT_INSTRUCTION.strip()}] + out
+
+
 def _chat_payload(model: str, messages: list[dict], *, stream: bool,
-                  minimal: bool = False) -> dict:
+                  minimal: bool = False,
+                  max_tokens: int = 1024) -> dict:
     """OpenAI-compatible chat payload, nothing provider-exotic.
 
     The standard payload is exactly {model, messages, temperature,
@@ -598,14 +689,14 @@ def _chat_payload(model: str, messages: list[dict], *, stream: bool,
         "model": model,
         "messages": messages,
         "temperature": 0.2,
-        "max_tokens": 1024,
+        "max_tokens": max_tokens,
         "stream": stream,
     }
 
 
 def _chat_completion_once(
     config: LLMConfig, payload: dict, *, timeout: float,
-) -> str:
+) -> tuple[str, bool, str | None]:
     try:
         with urllib.request.urlopen(
             _provider_request(config, "/chat/completions", payload),
@@ -622,13 +713,9 @@ def _chat_completion_once(
         ) from None
     except ValueError:
         raise AIError("bad_response") from None
-    try:
-        text = data["choices"][0]["message"]["content"].strip()
-    except (KeyError, IndexError, TypeError, AttributeError):
-        raise AIError("bad_response") from None
-    if not text:
-        raise AIError("bad_response")
-    return text
+    # May be empty (reasoning-only / truncated): caller decides
+    # whether to retry; partial "length" content is returned as-is.
+    return _parse_completion(data)
 
 
 def _chat_completion(
@@ -636,7 +723,7 @@ def _chat_completion(
     *, timeout: float = AI_TIMEOUT_SECONDS,
 ) -> str:
     try:
-        return _chat_completion_once(
+        text, _reasoning_only, _finish = _chat_completion_once(
             config, _chat_payload(model, messages, stream=False),
             timeout=timeout,
         )
@@ -645,12 +732,28 @@ def _chat_completion(
         # incompatibility: retry once with the ultra-minimal payload
         # before giving up on this model.
         if exc.http_status == 400 and exc.category != "model_not_found":
-            return _chat_completion_once(
+            text, _reasoning_only, _finish = _chat_completion_once(
                 config,
                 _chat_payload(model, messages, stream=False, minimal=True),
                 timeout=timeout,
             )
-        raise
+        else:
+            raise
+    if text:
+        return text
+    # Empty visible content: reasoning consumed the budget, the
+    # answer was truncated before any content, or the model
+    # returned nothing. Retry once asking for a direct answer with
+    # a larger token budget. Never surface raw reasoning.
+    text, _reasoning_only, _finish = _chat_completion_once(
+        config,
+        _chat_payload(model, _direct_messages(messages), stream=False,
+                      max_tokens=4096),
+        timeout=timeout,
+    )
+    if not text:
+        raise AIError("empty_response")
+    return text
 
 
 # Error categories where trying the next model can plausibly help:
@@ -658,7 +761,8 @@ def _chat_completion(
 # request was rejected in a model-specific way (400). Auth, rate
 # limit, timeout and network failures stop immediately.
 _FALLBACK_CATEGORIES = frozenset(
-    {"model_not_found", "model_retired", "provider_error", "bad_request"}
+    {"model_not_found", "model_retired", "provider_error", "bad_request",
+     "empty_response", "bad_response"}
 )
 
 
@@ -1000,14 +1104,17 @@ def _stream_once(config: LLMConfig, model: str, messages: list[dict],
     payload = _chat_payload(model, messages, stream=True, minimal=minimal)
     request = _provider_request(config, "/chat/completions", payload)
     produced = False
+    reasoning_seen = False
+    in_think = False
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             content_type = response.headers.get("Content-Type", "")
             if "text/event-stream" not in content_type:
                 data = json.loads(response.read().decode("utf-8"))
-                text = data["choices"][0]["message"]["content"].strip()
+                text, reasoning_only, _finish = _parse_completion(data)
                 if not text:
-                    raise AIError("bad_response")
+                    raise AIError("empty_response" if reasoning_only
+                                  else "bad_response")
                 _record_ai_success(model)
                 yield text
                 return
@@ -1020,17 +1127,54 @@ def _stream_once(config: LLMConfig, model: str, messages: list[dict],
                     break
                 try:
                     chunk = json.loads(data_text)
-                    delta = chunk["choices"][0].get("delta") or {}
-                    piece = delta.get("content") or ""
-                except (ValueError, KeyError, IndexError, AttributeError):
+                    choice = chunk["choices"][0]
+                    delta = choice.get("delta") or choice.get("message") or {}
+                except (ValueError, KeyError, IndexError, AttributeError,
+                        TypeError):
                     continue
-                if piece:
+                if not isinstance(delta, dict):
+                    continue
+                # Reasoning is accumulated separately and never
+                # yielded; only visible content reaches the user.
+                if _extract_content_text(
+                        delta.get("reasoning_content")
+                        or delta.get("reasoning")).strip():
+                    reasoning_seen = True
+                piece = _extract_content_text(delta.get("content"))
+                # Stateful inline <think> filter for models that
+                # embed reasoning in the content stream.
+                visible = ""
+                rest = piece
+                while rest:
+                    lowered = rest.lower()
+                    if in_think:
+                        end = lowered.find("</think>")
+                        if end == -1:
+                            reasoning_seen = True
+                            rest = ""
+                        else:
+                            in_think = False
+                            rest = rest[end + len("</think>"):]
+                    else:
+                        start = lowered.find("<think>")
+                        if start == -1:
+                            visible += rest
+                            rest = ""
+                        else:
+                            visible += rest[:start]
+                            reasoning_seen = True
+                            in_think = True
+                            rest = rest[start + len("<think>"):]
+                if visible:
                     if not produced:
                         produced = True
                         _record_ai_success(model)
-                    yield piece
+                    yield visible
         if not produced:
-            raise AIError("bad_response")
+            # Reasoning-only / truncated-before-content stream:
+            # accurate category so caller retries non-stream direct.
+            raise AIError("empty_response" if reasoning_seen
+                          else "bad_response")
     except AIError:
         raise
     except urllib.error.HTTPError as exc:
@@ -1074,6 +1218,19 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
             yield from _stream_once(config, model, messages)
             return
         except AIError as exc:
+            if exc.category == "empty_response":
+                # Stream produced only reasoning (or nothing):
+                # retry this model non-streaming, which asks for a
+                # direct answer with a larger token budget.
+                try:
+                    text = _chat_completion(
+                        config, model, messages)
+                except AIError as retry_exc:
+                    exc = retry_exc
+                else:
+                    _record_ai_success(model)
+                    yield text
+                    return
             if exc.http_status == 400 and exc.category != "model_not_found":
                 try:
                     yield from _stream_once(
