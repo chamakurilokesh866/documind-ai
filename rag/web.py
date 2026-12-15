@@ -9,7 +9,8 @@ in the browser through ``textContent`` — never ``innerHTML``.
 API:
 - ``GET  /``                     the app
 - ``GET  /api/health``           status, corpus size, feature flags
-- ``GET  /api/sources``          corpus/dataset sources (+ session uploads)
+- ``GET  /api/sources``          user library only (uploads; backend
+                                  corpus/dataset inventory is never exposed)
 - ``POST /api/ask``              {question, model, top_k, source, session_id, history, images, chat_id?}
 - ``POST /api/ask/stream``       same body, SSE meta/delta/done events
 
@@ -80,7 +81,9 @@ from .answer import (
     Answer,
     Citation,
     ai_status,
+    ai_suggestions,
     answer_question,
+    call_ai,
     chat_answer,
     confidence_score,
     env_llm_config,
@@ -115,9 +118,26 @@ from .features import (
     exam_cards,
     parse_whatsapp_payload,
     poster_copy,
+    smart_suggestions,
     truth_score,
 )
-from .router import AI_LABELS, classify, resolve_agent
+from .research import (
+    RESEARCHMIND_ID,
+    RESEARCHMIND_NAME,
+    ResearchError,
+    call_perplexity,
+    perplexity_config,
+    research_status,
+)
+from .decider import (
+    DeciderError,
+    decide,
+    decider_enabled,
+    decider_status,
+    local_routing_decision,
+    routing_question,
+)
+from .router import AI_LABELS, SOURCE_LABELS, classify, resolve_agent
 from .text import tokenize
 from .images import search_images, wants_images
 from .model import (
@@ -244,8 +264,8 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
     Missing model defaults to Documind-1B (back-compat). Available
     (case-insensitive): ``auto`` (router picks Documind-1B or the
     CodeMind-1B for coding, VisionMind-1B for image generation),
-    ``documind-1b``, ``codemind-1b`` and ``visionmind-1b``;
-    ``mode`` is accepted as an alias field. 2B/3B
+    ``documind-1b``, ``codemind-1b``, ``visionmind-1b`` and
+    ``researchmind-1b``; ``mode`` is accepted as an alias field. 2B/3B
     are "coming soon" (HTTP 400, friendly JSON); anything else is
     an unknown-model 400.
     """
@@ -258,11 +278,13 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
         return None, (400, {
             "error": f"Unknown model. Available: auto, {MODEL_NAME} ({MODEL_ID}), "
                 f"{CODEMIND_NAME} ({CODEMIND_ID}), "
-                f"{VISIONMIND_NAME} ({VISIONMIND_ID}).",
+                f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
+                f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}).",
             "code": "unknown_model",
         })
     model_id = raw.strip().lower()
-    if model_id in ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID):
+    if model_id in ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID,
+                    RESEARCHMIND_ID):
         return model_id, None
     if model_id in COMING_SOON_MODELS:
         name = COMING_SOON_MODELS[model_id]
@@ -279,7 +301,8 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
             f"Unknown model '{raw.strip()[:64]}'. "
             f"Available: auto, {MODEL_NAME} ({MODEL_ID}), "
             f"{CODEMIND_NAME} ({CODEMIND_ID}), "
-            f"{VISIONMIND_NAME} ({VISIONMIND_ID})."
+            f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
+            f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID})."
         ),
         "code": "unknown_model",
     })
@@ -444,7 +467,8 @@ class RagWebApp:
                 "ocr": "browser",
                 "images": True,
                 "auto_routing": True,
-                "agents": ["auto", MODEL_NAME, CODEMIND_NAME, VISIONMIND_NAME],
+                "agents": ["auto", MODEL_NAME, CODEMIND_NAME,
+                           VISIONMIND_NAME, RESEARCHMIND_NAME],
                 "auto_switch": True,
                 "coding": True,
                 "conversation": True,
@@ -480,6 +504,15 @@ class RagWebApp:
                 # done by the owner (see README) — never faked.
                 "whatsapp_webhook": bool(
                     os.environ.get("WHATSAPP_VERIFY_TOKEN")),
+                # ResearchMind-1B engine (honest: Perplexity Sonar
+                # is a separate paid API, not NVIDIA NIM) and the
+                # Decider Decision Engine status. Names only.
+                **research_status(fallback_engine=(
+                    f"server-ai:{ai_status()['ai_model']}+retrieval"
+                    if ai_status()["ai_configured"] else None)),
+                **decider_status(),
+                "smart_suggestions": True,
+                "backend_sources_hidden": True,
                 "visionmind_engine": (
                     f'{image_status()["provider"]}:'
                     f'{image_status()["working_model"] or image_status()["model"]}'
@@ -490,30 +523,25 @@ class RagWebApp:
 
     def sources(self, session_id: str | None = None,
                 user: dict | None = None) -> dict:
-        counts = Counter(c.source for c in self.retriever.chunks)
-        titles: dict[str, str] = {}
-        kinds: dict[str, str] = {}
-        for chunk in self.retriever.chunks:
-            titles.setdefault(chunk.source, chunk.title)
-            kinds.setdefault(chunk.source, str(chunk.metadata.get("kind", "corpus")))
-        sources = [
-            {
-                "source": source,
-                "title": titles[source],
-                "kind": kinds[source],
-                "chunks": counts[source],
-            }
-            for source in self._sources
-        ]
+        """User Library only (v8): backend corpus/dataset inventory
+        (names, kinds, passage counts) is never exposed to users.
+        Health remains the owner-facing technical endpoint."""
         if user is not None:
             try:
                 self._ensure_user_docs(user)
             except DbError:
-                pass  # sources listing must not fail on DB trouble
+                pass  # library listing must not fail on DB trouble
             uploads = self.sessions.documents_for(self._user_session_key(user))
         else:
             uploads = self.sessions.documents_for(session_id)
-        return {"sources": sources, "uploads": uploads}
+        # Strip internal passage counts from the user's own docs too.
+        library = [{
+            "source": d.get("source"),
+            "title": d.get("title") or d.get("source"),
+            "kind": "user_document",
+            "characters": d.get("characters"),
+        } for d in uploads]
+        return {"sources": [], "uploads": library, "library": library}
 
     # -- upload ------------------------------------------------------------
 
@@ -980,10 +1008,10 @@ class RagWebApp:
     # -- stats --------------------------------------------------------------------
 
     def stats(self, user: dict | None) -> tuple[int, dict]:
+        # v8: user-facing stats are the user's own counts only —
+        # no backend source/passage inventory.
         base = {
             "chats": 0, "documents": 0, "messages": 0, "memories": 0,
-            "sources": len(self._sources),
-            "chunks": len(self.retriever.chunks),
             "recent": [],
         }
         if user is None or self.db is None:
@@ -1183,6 +1211,13 @@ class RagWebApp:
             question, has_uploads=bool(uploads),
             has_history=bool(clean_history),
         )
+        # Manual ResearchMind-1B: research report for substantive
+        # questions (smalltalk still chats, image/code keep agents).
+        if model_id == RESEARCHMIND_ID and route.intent in (
+                "document", "follow_up", "cv", "conversation",
+                "creative", "image"):
+            route.intent = "research"
+            route.wants_images = False
         detected = detect_language(question)
         if reply_language in ("en", "de", "te"):
             route.language = reply_language
@@ -1250,7 +1285,11 @@ class RagWebApp:
         # toggle is off — the user just asked to *see* something);
         # otherwise the toggle / visual-subject heuristic decides.
         want_images = payload.get("images")
-        if route.intent == "image_generate":
+        if route.intent == "research" and want_images is not False:
+            # Research reports include credited visual evidence when
+            # available; an explicit images:false still wins.
+            want_images = True
+        elif route.intent == "image_generate":
             # Generation first; retrieved pictures only as a labelled
             # fallback when generation is unavailable (see ask).
             want_images = False
@@ -1260,6 +1299,58 @@ class RagWebApp:
             want_images = wants_images(question)
 
         active_agent, auto_switched = resolve_agent(model_id, route.intent)
+
+        # v8 Decision Engine: Decider (when explicitly enabled with
+        # DECIDER_API_KEY / DECIDER_ENABLED / DECIDER_MODEL) scores
+        # agent routing with probabilities; otherwise the local
+        # router decision is used.  Users only see a small
+        # "Decision confidence" percentage — never slugs/probabilities.
+        decision = local_routing_decision(route.intent)
+        decision_source = "local-router"
+        if model_id == "auto" and decider_enabled():
+            try:
+                result = decide(
+                    f"User message: {question[:2000]}\n"
+                    f"Local intent guess: {route.intent}\n"
+                    f"Has uploads: {bool(uploads)}",
+                    [routing_question()],
+                )
+                decider_answer = result["answers"].get("agent_route")
+                if decider_answer and decider_answer.get("choice"):
+                    decision = decider_answer
+                    decision_source = "decider"
+                    choice = decider_answer["choice"]
+                    confidence = decider_answer.get("confidence") or 0
+                    # Strong local intents (coding/image/research/
+                    # smalltalk) are never overridden; Decider may
+                    # reroute ambiguous messages in Auto mode.
+                    if confidence >= 0.55 and route.intent in (
+                            "document", "follow_up", "cv",
+                            "conversation", "creative"):
+                        agent_by_choice = {
+                            "documind-1b": MODEL_NAME,
+                            "codemind-1b": CODEMIND_NAME,
+                            "visionmind-1b": VISIONMIND_NAME,
+                            "researchmind-1b": RESEARCHMIND_NAME,
+                        }
+                        intent_by_choice = {
+                            "codemind-1b": "coding",
+                            "visionmind-1b": "image_generate",
+                            "researchmind-1b": "research",
+                        }
+                        if choice in intent_by_choice:
+                            route.intent = intent_by_choice[choice]
+                            if choice == "visionmind-1b":
+                                route.image_prompt = question
+                                route.image_query = question
+                                want_images = False
+                            active_agent = agent_by_choice[choice]
+                            auto_switched = True
+            except DeciderError:
+                pass  # local router fallback, by design
+        decision_confidence = decision.get("confidence")
+        if decision_confidence is None and decision.get("probabilities"):
+            decision_confidence = max(decision["probabilities"].values())
 
         # v6 auto-memory + saved context (signed-in only). A pure
         # "remember.../my name is.../I prefer..." statement is saved
@@ -1272,8 +1363,9 @@ class RagWebApp:
                  "all_memories": []}
         direct_answer = None
         memory_text = extract_memory(question)
-        if model_id not in (CODEMIND_ID, VISIONMIND_ID) \
-                and route.intent != "image_generate":
+        if model_id not in (CODEMIND_ID, VISIONMIND_ID,
+                            RESEARCHMIND_ID) \
+                and route.intent not in ("image_generate", "research"):
             if memory_text and user is not None and self.db is not None:
                 try:
                     self.db.create_memory(user["id"], memory_text)
@@ -1300,7 +1392,8 @@ class RagWebApp:
             if memory_saved and memory_saved not in saved["memory_used"]:
                 saved["memory_used"] = [memory_saved] + saved["memory_used"]
             if direct_answer is None and model_id not in (
-                        CODEMIND_ID, VISIONMIND_ID):
+                        CODEMIND_ID, VISIONMIND_ID, RESEARCHMIND_ID) \
+                    and route.intent != "research":
                 lowered = question.lower()
                 if any(phrase in lowered for phrase in _RECALL_PHRASES):
                     relevant = saved["memory_used"] or saved["all_memories"][:5]
@@ -1352,6 +1445,10 @@ class RagWebApp:
             "direct_answer": direct_answer,
             "privacy_mode": privacy_mode,
             "reply_language": route.language,
+            "decision_confidence": decision_confidence,
+            "decision_source": decision_source,
+            "research_sources": [],
+            "research_engine": None,
         }, None
 
     def _cache_key(self, prep: dict) -> str:
@@ -1367,12 +1464,165 @@ class RagWebApp:
             "images": prep["want_images"],
             "intent": prep["route"].intent,
             "agent_mode": prep["agent_mode"],
+            "perplexity": perplexity_config() is not None,
+            "decider": decider_enabled(),
         }, sort_keys=True)
         return hashlib.sha1(raw.encode()).hexdigest()
+
+    def _public_citations(self, prep: dict, citations: list) -> list:
+        """Citations users may see (v8 backend hidden).
+
+        User documents keep their clean title; web research sources
+        keep title+URL; built-in evidence is generic "Source
+        checked" with no filename/dataset/row/chunk identifiers.
+        """
+        upload_sources = {d.get("source") for d in prep.get("uploads") or []}
+        public = []
+        for citation in citations or []:
+            source = citation.get("source") or ""
+            if citation.get("url"):
+                public.append({
+                    "number": citation.get("number"),
+                    "source": citation.get("source") or "Web source",
+                    "title": citation.get("title") or "Web source",
+                    "url": citation.get("url"),
+                    "heading": "",
+                    "kind": "web",
+                })
+            elif source in upload_sources:
+                public.append({
+                    "number": citation.get("number"),
+                    "source": source,
+                    "title": source,
+                    "heading": citation.get("heading") or "",
+                    "kind": "user_document",
+                })
+            else:
+                public.append({
+                    "number": citation.get("number"),
+                    "source": "Source checked",
+                    "title": "Source checked",
+                    "heading": "",
+                    "kind": "checked",
+                })
+        return public
 
     def _body_from_answer(self, prep: dict, answer, images: list) -> dict:
         data = answer.to_dict()
         body = data["answer"].split("\n\nSources:")[0].strip()
+        route = prep["route"]
+        citations = self._public_citations(prep, data["citations"])
+        # Research web citations join the citation list (numbered
+        # after document citations) and travel separately too.
+        research_sources = prep.get("research_sources") or []
+        for item in research_sources:
+            citations.append({
+                "number": len(citations) + 1,
+                "source": item.get("source") or "Web source",
+                "title": item.get("title") or "Web source",
+                "url": item.get("url"),
+                "heading": "",
+                "kind": "web",
+            })
+        sources_used = []
+        for label in data.get("sources_used") or []:
+            clean = label if label in ("Sources checked",
+                                       "Your documents") \
+                else "Sources checked"
+            if clean not in sources_used:
+                sources_used.append(clean)
+        if citations and not sources_used:
+            sources_used = ["Sources checked"]
+        # Smart improvised follow-ups after every reply: AI when an
+        # AI/research answer was already generated, else contextual
+        # templates.  Document-only/abstain paths never make a
+        # surprise extra AI call.
+        suggestions = None
+        if data["mode"] in ("general-ai", "research") \
+                and not route.document_only:
+            suggestions = ai_suggestions(
+                prep["question"], body, intent=route.intent,
+                language=prep.get("reply_language") or route.language,
+                active_agent=prep["active_agent"])
+        if not suggestions:
+            suggestions = smart_suggestions(
+                prep["question"], body, intent=route.intent,
+                language=prep.get("reply_language") or route.language,
+                active_agent=prep["active_agent"])
+        truth = truth_score(
+            mode=data["mode"], confidence=data["confidence"],
+            citations=citations, abstained=data["abstained"],
+            answer=body, sources_used=sources_used)
+        # Decision Engine: Truth Score scoring + answer/abstain.
+        # Only the blended score and a small confidence percentage
+        # reach users; probabilities/slugs stay server-side.
+        decision_confidence = prep.get("decision_confidence")
+        abstain_recommended = bool(data["abstained"])
+        if decider_enabled() and route.intent not in (
+                "greeting", "thanks", "help", "image_generate"):
+            try:
+                result = decide(
+                    f"Question: {prep['question'][:1200]}\n"
+                    f"Answer: {body[:2500]}\n"
+                    f"Mode: {data['mode']}; citations: "
+                    f"{len(citations)}; confidence: "
+                    f"{data['confidence']}",
+                    [
+                        {"id": "truth_score", "type": "score",
+                         "min": 0, "max": 100,
+                         "instructions": "Score how well grounded "
+                                         "and reliable this answer "
+                                         "is, from 0 to 100.",
+                         "criteria": {
+                             "0": "Unsupported, invented or "
+                                  "contradictory.",
+                             "100": "Fully grounded in cited "
+                                    "evidence, no overclaiming."}},
+                        {"id": "should_abstain", "type": "noul",
+                         "options": ["yes", "no", "uncertain"],
+                         "instructions": "Should the assistant "
+                                         "abstain instead of giving "
+                                         "this answer?",
+                         "criteria": {
+                             "true": "Evidence is insufficient; "
+                                     "abstaining is safer.",
+                             "false": "Answer is sufficiently "
+                                      "supported; safe to answer."}},
+                    ],
+                )
+                answers = result["answers"]
+                scored = answers.get("truth_score") or {}
+                if scored.get("score") is not None:
+                    truth["score"] = int(round(
+                        0.7 * truth["score"] + 0.3 * scored["score"]))
+                    truth["method"] += " + Decider scoring"
+                abstain = answers.get("should_abstain") or {}
+                if abstain.get("noul") == "yes" and \
+                        (abstain.get("confidence") or 0) >= 0.75:
+                    abstain_recommended = True
+                confidences = [
+                    a.get("confidence") for a in answers.values()
+                    if a.get("confidence") is not None]
+                if confidences:
+                    decision_confidence = round(
+                        sum(confidences) / len(confidences), 4)
+            except DeciderError:
+                pass  # heuristic Truth Score + local router remain
+        # Retrieved chunks are backend internals: expose only the
+        # user's own document passages, never corpus/dataset chunks,
+        # scores or matched terms.
+        upload_sources = {d.get("source") for d in prep.get("uploads") or []}
+        public_chunks = [{
+            "source": chunk.get("source"),
+            "heading": chunk.get("heading") or "",
+            "text": chunk.get("text") or "",
+        } for chunk in data["retrieved"]
+            if chunk.get("source") in upload_sources]
+        public_uploads = [{
+            "source": d.get("source"),
+            "title": d.get("title") or d.get("source"),
+            "characters": d.get("characters"),
+        } for d in prep.get("uploads") or []]
         return {
             # Prep routing is authoritative for the agent identity
             # (Answer defaults to Documind-1B).
@@ -1382,8 +1632,8 @@ class RagWebApp:
             "auto_switched": bool(prep["auto_switched"]),
             "question": prep["question"],
             "answer": body,
-            "answer_full": data["answer"],
-            "citations": data["citations"],
+            "answer_full": body,
+            "citations": citations,
             "confidence": data["confidence"],
             "abstained": data["abstained"],
             "mode": data["mode"],
@@ -1391,11 +1641,11 @@ class RagWebApp:
             "ai_error": data.get("ai_error"),
             "ai_error_detail": data.get("ai_error_detail"),
             "route": data.get("route"),
-            "sources_used": data.get("sources_used") or [],
+            "sources_used": sources_used,
             "label": data.get("label"),
-            "suggestions": data.get("suggestions") or [],
-            "chunks": data["retrieved"],
-            "uploads": prep["uploads"],
+            "suggestions": suggestions,
+            "chunks": public_chunks,
+            "uploads": public_uploads,
             "images": images,
             # v6 fields (always present so the UI can rely on them).
             "chat_id": prep.get("chat_id"),
@@ -1406,13 +1656,15 @@ class RagWebApp:
             "generated_images": prep.get("generated_images") or [],
             "image_generation": prep.get("image_generation")
                 or image_status(),
-            "truth_score": truth_score(
-                mode=data["mode"], confidence=data["confidence"],
-                citations=data["citations"],
-                abstained=data["abstained"], answer=body,
-                sources_used=data.get("sources_used") or []),
+            "truth_score": truth,
             "privacy_mode": bool(prep.get("privacy_mode")),
             "reply_language": prep.get("reply_language"),
+            # v8: small Decision confidence only (0-1); research
+            # engine/sources are user-relevant, backend datasets not.
+            "decision_confidence": decision_confidence,
+            "abstain_recommended": abstain_recommended,
+            "research_sources": research_sources,
+            "research_engine": prep.get("research_engine"),
         }
 
     def _widen_if_needed(self, prep: dict) -> None:
@@ -1427,7 +1679,7 @@ class RagWebApp:
             return
         if prep["route"].intent in ("greeting", "thanks", "help",
                                     "coding", "conversation", "creative",
-                                    "image_generate"):
+                                    "image_generate", "research"):
             return
         results = prep["retriever"].search(
             prep["retrieval_query"], top_k=prep["top_k"],
@@ -1474,8 +1726,7 @@ class RagWebApp:
             title = chunks[0].title if chunks else source
             return title, "\n".join(c.text for c in chunks), None
         return None, None, (400, {
-            "error": "Provide 'text', 'document_id' or a built-in "
-                     "'source'."})
+            "error": "Provide 'text' or 'document_id'."})
 
     def xray(self, user, payload):
         title, text, error = self._resolve_doc_text(user, payload)
@@ -1690,6 +1941,97 @@ class RagWebApp:
             route=route.to_dict(), label=AI_LABELS["image_generate"],
         ), []
 
+    def _research_answer(self, prep: dict) -> Answer:
+        """ResearchMind-1B report.
+
+        Engine order: Perplexity Sonar (separate paid API, only when
+        PERPLEXITY_API_KEY is set server-side) -> configured server
+        AI (NVIDIA Nemotron by default) + DocuMind retrieval +
+        saved memory/documents -> retrieval-only evidence report.
+        The active engine is recorded for health/UI disclosure;
+        backend dataset names never reach the answer.
+        """
+        route = prep["route"]
+        question = prep["question"]
+        perplexity_error = None
+        if perplexity_config() is not None:
+            try:
+                result = call_perplexity(
+                    question, prep["history"],
+                    context=prep.get("context"))
+                prep["research_sources"] = result["citations"]
+                prep["research_engine"] = \
+                    f"perplexity:{result['model']}"
+                return Answer(
+                    question=question, text=result["text"],
+                    confidence=0.85 if result["citations"] else 0.65,
+                    abstained=False, mode="research",
+                    route=route.to_dict(), label=AI_LABELS["research"],
+                    sources_used=["Sources checked"]
+                    if result["citations"] else [],
+                )
+            except ResearchError as exc:
+                perplexity_error = exc
+        # Fallback: retrieval evidence + server AI research persona.
+        self._widen_if_needed(prep)
+        results = prep["retriever"].search(
+            prep["retrieval_query"], top_k=max(prep["top_k"], 5),
+            source=prep["source"],
+            allowed_sources=prep["allowed_sources"],
+        )
+        confidence = confidence_score(prep["retrieval_query"], results)
+        config = env_llm_config()
+        if config is not None:
+            evidence = "\n\n".join(
+                f"[{i}] {r.chunk.text[:700]}"
+                for i, r in enumerate(results[:5], start=1)
+                if r.score > 0)
+            context = prep.get("context") or ""
+            if evidence:
+                context = (context + "\n\nEvidence checked "
+                           "(cite as [n], never name backend "
+                           "datasets):\n" + evidence).strip()
+            try:
+                text = call_ai(config, general_messages(
+                    question, prep["history"], "research",
+                    context or None))
+                citations = [
+                    Citation(i, r.chunk.source, r.chunk.heading,
+                             r.chunk.chunk_id)
+                    for i, r in enumerate(results[:4], start=1)
+                    if r.score > 0
+                ]
+                prep["research_engine"] = \
+                    f"server-ai:{ai_status()['ai_model']}+retrieval"
+                return Answer(
+                    question=question, text=text,
+                    confidence=max(confidence, 0.55),
+                    abstained=False, citations=citations,
+                    results=results, mode="research",
+                    route=route.to_dict(), label=AI_LABELS["research"],
+                    sources_used=["Sources checked"] if citations else [],
+                    ai_error=perplexity_error.category
+                    if perplexity_error else None,
+                    ai_error_detail=perplexity_error.detail
+                    if perplexity_error else None,
+                )
+            except AIError:
+                pass  # retrieval-only report below
+        prep["research_engine"] = "retrieval-only"
+        answer = answer_question(
+            prep["retriever"], question, top_k=prep["top_k"],
+            use_llm=False, source=prep["source"],
+            allowed_sources=prep["allowed_sources"],
+            retrieval_query=prep["retrieval_query"], route=route,
+            has_uploads=bool(prep["uploads"]),
+            history=prep["history"], agent=RESEARCHMIND_ID,
+            context=prep.get("context"),
+        )
+        if perplexity_error is not None:
+            answer.ai_error = perplexity_error.category
+            answer.ai_error_detail = perplexity_error.detail
+        return answer
+
     def ask(self, payload, user: dict | None = None) -> tuple[int, dict]:
         """Validate and answer one /api/ask payload. Returns (status, body)."""
         prep, error = self._prepare(payload, user)
@@ -1700,7 +2042,7 @@ class RagWebApp:
         cacheable = (
             prep.get("user") is None and prep.get("chat_id") is None
             and prep.get("direct_answer") is None
-            and prep["route"].intent != "image_generate"
+            and prep["route"].intent not in ("image_generate", "research")
         )
         cache_key = self._cache_key(prep)
         if cacheable:
@@ -1715,6 +2057,25 @@ class RagWebApp:
             return 200, body
         if prep["route"].intent == "image_generate":
             answer, images = self._image_generate(prep)
+            body = self._body_from_answer(prep, answer, images)
+            self._persist_chat(prep, body["answer"])
+            return 200, body
+        if prep["route"].intent == "research" and prep["agent_mode"] \
+                not in (CODEMIND_ID, VISIONMIND_ID):
+            executor = ThreadPoolExecutor(max_workers=1)
+            image_future = (
+                executor.submit(search_images, prep["image_query"],
+                                limit=4, timeout=2.5)
+                if prep["want_images"] else None
+            )
+            answer = self._research_answer(prep)
+            images = []
+            if image_future is not None:
+                try:
+                    images = image_future.result(timeout=2.8)
+                except Exception:
+                    images = []
+            executor.shutdown(wait=False)
             body = self._body_from_answer(prep, answer, images)
             self._persist_chat(prep, body["answer"])
             return 200, body
@@ -1809,6 +2170,11 @@ class RagWebApp:
         elif route.intent == "image_generate":
             answer, stream_images = self._image_generate(prep)
             yield {"event": "delta", "data": {"text": answer.text}}
+        elif route.intent == "research" and prep["agent_mode"] \
+                not in (CODEMIND_ID, VISIONMIND_ID):
+            answer = self._research_answer(prep)
+            yield {"event": "delta", "data": {
+                "text": answer.text.split("\n\nSources:")[0].strip()}}
         elif route.intent in ("greeting", "thanks", "help") and \
                 prep["agent_mode"] != CODEMIND_ID:
             answer = chat_answer(prep["question"], route)

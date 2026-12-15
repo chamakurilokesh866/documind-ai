@@ -70,12 +70,27 @@ def truth_score(*, mode: str, confidence: float, citations: list,
     simple negation-pair heuristic over the answer text.
     """
     citations = citations or []
-    sources = sorted({
-        str(c.get("source") or c.get("title") or "")
-        for c in citations if isinstance(c, dict)
-    } - {""})
+    # v8: never surface backend dataset/corpus filenames.  Web
+    # citations (URLs/hosts) and the user's own documents may be
+    # named; everything else collapses to "Sources checked".
+    sources = set()
+    for c in citations:
+        if not isinstance(c, dict):
+            continue
+        url = str(c.get("url") or "")
+        title = str(c.get("title") or "")
+        source = str(c.get("source") or "")
+        if url.startswith(("http://", "https://")):
+            sources.add(title or source or "Web source")
+        elif c.get("kind") == "user_document" and (title or source):
+            sources.add(title or source)
     if sources_used:
-        sources = sorted(set(sources) | set(sources_used))
+        for label in sources_used:
+            if label in ("Sources checked", "Your documents"):
+                sources.add(label)
+    if citations and not sources:
+        sources = {"Sources checked"}
+    sources = sorted(sources)
     contradictions = []
     lowered = (answer or "").lower()
     for positive, negative in _NEGATION_PAIRS:
@@ -96,6 +111,14 @@ def truth_score(*, mode: str, confidence: float, citations: list,
     elif mode in ("ai", "llm", "extractive"):
         grounded, score = 40, 45
         verdict = "Document mode but no citations attached"
+    elif mode == "research" and citations:
+        grounded = min(100, round(
+            50 + 50 * max(0.0, min(1.0, confidence))))
+        score = grounded
+        verdict = "Research report with cited evidence"
+    elif mode == "research":
+        grounded, score = 25, 45
+        verdict = "Research report — limited cited evidence"
     elif mode == "image":
         grounded, score = 0, 70
         verdict = "Generated image — visual, not a factual claim"
@@ -358,3 +381,157 @@ def parse_whatsapp_payload(payload: dict) -> list[dict]:
                         "id": str(msg.get("id") or ""),
                     })
     return messages
+
+
+# ------------------------------------------------------------------
+# 11. Smart follow-up suggestions (v8)
+# ------------------------------------------------------------------
+_SUGGESTION_STOP = frozenset(
+    "what why how when where who which can could should would is are "
+    "was were do does did the a an and or of to in for with on at by "
+    "me my i you please tell explain write give show list compare "
+    "latest current research about into from that this it its "
+    "was wie warum wann wo wer kann bitte erkläre erklaere schreib "
+    "schreibe zeig zeige der die das und ist ein eine für fuer mit "
+    "von zu den im am mir mich".split())
+
+
+def _suggestion_topic(question: str, answer: str = "") -> str:
+    """Short topic phrase from the question (entities first)."""
+    raw = re.sub(r"```.*?```", " ", question or "", flags=re.S)
+    quoted = re.findall(r"[\"'“]([^\"'”]{3,60})[\"'”]", raw)
+    if quoted:
+        return quoted[0].strip()
+    entities = re.findall(
+        r"\b[A-Z][a-zA-Z0-9+#.-]{2,}(?:\s+[A-Z][a-zA-Z0-9+#.-]{2,}){0,2}\b",
+        raw)
+    entities = [e for e in entities
+                if e.lower() not in _SUGGESTION_STOP]
+    if entities:
+        return entities[0][:60]
+    words = [w.strip("?.!,;:()[]") for w in raw.split()]
+    kept = [w for w in words
+            if w and w.lower() not in _SUGGESTION_STOP and len(w) > 2]
+    topic = " ".join(kept[:6]).strip()
+    return topic[:60] or "this topic"
+
+
+def smart_suggestions(question: str, answer: str = "", *,
+                      intent: str = "document", language: str = "en",
+                      active_agent: str = "") -> list[str]:
+    """3-4 contextual improvised follow-ups for one reply.
+
+    Deterministic templates shaped by intent + topic; the web layer
+    may replace these with AI-generated suggestions when a server AI
+    provider is configured.  Suggestions are always actionable
+    prompts the user can tap, never backend/dataset names.
+    """
+    topic = _suggestion_topic(question, answer)
+    de = language == "de"
+    if intent == "coding" or active_agent == "CodeMind-1B":
+        out = ([
+            "Füge Tests für diesen Code hinzu",
+            "Erkläre die Zeit- und Speicherkomplexität",
+            "Behandle Randfälle und Fehler sauber",
+            "Optimiere den Code und erkläre die Änderung",
+        ] if de else [
+            "Add tests for this code",
+            "Explain the time and space complexity",
+            "Handle edge cases and errors cleanly",
+            "Optimise this code and explain the change",
+        ])
+    elif intent == "research" or active_agent == "ResearchMind-1B":
+        out = ([
+            f"Vergleiche die wichtigsten Alternativen zu {topic}",
+            "Welche Belege widersprechen dieser Einschätzung?",
+            "Fasse die Ergebnisse als Tabelle zusammen",
+            "Was sollte ich als Nächstes prüfen?",
+        ] if de else [
+            f"Compare the main alternatives for {topic}",
+            "What evidence contradicts this view?",
+            "Summarise the findings as a table",
+            "What should I verify next?",
+        ])
+    elif intent == "image_generate" or active_agent == "VisionMind-1B":
+        out = ([
+            "Erstelle eine Variante in einem anderen Stil",
+            "Mache es realistischer und detailreicher",
+            "Schreibe eine passende Bildunterschrift dazu",
+            "Erstelle ein passendes Poster daraus",
+        ] if de else [
+            "Create a variation in a different style",
+            "Make it more realistic and detailed",
+            "Write a caption for this image",
+            "Turn this into a poster",
+        ])
+    elif intent in ("cv", "document") and any(
+            w in (question or "").lower()
+            for w in ("cv", "resume", "lebenslauf", "document",
+                      "dokument", "upload")):
+        out = ([
+            "Fasse die wichtigsten Punkte zusammen",
+            "Was fehlt oder ist schwach?",
+            "Erstelle eine konkrete Checkliste für mich",
+            "Welche Fragen kann ich dazu noch stellen?",
+        ] if de else [
+            "Summarise the key points",
+            "What is missing or weak?",
+            "Make me a concrete action checklist",
+            "What else can I ask about this?",
+        ])
+    elif intent == "creative":
+        out = ([
+            "Schreibe die Fortsetzung",
+            "Mache es kürzer und pointierter",
+            "Ändere den Ton: witziger",
+            "Übersetze es ins Englische",
+        ] if de else [
+            "Write the continuation",
+            "Make it shorter and punchier",
+            "Change the tone: funnier",
+            "Translate it into German",
+        ])
+    elif intent in ("greeting", "thanks", "help"):
+        out = ([
+            "Recherchiere ein aktuelles Thema für mich",
+            "Schreibe eine Python-Funktion für Primzahlen",
+            "Generiere ein Bild von Berlin bei Sonnenuntergang",
+            "Ich lade meinen Lebenslauf hoch — fasse ihn zusammen",
+        ] if de else [
+            "Research a current topic for me",
+            "Write a Python function to check prime numbers",
+            "Generate an image of Berlin at sunset",
+            "Summarise my CV after I upload it",
+        ])
+    elif intent == "conversation":
+        out = ([
+            "Erzähl mir mehr dazu",
+            "Was würdest du an meiner Stelle tun?",
+            "Gib mir einen kleinen nächsten Schritt",
+            "Erzähl einen Witz dazu",
+        ] if de else [
+            "Tell me more about that",
+            "What would you do in my place?",
+            "Give me one small next step",
+            "Tell me a joke about it",
+        ])
+    else:
+        out = ([
+            f"Erkläre {topic} einfach mit einem Beispiel",
+            f"Was sind Vor- und Nachteile von {topic}?",
+            f"Recherchiere aktuelle Belege zu {topic}",
+            "Was sind die nächsten Schritte für mich?",
+        ] if de else [
+            f"Explain {topic} simply with an example",
+            f"What are the pros and cons of {topic}?",
+            f"Research the latest evidence on {topic}",
+            "What are the next steps for me?",
+        ])
+    cleaned: list[str] = []
+    seen = {(question or "").strip().lower()}
+    for item in out:
+        text = re.sub(r"\s+", " ", item).strip()[:120]
+        if text and text.lower() not in seen:
+            cleaned.append(text)
+            seen.add(text.lower())
+    return cleaned[:4]

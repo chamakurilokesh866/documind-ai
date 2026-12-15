@@ -28,7 +28,10 @@ CODEMIND_NAME = "CodeMind-1B"  # coding agent (v5)
 CODEMIND_ID = "codemind-1b"
 VISIONMIND_NAME = "VisionMind-1B"  # image generation agent (v6.1)
 VISIONMIND_ID = "visionmind-1b"
-AGENT_MODES = ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID)
+RESEARCHMIND_NAME = "ResearchMind-1B"  # research agent (v8)
+RESEARCHMIND_ID = "researchmind-1b"
+AGENT_MODES = ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID,
+               RESEARCHMIND_ID)
 COMING_SOON_MODELS = {"documind-2b": "Documind-2B", "documind-3b": "Documind-3B"}
 
 DEFAULT_MODEL_PATH = (

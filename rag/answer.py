@@ -31,6 +31,7 @@ from .router import (
     GENERAL_SYSTEM_PROMPT as _ROUTER_GENERAL_PROMPT,
     CODEMIND_NAME,
     DOCUMIND_NAME,
+    RESEARCHMIND_NAME,
     PERSONA_SYSTEM_PROMPT,
     SOURCE_LABELS,
     Route,
@@ -42,10 +43,9 @@ from .router import (
 from .text import SYNONYM_GROUPS, expand_query, is_fuzzy_match, normalize, tokenize
 
 ABSTAIN_MESSAGE = (
-    "I don't have that in the documents I can search, so I won't guess. "
-    "Try asking about the world (geography, science, history, technology, "
-    "health, environment, languages), Berlin and Germany life, Werkstudent "
-    "rules, applications and CVs — or upload your own document and ask about it."
+    "I don't have reliable evidence for that, so I won't guess. "
+    "Try rephrasing, ask ResearchMind-1B to investigate it, or upload "
+    "your own document and ask about it."
 )
 
 # Below this confidence the system abstains instead of answering.
@@ -271,13 +271,20 @@ def _select_sentences(
 
 
 def format_citations(citations: list[Citation]) -> str:
+    """Citation list for the answer text (v8: backend hidden).
+
+    Built-in corpus/dataset citations collapse to "Source checked"
+    — users never see backend filenames, dataset names or row ids.
+    The user's own documents keep their clean filename/heading.
+    """
     lines = ["Sources:"]
     for citation in citations:
-        label = citation.source
-        if citation.heading:
-            label += f" — {citation.heading}"
-        if citation.row_id is not None:
-            label += f" (row {citation.row_id})"
+        if citation.source in SOURCE_LABELS:
+            label = "Source checked"
+        else:
+            label = citation.source
+            if citation.heading:
+                label += f" — {citation.heading}"
         lines.append(f"[{citation.number}] {label}")
     return "\n".join(lines)
 
@@ -858,6 +865,64 @@ def general_messages(
     return messages
 
 
+def _parse_suggestions(text: str) -> list[str]:
+    """Parse AI suggestion output (JSON array or one per line)."""
+    raw = (text or "").strip()
+    items: list = []
+    start, end = raw.find("["), raw.rfind("]")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(raw[start:end + 1])
+            if isinstance(parsed, list):
+                items = parsed
+        except ValueError:
+            items = []
+    if not items:
+        items = [line.strip(" -*•0123456789.)\"")
+                 for line in raw.splitlines() if line.strip()]
+    cleaned: list[str] = []
+    for item in items:
+        text_item = re.sub(r"\s+", " ", str(item)).strip()[:120]
+        if len(text_item) >= 8 and text_item not in cleaned:
+            cleaned.append(text_item)
+    return cleaned[:4]
+
+
+def ai_suggestions(question: str, answer_text: str, *,
+                   intent: str = "document", language: str = "en",
+                   active_agent: str = DOCUMIND_NAME) -> list[str] | None:
+    """AI-improvised follow-ups, or None (caller uses templates).
+
+    Only called by the web layer for AI/research answers, so
+    document-only/abstain paths never make a surprise AI call.
+    Disable with DOCUMIND_AI_SUGGESTIONS=0.
+    """
+    if os.environ.get("DOCUMIND_AI_SUGGESTIONS", "").strip().lower() \
+            in ("0", "false", "no", "off"):
+        return None
+    config = env_llm_config()
+    if config is None:
+        return None
+    lang = {"de": "German", "te": "Telugu"}.get(language, "English")
+    try:
+        text = call_ai(config, [
+            {"role": "system", "content": (
+                "You suggest follow-up prompts for a chat assistant. "
+                "Reply ONLY with a JSON array of exactly 4 short, "
+                f"specific, tappable follow-up prompts in {lang}, "
+                "each under 90 characters, building on the answer. "
+                "No numbering, no prose.")},
+            {"role": "user", "content": (
+                f"Agent: {active_agent}\nIntent: {intent}\n"
+                f"User asked: {question[:500]}\n"
+                f"Assistant answered: {answer_text[:1500]}")},
+        ], timeout=12)
+    except AIError:
+        return None
+    suggestions = _parse_suggestions(text)
+    return suggestions if len(suggestions) >= 3 else None
+
+
 _CHAT_TEXTS = {
     ("greeting", "en"): (
         "Hi! I'm Documind-1B — I answer questions from documents and "
@@ -962,13 +1027,19 @@ def _with_context_note(answer: Answer, context: str | None) -> Answer:
 
 
 def _sources_used(results: list[SearchResult], citations: list[Citation]) -> list[str]:
+    """User-facing source labels only (v8 backend hidden).
+
+    Built-in evidence is "Sources checked"; the user's own uploads
+    are "Your documents".  Backend dataset/corpus names never leak.
+    """
     labels: list[str] = []
     sources = [c.source for c in citations] or [r.chunk.source for r in results[:3]]
     for source in sources:
-        label = SOURCE_LABELS.get(source, source)
+        label = "Sources checked" if source in SOURCE_LABELS \
+            else "Your documents"
         if label not in labels:
             labels.append(label)
-    return labels[:4]
+    return labels[:2]
 
 
 def _ai_unavailable_note(category: str) -> str:
@@ -1167,6 +1238,52 @@ def _offline_coding_fallback(
     )
 
 
+def _offline_research_fallback(
+    retriever: HybridRetriever, question: str, route: Route,
+) -> Answer:
+    """ResearchMind without AI/Perplexity: evidence report from
+    retrieval only, honest about having no live web access."""
+    results = retriever.search(question, top_k=5)
+    confidence = confidence_score(question, results)
+    # Offline research needs the same evidence bar as document
+    # answers — a weak match (e.g. "current Bitcoin price" vs a
+    # general economics doc) must abstain, not report.
+    if results and confidence >= CONFIDENCE_THRESHOLD:
+        grounded = extractive_answer(question, results, confidence)
+        body = grounded.text.split("\n\nSources:")[0].strip()
+        text = (
+            "**Answer**\n" + body + "\n\n"
+            "**Evidence**\nCited sources checked for this report.\n\n"
+            "**Contradictions & uncertainty**\nLive web research is "
+            "not configured on this server, so current facts may be "
+            "missing — treat time-sensitive claims with care.\n\n"
+            "**What to verify next**\nCheck the latest primary "
+            "source before acting on this."
+        )
+        grounded.text = text
+        grounded.mode = "research"
+        grounded.route = route.to_dict()
+        grounded.label = AI_LABELS["research"]
+        grounded.sources_used = _sources_used(
+            results, grounded.citations)
+        return grounded
+    return Answer(
+        question=question,
+        text=(
+            "**Answer**\nI could not find reliable evidence for "
+            "that yet, so I won't guess.\n\n"
+            "**Evidence**\nNo sufficiently relevant sources checked.\n\n"
+            "**Contradictions & uncertainty**\nLive web research is "
+            "not configured on this server.\n\n"
+            "**What to verify next**\nUpload a document or rephrase "
+            "with more detail."
+        ),
+        confidence=confidence, abstained=True, results=results,
+        mode="research", route=route.to_dict(),
+        label=AI_LABELS["research"], sources_used=[],
+    )
+
+
 def _ai_chat_answer(
     retriever: HybridRetriever, question: str, route: Route,
     history: list[dict] | None, *, use_llm: bool,
@@ -1191,6 +1308,12 @@ def _ai_chat_answer(
                 general_messages(question, history, prompt_intent, context),
             )
         except AIError as exc:
+            if route.intent == "research":
+                fallback = _offline_research_fallback(
+                    retriever, question, route)
+                fallback.ai_error = exc.category
+                fallback.ai_error_detail = exc.detail
+                return fallback
             if route.intent == "coding":
                 return _offline_coding_fallback(
                     retriever, question, route,
@@ -1208,10 +1331,12 @@ def _ai_chat_answer(
             label=(
                 "CodeMind-1B coding answer — not from documents"
                 if active_agent == CODEMIND_NAME
-                else AI_LABELS[route.intent]
+                else AI_LABELS.get(route.intent, GENERAL_LABEL)
             ),
             suggestions=list(_SUGGESTIONS[route.language]),
         )
+    if route.intent == "research":
+        return _offline_research_fallback(retriever, question, route)
     if route.intent == "coding":
         return _offline_coding_fallback(retriever, question, route)
     return _offline_chat_fallback(question, route)
@@ -1415,6 +1540,15 @@ def answer_question(
                 "Debugge meinen Code: ",
                 "Schreib eine SQL-Abfrage, die Nutzer pro Stadt zählt",
             ],
+        ))
+    if route.intent == "research" or mode == "researchmind-1b":
+        # Direct answer_question callers get the tuned research
+        # persona via server AI; the web layer adds Perplexity /
+        # retrieval evidence on top (rag/research.py, rag/web.py).
+        route.intent = "research"
+        return _stamp(_ai_chat_answer(
+            retriever, question, route, history, use_llm=use_llm,
+            active_agent=RESEARCHMIND_NAME, context=context,
         ))
     if route.intent in ("coding", "conversation", "creative"):
         return _stamp(_ai_chat_answer(

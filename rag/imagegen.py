@@ -4,37 +4,29 @@ as an explicit override.
 Server environment only — keys are never asked for in the browser,
 never stored client-side and never logged or echoed.
 
-Provider selection (auto):
+Provider selection:
 
-1. ``IMAGE_API_KEY`` set -> OpenAI-compatible provider:
-   ``POST {IMAGE_BASE_URL}/images/generations`` (default base
-   ``https://api.openai.com/v1``, default model ``gpt-image-1``),
-   returning ``data[0].url`` or ``data[0].b64_json``. Any provider
-   with that shape works, including a self-hosted diffusion
-   endpoint later (see ``training/IMAGE_MODEL.md``).
-2. Else ``NVIDIA_API_KEY`` set (the same key already used for chat)
-   -> NVIDIA NIM hosted image models:
-   ``POST https://ai.api.nvidia.com/v1/genai/{vendor}/{model}``
-   with ``Authorization: Bearer NVIDIA_API_KEY``, returning
-   ``{"artifacts": [{"base64": "...", "finishReason": ...}]}``.
-   Default model ``black-forest-labs/flux.1-schnell`` (FLUX.1
-   schnell, Apache-2.0); ``IMAGE_MODEL`` overrides the model slug
-   (e.g. ``black-forest-labs/flux.1-dev``) and ``IMAGE_BASE_URL``
-   overrides the genai base URL (self-hosted NIM).
-
-   v7.1 slug chain: NVIDIA renames/retires hosted image slugs
-   (live 404 ``model_not_found`` for ``flux.1-schnell``), so with
-   the default model the endpoint slugs are tried in order
-   ``flux.1-schnell`` -> ``flux1-schnell`` ->
-   ``stable-diffusion-3.5-large`` -> ``stable-diffusion-xl`` ->
-   ``flux.1-dev``, advancing on 404/410 (and other per-model
-   failures, never on auth/rate-limit/timeout). The first slug
-   that succeeds is remembered in-process and tried first on the
-   next request; health reports attempted + working slugs. An
-   explicit ``IMAGE_MODEL`` is still respected exactly. Note
-   SD3.5 Large is non-commercial-ready on build.nvidia.com —
-   commercial use needs a Stability AI licence; FLUX.1 schnell
-   is the commercial-safe default.
+- ``IMAGE_API_KEY`` is the primary VisionMind key (the same NVIDIA
+  key value can be pasted there in Render); ``NVIDIA_API_KEY`` is
+  the fallback. ``IMAGE_PROVIDER`` is optional: ``nvidia``
+  (default when ``IMAGE_BASE_URL`` is absent) or ``openai`` for an
+  OpenAI-compatible images endpoint. With an ``IMAGE_BASE_URL``
+  set and no provider, a NVIDIA host means NIM, anything else
+  means OpenAI-compatible (backwards compatible).
+- NVIDIA NIM: ``POST https://ai.api.nvidia.com/v1/genai/{vendor}/{model}``
+  with Bearer key, returning ``{"artifacts":[{"base64":...}]}``.
+  Default chain (v8, NVIDIA catalog order, newest first):
+  ``black-forest-labs/flux-3-image-klein`` ->
+  ``black-forest-labs/flux.2-klein-4b`` ->
+  ``black-forest-labs/flux_1-schnell`` ->
+  ``black-forest-labs/flux.1-schnell`` ->
+  ``qwen/qwen-image`` ->
+  ``stabilityai/stable-diffusion-3.5-large`` ->
+  ``stabilityai/stable-diffusion-3_5-large`` ->
+  ``black-forest-labs/flux_1-dev``. Advancing on per-model
+  failures (404/410 etc.), never auth/rate/timeout; working slug
+  remembered. Explicit ``IMAGE_MODEL`` respected exactly.
+  SD3.5 commercial use needs a Stability licence.
 
 NVIDIA payload schemas (build.nvidia.com API references):
 - FLUX.1 schnell: ``{prompt, width: 1024, height: 1024,
@@ -75,15 +67,18 @@ from dataclasses import dataclass
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-image-1"
 NVIDIA_GENAI_BASE_URL = "https://ai.api.nvidia.com/v1/genai"
-NVIDIA_DEFAULT_MODEL = "black-forest-labs/flux.1-schnell"
+NVIDIA_DEFAULT_MODEL = "black-forest-labs/flux-3-image-klein"
 NVIDIA_FALLBACK_MODEL = "stabilityai/stable-diffusion-3.5-large"
-# v7.1: hosted-slug chain, tried in this order on 404/model_not_found.
+# v8: hosted-slug chain (newest catalog first), tried on 404 etc.
 NVIDIA_MODEL_CHAIN = (
+    "black-forest-labs/flux-3-image-klein",
+    "black-forest-labs/flux.2-klein-4b",
+    "black-forest-labs/flux_1-schnell",
     "black-forest-labs/flux.1-schnell",
-    "black-forest-labs/flux1-schnell",
+    "qwen/qwen-image",
     "stabilityai/stable-diffusion-3.5-large",
-    "stabilityai/stable-diffusion-xl",
-    "black-forest-labs/flux.1-dev",
+    "stabilityai/stable-diffusion-3_5-large",
+    "black-forest-labs/flux_1-dev",
 )
 # In-process memory: slug that last succeeded (tried first next
 # time) + every slug attempted since process start, in order.
@@ -152,6 +147,7 @@ class ImageConfig:
     size: str = DEFAULT_SIZE
     provider: str = "openai-compatible"  # or "nvidia-nim"
     model_explicit: bool = False
+    key_source: str | None = None
 
 
 def _valid_base_url(base_url: str) -> bool:
@@ -166,8 +162,9 @@ def _valid_base_url(base_url: str) -> bool:
 def env_image_config(env: dict | None = None) -> ImageConfig | None:
     """Image config from server environment variables only, if set.
 
-    IMAGE_API_KEY (OpenAI-compatible) wins; otherwise the existing
-    NVIDIA_API_KEY enables NVIDIA NIM image models automatically.
+    IMAGE_API_KEY primary (paste the NVIDIA key value there),
+    NVIDIA_API_KEY fallback. IMAGE_PROVIDER=nvidia|openai optional;
+    default nvidia when IMAGE_BASE_URL absent.
     """
     env = os.environ if env is None else env
     size = (env.get("IMAGE_SIZE") or "").strip() or DEFAULT_SIZE
@@ -177,38 +174,54 @@ def env_image_config(env: dict | None = None) -> ImageConfig | None:
     if len(model_override) > 200:
         return None
     base_override = (env.get("IMAGE_BASE_URL") or "").strip().rstrip("/")
+    provider_env = (env.get("IMAGE_PROVIDER") or "").strip().lower()
+    if provider_env in ("openai", "openai-compatible"):
+        provider = "openai-compatible"
+    elif provider_env in ("nvidia", "nvidia-nim", ""):
+        if provider_env:
+            provider = "nvidia-nim"
+        elif not base_override:
+            provider = "nvidia-nim"
+        elif "nvidia.com" in base_override:
+            provider = "nvidia-nim"
+        else:
+            provider = "openai-compatible"
+    else:
+        return None
 
     image_key = (env.get("IMAGE_API_KEY") or "").strip()
-    if image_key and len(image_key) <= 500:
-        base_url = base_override or DEFAULT_BASE_URL
-        if base_url.endswith("/images/generations"):
-            base_url = base_url[: -len("/images/generations")].rstrip("/")
-        if not _valid_base_url(base_url):
-            return None
-        return ImageConfig(
-            base_url=base_url,
-            model=model_override or DEFAULT_MODEL,
-            api_key=image_key, size=size,
-            provider="openai-compatible",
-            model_explicit=bool(model_override),
-        )
-
     nvidia_key = (env.get("NVIDIA_API_KEY") or "").strip()
-    if nvidia_key and len(nvidia_key) <= 500:
+    if provider == "nvidia-nim":
+        api_key, key_source = (image_key, "IMAGE_API_KEY") if image_key \
+            else (nvidia_key, "NVIDIA_API_KEY")
+        if not api_key or len(api_key) > 500:
+            return None
         base_url = base_override or NVIDIA_GENAI_BASE_URL
         if not _valid_base_url(base_url):
             return None
         model = model_override or NVIDIA_DEFAULT_MODEL
-        # NIM slugs are vendor/model; anything else would build a
-        # bogus endpoint, so fail closed to not_configured.
         if model.count("/") != 1 or ".." in model or " " in model:
             return None
         return ImageConfig(
-            base_url=base_url, model=model, api_key=nvidia_key,
+            base_url=base_url, model=model, api_key=api_key,
             size=size, provider="nvidia-nim",
-            model_explicit=bool(model_override),
+            model_explicit=bool(model_override), key_source=key_source,
         )
-    return None
+    # OpenAI-compatible: IMAGE_API_KEY only (never misuse NVIDIA key).
+    if not image_key or len(image_key) > 500:
+        return None
+    base_url = base_override or DEFAULT_BASE_URL
+    if base_url.endswith("/images/generations"):
+        base_url = base_url[: -len("/images/generations")].rstrip("/")
+    if not _valid_base_url(base_url):
+        return None
+    return ImageConfig(
+        base_url=base_url,
+        model=model_override or DEFAULT_MODEL,
+        api_key=image_key, size=size,
+        provider="openai-compatible",
+        model_explicit=bool(model_override), key_source="IMAGE_API_KEY",
+    )
 
 
 def image_generation_configured() -> bool:
@@ -224,7 +237,7 @@ def image_status() -> dict:
                 "provider": None, "model": None,
                 "working_model": working,
                 "attempted_models": attempted,
-                "candidate_models": []}
+                "candidate_models": [], "key_source": None}
     candidates = list(NVIDIA_MODEL_CHAIN) \
         if config.provider == "nvidia-nim" \
         and not config.model_explicit else [config.model]
@@ -232,7 +245,8 @@ def image_status() -> dict:
             "provider": config.provider, "model": config.model,
             "working_model": working,
             "attempted_models": attempted,
-            "candidate_models": candidates}
+            "candidate_models": candidates,
+            "key_source": config.key_source}
 
 
 def _categorise(status: int) -> str:
@@ -295,10 +309,18 @@ def _nvidia_payload(model: str, prompt: str) -> dict:
         return {"text_prompts": [{"text": prompt, "weight": 1}],
                 "cfg_scale": 5, "sampler": "K_EULER_ANCESTRAL",
                 "seed": 0, "steps": 25}
-    if "stable-diffusion-3" in name:
+    if "stable-diffusion-3" in name or "stable-diffusion-3_5" in name:
         return {"prompt": prompt, "aspect_ratio": "1:1",
                 "cfg_scale": 4.5, "seed": 0, "steps": 30}
-    if "flux" in name:  # flux.1-dev / flux1-dev
+    if "flux-3-image-klein" in name:
+        # Exact NVIDIA invoke example (text-to-image: no image
+        # field first; see _nvidia_payloads for the 400 retry).
+        return {"prompt": prompt, "width": 1024, "height": 1024,
+                "steps": 50}
+    if "klein" in name or "qwen-image" in name:
+        return {"prompt": prompt, "width": 1024, "height": 1024,
+                "seed": 0}
+    if "flux" in name:  # flux_1-dev / flux.1-dev
         return {"prompt": prompt, "width": 1024, "height": 1024,
                 "cfg_scale": 5, "seed": 0, "steps": 50}
     return {"prompt": prompt, "width": 1024, "height": 1024,
@@ -309,6 +331,18 @@ def _nvidia_minimal_payload(model: str, prompt: str) -> dict:
     if "stable-diffusion-xl" in model.lower():
         return {"text_prompts": [{"text": prompt, "weight": 1}]}
     return {"prompt": prompt}
+
+
+def _nvidia_payloads(model: str, prompt: str) -> list[dict]:
+    """Payload attempts for one slug (400 schema retries)."""
+    first = _nvidia_payload(model, prompt)
+    if "flux-3-image-klein" in model.lower():
+        # NVIDIA's example includes an editing image field; for
+        # text-to-image we try without it first, then with the
+        # example_id placeholder exactly as documented.
+        return [first, {**first,
+                        "image": ["data:image/png;example_id,0"]}]
+    return [first, _nvidia_minimal_payload(model, prompt)]
 
 
 # Per-model failures worth trying the next slug for. Auth,
@@ -340,8 +374,7 @@ def _generate_nvidia(prompt: str, config: ImageConfig,
     for model in _nvidia_models(config):
         _record_attempt(model)
         url = f"{config.base_url}/{model}"
-        payloads = [_nvidia_payload(model, prompt),
-                    _nvidia_minimal_payload(model, prompt)]
+        payloads = _nvidia_payloads(model, prompt)
         for attempt, payload in enumerate(payloads):
             try:
                 data = _post_json(url, payload, config.api_key, timeout)

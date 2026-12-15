@@ -1,6 +1,9 @@
 """Embedded single-page app UI for DocuMind AI (Documind-1B).
 
-v6: dark dashboard shell (Home/Chat/Documents/Knowledge Base/
+v8: backend datasets hidden (Library = user documents only),
+ResearchMind-1B research agent, Decider Decision confidence,
+smart follow-up suggestions and a VS Code-style code interface.
+v6: dark dashboard shell (Home/Chat/Documents/Library/
 Templates/Projects/Settings views, top Ctrl+K search, right model
 panel, composer chips, auth modal, server chats/documents/memory/
 stats when signed in, guest localStorage fallback).
@@ -565,6 +568,36 @@ button.list-row:hover{border-color:rgba(255,255,255,.3)}
 .project-group h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:16px 0 8px}
 .gallery figcaption .img-kind{font-weight:800;text-transform:uppercase;font-size:10px;letter-spacing:.05em;color:var(--purple)}
 .gallery figcaption a.dl{display:inline-block;margin-top:4px;font-weight:650}
+/* v8 VS Code-style code + ResearchMind */
+.badge.researchmind{background:rgba(56,189,248,.16);color:#7dd3fc}
+body.agent-researchmind{--purple:#38bdf8;--blue:#0284c7;--teal:#7dd3fc}
+body.agent-researchmind .model-pill{background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.45);color:#bae6fd}
+.code-block{background:#1e1e1e;border:1px solid #3c3c3c;border-radius:8px;overflow:hidden}
+.code-head{background:#252526;border-bottom:1px solid #3c3c3c;padding:0 8px 0 0;min-height:34px}
+.code-tab{display:inline-flex;align-items:center;gap:7px;background:#1e1e1e;color:#e8e8e8;
+  padding:8px 12px;font-size:12px;border-right:1px solid #3c3c3c;border-top:2px solid #007acc}
+.code-lang{color:#9cdcfe;text-transform:none;letter-spacing:0}
+.code-actions{display:inline-flex;gap:4px;align-items:center;margin-left:auto}
+.code-actions button{font-size:11.5px;color:#cccccc;border:1px solid transparent;border-radius:5px;padding:3px 8px}
+.code-actions button:hover{background:#3c3c3c;color:#fff}
+.code-scroll{display:flex;overflow:auto;background:#1e1e1e}
+.code-lines{flex:0 0 auto;text-align:right;padding:12px 10px 12px 14px;color:#858585;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;
+  user-select:none;border-right:1px solid #333}
+.code-block pre{flex:1 1 auto;padding:12px 14px;color:#d4d4d4;font-size:13px;line-height:1.55}
+.code-block.wrap pre{white-space:pre-wrap;word-break:break-word}
+.code-block .tok-kw{color:#569cd6;font-weight:600}
+.code-block .tok-str{color:#ce9178}
+.code-block .tok-com{color:#6a9955;font-style:italic}
+.code-block .tok-num{color:#b5cea8}
+.code-block .tok-fn{color:#dcdcaa}
+.code-block .tok-type{color:#4ec9b0}
+.code-block .tok-var{color:#9cdcfe}
+.code-block .tok-op{color:#d4d4d4}
+.code-diff-add{background:rgba(46,160,67,.18);display:block}
+.code-diff-del{background:rgba(248,81,73,.18);display:block}
+.code-preview{width:100%;height:280px;border:0;border-top:1px solid #3c3c3c;background:#fff}
+.decision-chip{font-size:11px;color:var(--muted)}
 body.light{--bg:#f4f2fa;--bg2:#f4f2fa;--panel:#fff;--panel2:#fff;--line:rgba(30,20,60,.14);
   --ink:#211d33;--muted:#5f5a75;--teal:#6d28d9;--composer:#fff;--purple:#7c3aed}
 body.light .sidebar{background:#ece8f7}
@@ -590,7 +623,7 @@ body.light .code-block{color:#ececec}
     <button type="button" data-view="home" aria-label="Home">⌂<span>Home</span></button>
     <button type="button" data-view="chat" aria-label="Chat">💬<span>Chat</span></button>
     <button type="button" data-view="documents" aria-label="Documents">🗂<span>Docs</span></button>
-    <button type="button" data-view="knowledge" aria-label="Knowledge Base">📚<span>Knowledge</span></button>
+    <button type="button" data-view="knowledge" aria-label="Library">📚<span>Library</span></button>
     <button type="button" data-view="settings" aria-label="Settings">⚙<span>Settings</span></button>
   </nav>
   <div class="backdrop" id="backdrop" aria-hidden="true"></div>
@@ -621,11 +654,11 @@ body.light .code-block{color:#ececec}
       <button class="nav-btn active" type="button" data-view="home" aria-current="page" title="Home dashboard" aria-label="Home"><span class="nav-ico" aria-hidden="true">⌂</span> Home</button>
       <button class="nav-btn" type="button" data-view="chat" title="Chat with Documind-1B / CodeMind-1B" aria-label="Chat"><span class="nav-ico" aria-hidden="true">💬</span> Chat</button>
       <button class="nav-btn" type="button" data-view="documents" title="Your uploaded documents" aria-label="Documents"><span class="nav-ico" aria-hidden="true">🗂</span> Documents</button>
-      <button class="nav-btn" type="button" data-view="knowledge" title="Built-in knowledge sources" aria-label="Knowledge Base"><span class="nav-ico" aria-hidden="true">📚</span> Knowledge Base</button>
+      <button class="nav-btn" type="button" data-view="knowledge" title="Your Library — documents you uploaded" aria-label="Library"><span class="nav-ico" aria-hidden="true">📚</span> Library</button>
       <button class="nav-btn" type="button" data-view="templates" title="Prompt templates and discover topics" aria-label="Templates"><span class="nav-ico" aria-hidden="true">🔖</span> Templates</button>
       <button class="nav-btn" type="button" data-view="projects" title="Your saved chats grouped by date" aria-label="Projects"><span class="nav-ico" aria-hidden="true">▦</span> Projects</button>
       <button class="nav-btn" type="button" data-view="tools" title="X-Ray, CV match, Exam, Poster, Timeline" aria-label="Tools"><span class="nav-ico" aria-hidden="true">🧰</span> Tools</button>
-      <button class="nav-btn" type="button" data-view="settings" title="Language, images, sources, memory and account" aria-label="Settings view"><span class="nav-ico" aria-hidden="true">⚙</span> Settings</button>
+      <button class="nav-btn" type="button" data-view="settings" title="Language, images, documents, memory and account" aria-label="Settings view"><span class="nav-ico" aria-hidden="true">⚙</span> Settings</button>
     </nav>
     <section class="side-section" aria-label="Chat history">
       <h2>Chats</h2>
@@ -686,7 +719,7 @@ body.light .code-block{color:#ececec}
           aria-label="Discover money and taxes">💶 Money<small>Salary, tax and insurance in Germany</small></button>
       </div>
       <button class="nav-btn" id="nav-settings" type="button" aria-expanded="false"
-        title="Settings — language, images, sources"
+        title="Settings — language, images, documents"
         aria-label="Settings">
         <span aria-hidden="true">⚙</span> Settings
         <span class="kbd" aria-hidden="true">⌘G</span></button>
@@ -757,28 +790,28 @@ body.light .code-block{color:#ececec}
       </div>
     </section>
 
-    <section class="side-section" id="section-knowledge" aria-label="Built-in knowledge">
-      <h2>Built-in knowledge</h2>
+    <section class="side-section" id="section-knowledge" aria-label="Your Library">
+      <h2>Your Library</h2>
       <details class="sources">
-        <summary id="src-summary">Built-in sources<small>Loading source list…</small></summary>
+        <summary id="src-summary">Your documents<small>Nothing uploaded yet</small></summary>
         <div class="src-list" id="src-list"></div>
       </details>
-      <p class="helper">World knowledge, Berlin/Germany life, jobs and careers.
-        Not legal, tax or medical advice.</p>
+      <p class="helper">Only documents you uploaded are shown here.
+        Answers cite sources without exposing backend data.</p>
     </section>
 
     <section class="side-section" id="section-answers" aria-label="Answer options">
       <h2>Answer options</h2>
-      <label class="f" for="topk">Passages to search (top-k)</label>
-      <select id="topk" title="How many document passages each answer is grounded in"
-        aria-label="Passages to search, top-k">
+      <label class="f" for="topk">Answer depth</label>
+      <select id="topk" title="How deeply each answer checks evidence"
+        aria-label="Answer depth">
         <option value="3">3 — focused</option>
         <option value="5" selected>5 — balanced (recommended)</option>
         <option value="8">8 — broad</option>
       </select>
       <label class="toggle-line">
         <input type="checkbox" id="debug">
-        <span>Show retrieved chunks<small>See the exact passages and scores behind each answer.</small></span>
+        <span>Show my document passages<small>See passages from your own uploads behind each answer.</small></span>
       </label>
     </section>
 
@@ -793,7 +826,7 @@ body.light .code-block{color:#ececec}
 
     <div class="usage-card" aria-label="Usage">
       <strong>Free Plan</strong>
-      <small id="usage-counts">Counting your chats, documents and sources…</small>
+      <small id="usage-counts">Counting your chats and documents…</small>
       <div class="row">
         <button class="btn ghost small" type="button" disabled
           title="Pro coming soon — no payment is taken today"
@@ -817,14 +850,14 @@ body.light .code-block{color:#ececec}
     <div class="topbar">
       <div class="top-agent" aria-label="Current agent">
         <span class="top-agent-name" id="top-agent-name">Auto</span>
-        <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind / CodeMind / VisionMind</span>
+        <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind / CodeMind / VisionMind / ResearchMind</span>
       </div>
       <div class="top-search">
         <div class="search-box">
           <span aria-hidden="true">⌕</span>
-          <input type="text" id="global-search" placeholder="Search chats, documents, sources…"
-            title="Search chats, documents and knowledge sources (Ctrl+K)"
-            aria-label="Search chats, documents and sources">
+          <input type="text" id="global-search" placeholder="Search chats and documents…"
+            title="Search chats and documents (Ctrl+K)"
+            aria-label="Search chats and documents">
           <span class="kbd" aria-hidden="true">Ctrl K</span>
         </div>
         <div class="search-results" id="search-results" hidden role="listbox"
@@ -867,11 +900,11 @@ body.light .code-block{color:#ececec}
               <small>Ask questions grounded in your uploads</small>
             </button>
             <button class="card-btn" type="button" data-feature="knowledge"
-              title="Browse the built-in knowledge sources"
-              aria-label="Build Knowledge Base">
+              title="Open your Library of uploaded documents"
+              aria-label="My Library">
               <span class="ci" aria-hidden="true">📚</span>
-              <strong>Build Knowledge Base</strong>
-              <small>Browse sources, pick one, ask against it</small>
+              <strong>My Library</strong>
+              <small>Your uploaded documents, ready to ask against</small>
             </button>
             <button class="card-btn" type="button" data-feature="create"
               title="Create content — writing, code or an image prompt"
@@ -909,10 +942,16 @@ body.light .code-block{color:#ececec}
               <small>Image generation agent — describe a picture</small></span>
             </label>
             <label class="model-radio">
+              <input type="radio" name="model-radio" value="researchmind-1b"
+                aria-label="ResearchMind-1B model">
+              <span><strong>ResearchMind-1B</strong>
+              <small>Research agent — latest, compare, evidence reports</small></span>
+            </label>
+            <label class="model-radio">
               <input type="radio" name="model-radio" value="auto"
                 aria-label="Auto Mode">
               <span><strong>Auto Mode</strong>
-              <small>Switches Documind / CodeMind / VisionMind per message</small></span>
+              <small>Switches Documind / CodeMind / VisionMind / ResearchMind</small></span>
             </label>
           </div>
           <div class="dash-card" style="margin-top:14px">
@@ -920,7 +959,7 @@ body.light .code-block{color:#ececec}
             <div class="stat-grid">
               <div class="stat-box"><strong id="stat-chats">–</strong><small>Chats</small></div>
               <div class="stat-box"><strong id="stat-documents">–</strong><small>Documents</small></div>
-              <div class="stat-box"><strong id="stat-sources">–</strong><small>Knowledge sources</small></div>
+              <div class="stat-box"><strong id="stat-sources">–</strong><small>Memories</small></div>
               <div class="stat-box"><strong id="stat-messages">–</strong><small>Messages</small></div>
             </div>
             <p class="helper" id="stat-note" style="margin-top:9px">Real counts from your account or this browser — no made-up numbers.</p>
@@ -950,13 +989,13 @@ body.light .code-block{color:#ececec}
       </div>
     </section>
 
-    <section class="view" id="view-knowledge" aria-label="Knowledge Base" hidden>
+    <section class="view" id="view-knowledge" aria-label="Library" hidden>
       <div class="view-inner">
-        <h2 class="view-title">Knowledge Base</h2>
-        <p class="view-sub">Built-in sources Documind-1B can cite. Click a
-          source to limit answers to it and jump into chat.</p>
+        <h2 class="view-title">Library</h2>
+        <p class="view-sub">Documents you uploaded. Click one to ask
+          about it in chat. Backend data is never listed here.</p>
         <div class="list-rows" id="knowledge-list"></div>
-        <p class="helper" id="knowledge-empty">Loading sources…</p>
+        <p class="helper" id="knowledge-empty">No documents yet — upload a CV or PDF to build your Library.</p>
         <div class="dash-card" id="kb-slot" style="margin-top:16px"></div>
       </div>
     </section>
@@ -1005,8 +1044,8 @@ body.light .code-block{color:#ececec}
       <div class="view-inner">
         <h2 class="view-title">Tools</h2>
         <p class="view-sub">Document X-Ray · CV-to-Job Match · Exam Mode ·
-          Agent Team Poster · Memory Timeline. Paste text or use a
-          built-in source name.</p>
+          Agent Team Poster · Memory Timeline. Paste text or use your
+          uploaded document.</p>
         <div class="tool-grid">
           <div class="dash-card">
             <h3>🔎 Document X-Ray</h3>
@@ -1063,14 +1102,14 @@ body.light .code-block{color:#ececec}
     <section class="view" id="view-settings" aria-label="Settings" hidden>
       <div class="view-inner">
         <h2 class="view-title">Settings</h2>
-        <p class="view-sub">Language, images, sources, memory and your account.</p>
+        <p class="view-sub">Language, images, documents, memory and your account.</p>
         <div class="settings-grid">
           <div class="dash-card">
             <h3>Preferences</h3>
-            <label class="f" for="settings-source">Source filter</label>
-            <select id="settings-source" title="Limit answers to one source, or search everything"
-              aria-label="Settings source filter">
-              <option value="">Auto — pick sources for me</option>
+            <label class="f" for="settings-source">Document filter</label>
+            <select id="settings-source" title="Limit answers to your documents, or search everything"
+              aria-label="Settings document filter">
+              <option value="">Auto — everything</option>
             </select>
             <label class="toggle-line">
               <input type="checkbox" id="settings-images" checked>
@@ -1109,6 +1148,8 @@ body.light .code-block{color:#ececec}
             <p class="helper" id="account-info">You are browsing as a guest. Chats stay in this browser.</p>
             <p class="helper" id="account-db"></p>
             <p class="helper" id="visionmind-engine"></p>
+            <p class="helper" id="researchmind-engine"></p>
+            <p class="helper" id="decider-status"></p>
             <p class="helper" id="whatsapp-status"></p>
             <label class="toggle-line">
               <input type="checkbox" id="privacy-mode">
@@ -1209,10 +1250,10 @@ body.light .code-block{color:#ececec}
             <span id="images-state">on</span>
           </span>
           <label class="tool" for="source">
-            <span>Sources</span>
-            <select id="source" title="Limit answers to one source, or search everything"
+            <span>Documents</span>
+            <select id="source" title="Limit answers to your documents, or search everything"
               aria-label="Source filter — which documents to search">
-              <option value="">Auto — pick sources for me</option>
+              <option value="">Auto — everything</option>
             </select>
           </label>
           <span class="tool">
@@ -1269,13 +1310,13 @@ body.light .code-block{color:#ececec}
             </div>
             <div class="model-wrap">
               <button class="model-pill" id="model-pill" type="button" aria-haspopup="menu" aria-expanded="false"
-                title="Choose model — Auto, Documind-1B, CodeMind-1B or VisionMind-1B"
+                title="Choose model — Auto, Documind-1B, CodeMind-1B, VisionMind-1B or ResearchMind-1B"
                 aria-label="Model selector, currently Auto">Auto · Documind-1B <span aria-hidden="true">▾</span></button>
         <div class="menu" id="model-menu" role="menu" aria-label="Choose a model" hidden>
           <button class="menu-item" type="button" role="menuitemradio" aria-checked="true"
             data-model="auto"
-            title="Auto — Documind-1B chat/documents, CodeMind-1B coding, VisionMind-1B images"
-            aria-label="Auto, selected. Automatically switches between Documind-1B, CodeMind-1B and VisionMind-1B">
+            title="Auto — Documind-1B chat/documents, CodeMind-1B coding, VisionMind-1B images, ResearchMind-1B research"
+            aria-label="Auto, selected. Automatically switches between Documind-1B, CodeMind-1B, VisionMind-1B and ResearchMind-1B">
             <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/></svg></span>
             <span>
               <span class="mi-title">Auto</span>
@@ -1316,6 +1357,17 @@ body.light .code-block{color:#ececec}
             </span>
             <span class="check" aria-hidden="true">✓</span>
           </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="researchmind-1b"
+            title="ResearchMind-1B — research agent, evidence reports"
+            aria-label="ResearchMind-1B research agent. Latest, compare and investigate with evidence">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span>
+            <span>
+              <span class="mi-title">ResearchMind-1B</span>
+              <span class="mi-sub">Research Agent · latest · compare · evidence</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
           <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
             aria-disabled="true" data-model="documind-2b"
             title="Documind-2B — coming soon, not available yet"
@@ -1337,13 +1389,14 @@ body.light .code-block{color:#ececec}
             </span>
           </button>
           <p class="menu-foot">Auto picks Documind-1B for documents/chat,
-            CodeMind-1B for coding and VisionMind-1B for image generation.
+            CodeMind-1B for coding, VisionMind-1B for image generation
+            and ResearchMind-1B for latest/compare research.
             Product names, not parameter-count
             claims. Documind-2B/3B are in training, not selectable yet.</p>
             </div>
             </div>
             <div class="composer-spacer" aria-hidden="true"></div>
-            <label class="auto-toggle" title="Auto switch agents per message — on: coding to CodeMind-1B, images to VisionMind-1B; off: locked to the selected model">
+            <label class="auto-toggle" title="Auto switch agents per message — coding to CodeMind-1B, images to VisionMind-1B, research to ResearchMind-1B; off: locked">
               <span id="auto-label">Auto</span>
               <span class="switch switch-small">
                 <input type="checkbox" id="auto-toggle" checked aria-labelledby="auto-label"
@@ -1356,7 +1409,7 @@ body.light .code-block{color:#ececec}
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
             <button class="icon-btn" id="settings-gear" type="button"
-              title="Settings — language, images, sources"
+              title="Settings — language, images, documents"
               aria-label="Open settings">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
             </button>
@@ -1382,6 +1435,9 @@ body.light .code-block{color:#ececec}
             aria-label="Code Mode toggle">⌨ Code Mode</button>
           <button class="chip" type="button" id="chip-voice" disabled
             title="Voice coming soon" aria-label="Voice Input, voice coming soon">🎙 Voice Input</button>
+          <button class="chip" type="button" id="chip-research" aria-pressed="false"
+            title="Research Mode — lock to ResearchMind-1B evidence reports"
+            aria-label="Research Mode toggle">🔎 Research</button>
           <button class="chip" type="button" id="chip-image"
             title="Generate an image with VisionMind-1B — prefixes your prompt"
             aria-label="Generate Image">🖼 Generate Image</button>
@@ -1441,17 +1497,17 @@ const MODEL_ID = "documind-1b";
    Auto ON  -> payload model "auto" (server switches per message).
    Auto OFF -> locked to the selected Documind-1B / CodeMind-1B. */
 const _legacyAgent = localStorage.getItem("documind_agent");
-let selectedAgent = ["documind-1b", "codemind-1b", "visionmind-1b"].includes(
+let selectedAgent = ["documind-1b", "codemind-1b", "visionmind-1b", "researchmind-1b"].includes(
   localStorage.getItem("documind_selected_agent"))
   ? localStorage.getItem("documind_selected_agent")
-  : ["codemind-1b", "visionmind-1b"].includes(_legacyAgent)
+  : ["codemind-1b", "visionmind-1b", "researchmind-1b"].includes(_legacyAgent)
     ? _legacyAgent : "documind-1b";
 let autoSwitch = localStorage.getItem("documind_auto_switch") !== null
   ? localStorage.getItem("documind_auto_switch") === "1"
-  : !["documind-1b", "codemind-1b", "visionmind-1b"].includes(_legacyAgent);
+  : !["documind-1b", "codemind-1b", "visionmind-1b", "researchmind-1b"].includes(_legacyAgent);
 let agentMode = autoSwitch ? "auto" : selectedAgent;
 const AGENT_UI = {
-  "auto": { name: "Auto", sub: "Auto-switches Documind / CodeMind / VisionMind",
+  "auto": { name: "Auto", sub: "Auto-switches Documind / CodeMind / VisionMind / ResearchMind",
             pill: "✦ Auto" },
   "documind-1b": { name: "Documind-1B",
             sub: "Fast · documents + world knowledge + chat",
@@ -1461,7 +1517,10 @@ const AGENT_UI = {
             pill: "✦ CodeMind-1B" },
   "visionmind-1b": { name: "VisionMind-1B",
             sub: "Image Agent · describe a picture",
-            pill: "✦ VisionMind-1B" }
+            pill: "✦ VisionMind-1B" },
+  "researchmind-1b": { name: "ResearchMind-1B",
+            sub: "Research Agent · evidence reports",
+            pill: "✦ ResearchMind-1B" }
 };
 function agentPlaceholder() {
   if (!autoSwitch && selectedAgent === "codemind-1b")
@@ -1470,6 +1529,9 @@ function agentPlaceholder() {
   if (!autoSwitch && selectedAgent === "visionmind-1b")
     return lang === "de" ? "VisionMind-1B: Bild beschreiben…"
                          : "Describe an image for VisionMind-1B...";
+  if (!autoSwitch && selectedAgent === "researchmind-1b")
+    return lang === "de" ? "ResearchMind-1B: Thema recherchieren…"
+                         : "Ask ResearchMind-1B to investigate...";
   return lang === "de" ? "Nachricht an Documind-1B…"
                        : "Message Documind-1B…";
 }
@@ -1486,7 +1548,7 @@ function applyAgentMode() {
   chev.setAttribute("aria-hidden", "true");
   pill.appendChild(chev);
   pill.title = autoSwitch
-    ? "Model: Auto (CodeMind-1B coding, VisionMind-1B images) — click to choose"
+    ? "Model: Auto (CodeMind-1B coding, VisionMind-1B images, ResearchMind-1B research) — click to choose"
     : "Model: " + sel.name + " (locked) — click to choose";
   pill.setAttribute("aria-label",
     "Model selector, currently " + (autoSwitch ? "Auto" : sel.name));
@@ -1495,6 +1557,8 @@ function applyAgentMode() {
     !autoSwitch && selectedAgent === "codemind-1b");
   document.body.classList.toggle("agent-visionmind",
     !autoSwitch && selectedAgent === "visionmind-1b");
+  document.body.classList.toggle("agent-researchmind",
+    !autoSwitch && selectedAgent === "researchmind-1b");
   document.querySelectorAll("#model-menu .menu-item").forEach(item => {
     const selected = item.dataset.model === agentMode;
     item.setAttribute("aria-checked", String(selected));
@@ -1523,7 +1587,7 @@ if (!sessionId) {
 let uploads = [];
 /* v6 dashboard state */
 let currentUser = null;
-let builtInSources = [];
+let builtInSources = []; /* v8: always empty — backend hidden */
 let serverDocuments = [];
 let serverStats = null;
 let healthFeatures = {};
@@ -1652,45 +1716,40 @@ refreshAiStatus();
 
 /* ---------- sources + uploads list ---------- */
 async function refreshSources() {
+  /* v8 Library: only the user's own documents are listed. */
   try {
     const res = await fetch("/api/sources?session_id=" + encodeURIComponent(sessionId));
     const data = await res.json();
-    uploads = data.uploads || [];
-    const sources = data.sources || [];
-    builtInSources = sources;
-    const totalChunks = sources.reduce((sum, s) => sum + (s.chunks || 0), 0);
+    uploads = data.library || data.uploads || [];
+    builtInSources = [];
     const summary = $("src-summary");
     summary.replaceChildren();
     summary.appendChild(document.createTextNode(
-      "Built-in sources (" + sources.length + ")"));
+      "Your documents (" + uploads.length + ")"));
     summary.appendChild(el("small", "",
-      totalChunks + " passages · world, Berlin, jobs & careers — click to list"));
+      uploads.length ? "Click a document in Library to ask about it"
+                     : "Upload a CV or PDF to build your Library"));
     const list = $("src-list");
     list.replaceChildren();
-    sources.forEach(s => {
+    uploads.forEach(d => {
       const row = el("div");
-      row.appendChild(el("span", "", s.source));
-      row.appendChild(el("small", "", s.kind + " · " + s.chunks));
+      row.appendChild(el("span", "", d.title || d.source));
       list.appendChild(row);
     });
     const sel = $("source");
     const keep = sel.value;
     sel.replaceChildren();
-    const all = el("option", "", "Auto — pick sources for me"); all.value = "";
+    const all = el("option", "", "Auto — everything"); all.value = "";
     sel.appendChild(all);
     if (uploads.length) {
-      const mine = el("option", "", "★ My uploads only"); mine.value = "__uploads__";
+      const mine = el("option", "", "★ My documents only"); mine.value = "__uploads__";
       sel.appendChild(mine);
       uploads.forEach(d => {
-        const o = el("option", "", "★ " + d.source); o.value = d.source;
+        const o = el("option", "", "★ " + (d.title || d.source));
+        o.value = d.source;
         sel.appendChild(o);
       });
     }
-    sources.forEach(s => {
-      const o = el("option", "", s.source + " (" + s.kind + ")");
-      o.value = s.source;
-      sel.appendChild(o);
-    });
     sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
     renderDocs();
     refreshCvButtons();
@@ -1706,7 +1765,7 @@ function renderDocs() {
   uploads.forEach(d => {
     const row = el("div", "doc");
     row.appendChild(el("span", "", "★ " + d.source));
-    row.appendChild(el("small", "", d.chunks + " chunks"));
+    /* passage counts are backend internals */
     box.appendChild(row);
   });
   $("docs-empty").hidden = uploads.length > 0;
@@ -1716,7 +1775,7 @@ function refreshCvButtons() {
   document.querySelectorAll("[data-cv]").forEach(b => { b.disabled = !has; });
   $("match-jd").disabled = !has;
   $("cv-helper").textContent = has
-    ? "Grounded in your uploaded CV plus the built-in Werkstudent/CV documents."
+    ? "Grounded in your uploaded CV and checked sources."
     : "Upload your CV first — these buttons then ask about it for you.";
 }
 
@@ -2175,50 +2234,133 @@ const CODE_KEYWORDS = new Set((
   "ON INSERT INTO VALUES UPDATE DELETE CREATE TABLE AS DISTINCT " +
   "COUNT SUM AVG HAVING UNION ALL AND OR NOT NULL"
 ).split(/\s+/));
-function highlightCode(codeEl, code) {
-  /* Lightweight self-written tokenizer: comments, strings,
-     keywords, numbers, function calls. DOM text nodes only. */
-  const re = /(\/\/[^\n]*|#[^\n]*|--[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?)\b|([A-Za-z_][A-Za-z0-9_]*)/g;
-  let last = 0, m;
-  while ((m = re.exec(code)) !== null) {
-    if (m.index > last)
-      codeEl.appendChild(document.createTextNode(code.slice(last, m.index)));
-    let cls = "";
-    if (m[1]) cls = "tok-com";
-    else if (m[2]) cls = "tok-str";
-    else if (m[3]) cls = "tok-num";
-    else if (m[4] && CODE_KEYWORDS.has(m[4])) cls = "tok-kw";
-    else if (m[4] && code[re.lastIndex] === "(") cls = "tok-fn";
-    if (cls) codeEl.appendChild(el("span", cls, m[0]));
-    else codeEl.appendChild(document.createTextNode(m[0]));
-    last = m.index + m[0].length;
-  }
-  if (last < code.length)
-    codeEl.appendChild(document.createTextNode(code.slice(last)));
+function highlightCode(codeEl, code, langName) {
+  /* VS Code Dark+-style tokenizer: comments, strings, keywords,
+     numbers, types, variables, function calls, diff lines.
+     DOM text nodes only — never raw HTML injection. */
+  const isDiff = langName === "diff" || /^[+-]{3} /m.test(code);
+  const lines = String(code).split("\n");
+  lines.forEach((line, lineIdx) => {
+    const lineEl = el("span", isDiff && line.startsWith("+") &&
+      !line.startsWith("+++") ? "code-diff-add"
+      : isDiff && line.startsWith("-") && !line.startsWith("---")
+      ? "code-diff-del" : "");
+    const re = /(\/\/[^\n]*|#[^\n]*|--[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?)\b|([A-Za-z_][A-Za-z0-9_]*)/g;
+    let last = 0, m;
+    while ((m = re.exec(line)) !== null) {
+      if (m.index > last)
+        lineEl.appendChild(document.createTextNode(line.slice(last, m.index)));
+      let cls = "";
+      if (m[1]) cls = "tok-com";
+      else if (m[2]) cls = "tok-str";
+      else if (m[3]) cls = "tok-num";
+      else if (m[4] && CODE_KEYWORDS.has(m[4])) cls = "tok-kw";
+      else if (m[4] && line[re.lastIndex] === "(") cls = "tok-fn";
+      else if (m[4] && /^[A-Z]/.test(m[4])) cls = "tok-type";
+      else if (m[4]) cls = "tok-var";
+      if (cls) lineEl.appendChild(el("span", cls, m[0]));
+      else lineEl.appendChild(document.createTextNode(m[0]));
+      last = m.index + m[0].length;
+    }
+    if (last < line.length)
+      lineEl.appendChild(document.createTextNode(line.slice(last)));
+    codeEl.appendChild(lineEl);
+    if (lineIdx < lines.length - 1)
+      codeEl.appendChild(document.createTextNode("\n"));
+  });
+}
+const CODE_EXT = { python: "py", javascript: "js", typescript: "ts",
+  html: "html", css: "css", sql: "sql", java: "java", c: "c",
+  cpp: "cpp", "c++": "cpp", json: "json", bash: "sh", shell: "sh",
+  diff: "diff", markdown: "md", text: "txt" };
+function codeFilename(code, langName) {
+  const ext = CODE_EXT[langName] || "txt";
+  const named = String(code).match(
+    /(?:^|\n)\s*(?:#|\/\/|<!--)\s*([\w.-]+\.[a-z0-9]+)/i);
+  if (named) return named[1];
+  const fn = String(code).match(
+    /(?:def|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)/);
+  return (fn ? fn[1] : "snippet") + "." + ext;
 }
 function codeBlock(code, langName) {
   const wrap = el("div", "code-block");
   const head = el("div", "code-head");
-  head.appendChild(el("span", "code-lang", langName || "code"));
-  const copy = el("button", "copy-code", "Copy code");
-  copy.type = "button";
-  copy.title = "Copy this code to the clipboard";
-  copy.setAttribute("aria-label", "Copy code");
-  copy.addEventListener("click", async () => {
+  const filename = codeFilename(code, langName);
+  const tab = el("span", "code-tab");
+  tab.appendChild(el("span", "", filename));
+  tab.appendChild(el("span", "code-lang", langName || "code"));
+  head.appendChild(tab);
+  const actions = el("span", "code-actions");
+  function codeBtn(label, title, handler) {
+    const b = el("button", "", label);
+    b.type = "button"; b.title = title;
+    b.setAttribute("aria-label", title);
+    b.addEventListener("click", () => handler(b));
+    actions.appendChild(b);
+    return b;
+  }
+  codeBtn("Copy", "Copy code", async b => {
     try {
       await navigator.clipboard.writeText(code);
-      copy.textContent = "Copied ✓";
-    } catch (e) { copy.textContent = "Copy failed"; }
-    setTimeout(() => { copy.textContent = "Copy code"; }, 1600);
+      b.textContent = "Copied ✓";
+    } catch (e) { b.textContent = "Copy failed"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1600);
   });
-  head.appendChild(copy);
+  codeBtn("Download", "Download code file", () => {
+    const url = URL.createObjectURL(
+      new Blob([code], { type: "text/plain" }));
+    const a = el("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  });
+  codeBtn("Wrap", "Toggle word wrap", b => {
+    wrap.classList.toggle("wrap");
+    b.setAttribute("aria-pressed",
+      String(wrap.classList.contains("wrap")));
+  });
+  const runnable = ["javascript", "js", "html"].includes(langName);
+  if (runnable) {
+    codeBtn("▶ Run", "Run in sandboxed preview", b => {
+      let frame = wrap.querySelector(".code-preview");
+      if (frame) { frame.remove(); b.textContent = "▶ Run"; return; }
+      frame = document.createElement("iframe");
+      frame.className = "code-preview";
+      frame.title = "Sandboxed code preview";
+      /* Sandbox: scripts only, no same-origin access to DocuMind. */
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.srcdoc = langName === "html" ? code
+        : "<!DOCTYPE html><html><body><pre id=o></pre><script>" +
+          "const log=(...a)=>{document.getElementById('o')" +
+          ".textContent+=a.join(' ')+'\\n'};" +
+          "console.log=log;console.error=log;\n" +
+          code.replace(/<\/script>/gi, "<\\/script>") +
+          "\n<\/script></body></html>";
+      wrap.appendChild(frame);
+      b.textContent = "■ Stop";
+    });
+  }
+  head.appendChild(actions);
   wrap.appendChild(head);
+  const scroll = el("div", "code-scroll");
+  const lineCount = String(code).split("\n").length;
+  const gutter = el("div", "code-lines",
+    Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"));
+  gutter.setAttribute("aria-hidden", "true");
+  scroll.appendChild(gutter);
   const pre = el("pre");
   const codeEl = el("code");
   if (langName) codeEl.className = "language-" + langName;
-  highlightCode(codeEl, code);
+  highlightCode(codeEl, code, langName);
   pre.appendChild(codeEl);
-  wrap.appendChild(pre);
+  scroll.appendChild(pre);
+  wrap.appendChild(scroll);
+  if (langName === "python" || langName === "py") {
+    const note = el("div", "helper",
+      "Python runs on your machine — Copy or Download to execute.");
+    note.style.padding = "6px 12px";
+    wrap.appendChild(note);
+  }
   return wrap;
 }
 function renderMarkdown(container, text) {
@@ -2305,6 +2447,8 @@ function modeLabel(data) {
     return ["codemind", data.label || "CodeMind-1B coding answer"];
   if (data.active_agent === "VisionMind-1B")
     return ["visionmind", data.label || "VisionMind-1B generated image"];
+  if (data.active_agent === "ResearchMind-1B" || data.mode === "research")
+    return ["researchmind", data.label || "ResearchMind-1B research report"];
   if (data.mode === "general-ai") return ["general", data.label || "AI general answer — not from documents"];
   if (data.mode === "chat") return ["chat", "Chat"];
   if (data.mode === "error") return ["error", "Error"];
@@ -2370,14 +2514,21 @@ function finalizeBot(shell, data, question, sourceOverride) {
   }
   if (data.sources_used && data.sources_used.length) {
     meta.appendChild(el("span", "route-chip",
-      "Used: " + data.sources_used.join(" · ")));
+      data.sources_used.join(" · ")));
   } else if (data.mode === "general-ai") {
     meta.appendChild(el("span", "route-chip",
       data.active_agent === "CodeMind-1B"
-        ? "Used: CodeMind-1B coding agent"
+        ? "CodeMind-1B coding agent"
         : data.active_agent === "VisionMind-1B"
-        ? "Used: VisionMind-1B image agent"
-        : "Used: AI general knowledge"));
+        ? "VisionMind-1B image agent"
+        : "AI general knowledge"));
+  }
+  if (typeof data.decision_confidence === "number") {
+    const dc = el("span", "decision-chip",
+      "Decision confidence " +
+      Math.round(data.decision_confidence * 100) + "%");
+    dc.title = "How confident the routing/decision engine is";
+    meta.appendChild(dc);
   }
   /* Confidence is only meaningful for document-grounded answers —
      never for greetings, general AI answers or abstentions. */
@@ -2423,9 +2574,17 @@ function finalizeBot(shell, data, question, sourceOverride) {
     det.open = true;
     det.appendChild(el("summary", "", "Sources (" + data.citations.length + ") — click to collapse"));
     data.citations.forEach(c => {
-      let text = "[" + c.number + "] " + c.source + (c.heading ? " — " + c.heading : "");
-      if (c.row_id !== null && c.row_id !== undefined) text += " (row " + c.row_id + ")";
-      det.appendChild(el("div", "src", text));
+      const row = el("div", "src");
+      row.appendChild(document.createTextNode(
+        "[" + c.number + "] " + (c.title || c.source || "Source checked") +
+        (c.heading ? " — " + c.heading : "") + " "));
+      if (c.url) {
+        const a = el("a", "", "Open source");
+        a.href = c.url; a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        row.appendChild(a);
+      }
+      det.appendChild(row);
     });
     col.appendChild(det);
     /* Citation Graph: answer node -> source nodes (SVG). */
@@ -2444,12 +2603,12 @@ function finalizeBot(shell, data, question, sourceOverride) {
   }
   if ($("debug").checked && data.chunks && data.chunks.length) {
     const det = el("details", "cites");
-    det.appendChild(el("summary", "", "Retrieved chunks (" + data.chunks.length + ")"));
+    det.appendChild(el("summary", "", "My document passages (" + data.chunks.length + ")"));
     data.chunks.forEach((c, i) => {
       const d = el("div", "chunk");
-      d.appendChild(el("strong", "", "#" + (i + 1) + " " + c.source + " — " + c.heading + " · score " + c.score));
+      d.appendChild(el("strong", "", "#" + (i + 1) + " " + c.source +
+        (c.heading ? " — " + c.heading : "")));
       d.appendChild(el("div", "", c.text));
-      d.appendChild(el("div", "src", "matched: " + (c.matched_terms || []).join(", ")));
       det.appendChild(d);
     });
     col.appendChild(det);
@@ -2513,8 +2672,9 @@ function finalizeBot(shell, data, question, sourceOverride) {
     actions.appendChild(regen);
   }
   col.appendChild(actions);
-  if (!data.abstained && data.mode !== "error") {
+  if (data.mode !== "error") {
     const follow = el("div", "followups");
+    follow.setAttribute("aria-label", "Suggested follow-ups");
     const followUps = (data.suggestions && data.suggestions.length)
       ? data.suggestions
       : lang === "de"
@@ -2606,6 +2766,8 @@ async function ask(question, sourceOverride, isRegenerate) {
               data.active_agent === "CodeMind-1B");
             document.body.classList.toggle("agent-visionmind",
               data.active_agent === "VisionMind-1B");
+            document.body.classList.toggle("agent-researchmind",
+              data.active_agent === "ResearchMind-1B");
           }
         } else if (event === "delta") {
           streamedText += data.text || "";
@@ -2938,6 +3100,9 @@ function syncModelRadios() {
   const code = $("chip-code");
   if (code) code.setAttribute("aria-pressed",
     String(!autoSwitch && selectedAgent === "codemind-1b"));
+  const research = $("chip-research");
+  if (research) research.setAttribute("aria-pressed",
+    String(!autoSwitch && selectedAgent === "researchmind-1b"));
 }
 document.querySelectorAll('input[name="model-radio"]').forEach(r =>
   r.addEventListener("change", () => {
@@ -2969,6 +3134,18 @@ $("chip-code").addEventListener("click", () => {
   applyAgentMode();
   q.focus();
 });
+$("chip-research").addEventListener("click", () => {
+  if (!autoSwitch && selectedAgent === "researchmind-1b") {
+    autoSwitch = true;
+    uploadStatus("Research Mode off — Auto switching restored.", true);
+  } else {
+    selectedAgent = "researchmind-1b";
+    autoSwitch = false;
+    uploadStatus("Research Mode on — ResearchMind-1B evidence reports.", true);
+  }
+  applyAgentMode();
+  q.focus();
+});
 $("chip-image").addEventListener("click", () => {
   const prefix = "Generate an image of ";
   if (!q.value.startsWith(prefix)) q.value = prefix + q.value;
@@ -2984,6 +3161,21 @@ function applyHealthFeatures() {
     ? "VisionMind-1B engine: " + healthFeatures.visionmind_engine
       + " (server-configured; own trained model swaps in via env)"
     : "VisionMind-1B engine: not configured on this server yet";
+  const rm = $("researchmind-engine");
+  if (rm) rm.textContent = healthFeatures.researchmind_engine
+    ? "ResearchMind-1B engine: " + healthFeatures.researchmind_engine +
+      (healthFeatures.perplexity_configured
+        ? " (Perplexity Sonar, separate paid API)"
+        : " (server AI + retrieval; Perplexity Sonar needs its own key)")
+    : "";
+  const dc = $("decider-status");
+  if (dc) dc.textContent = healthFeatures.decider_enabled
+    ? "Decision Engine: Perplexity Decider V1.3 on NVIDIA" +
+      (healthFeatures.decider_key_source
+        ? " (" + healthFeatures.decider_key_source + ")" : "")
+    : healthFeatures.decider_available
+    ? "Decision Engine: local router (Decider available — set DECIDER_API_KEY to enable)"
+    : "Decision Engine: local router";
   const wa = $("whatsapp-status");
   if (wa) wa.textContent = healthFeatures.whatsapp_webhook
     ? "WhatsApp webhook: verify token configured (Meta setup)"
@@ -3010,8 +3202,7 @@ function localCounts() {
     chats: chats.length,
     documents: currentUser ? serverDocuments.length : uploads.length,
     messages: chats.reduce((n, c) => n + (c.turns ? c.turns.length : 0), 0),
-    sources: builtInSources.length,
-    chunks: builtInSources.reduce((n, s) => n + (s.chunks || 0), 0)
+    memories: memoryItems.length
   };
 }
 function updateStatsUI() {
@@ -3023,19 +3214,18 @@ function updateStatsUI() {
       ? st.documents : local.documents,
     messages: currentUser && typeof st.messages === "number"
       ? st.messages : local.messages,
-    sources: typeof st.sources === "number" && st.sources ? st.sources : local.sources,
-    chunks: typeof st.chunks === "number" && st.chunks ? st.chunks : local.chunks
+    memories: currentUser && typeof st.memories === "number"
+      ? st.memories : local.memories
   };
   $("stat-chats").textContent = counts.chats;
   $("stat-documents").textContent = counts.documents;
-  $("stat-sources").textContent = counts.sources;
+  $("stat-sources").textContent = counts.memories;
   $("stat-messages").textContent = counts.messages;
   $("usage-counts").textContent = counts.chats + " chats · " +
-    counts.documents + " documents · " + counts.sources + " sources" +
-    (counts.chunks ? " (" + counts.chunks + " passages)" : "");
+    counts.documents + " documents · " + counts.memories + " memories";
   $("stat-note").textContent = currentUser
     ? "Real counts from your account."
-    : "Real counts from this browser + the built-in knowledge base.";
+    : "Real counts from this browser — your chats and documents only.";
 }
 function renderRecent() {
   const box = $("recent-activity");
@@ -3098,7 +3288,6 @@ function renderDocumentsView() {
     row.appendChild(el("span", "lr-kind", "doc"));
     row.appendChild(el("span", "lr-main", docName(d)));
     const meta = [];
-    if (d.chunks) meta.push(d.chunks + " chunks");
     if (d.created_at) meta.push(fmtDate(d.created_at));
     if (meta.length) row.appendChild(el("small", "", meta.join(" · ")));
     const askBtn = el("button", "btn ghost small", "Ask");
@@ -3139,32 +3328,31 @@ async function deleteDocument(d) {
   }
 }
 
-/* ---------- knowledge base view ---------- */
+/* ---------- Library view (user documents only, v8) ---------- */
 function renderKnowledge() {
   const box = $("knowledge-list");
   if (!box) return;
   box.replaceChildren();
-  builtInSources.forEach(s => {
+  const docs = currentUser ? serverDocuments : uploads;
+  docs.forEach(d => {
     const row = el("button", "list-row");
     row.type = "button";
-    row.title = "Limit answers to " + s.source + " and open chat";
-    row.setAttribute("aria-label", "Use source " + s.source + " in chat");
-    row.appendChild(el("span", "lr-kind", s.kind || "source"));
-    row.appendChild(el("span", "lr-main", s.source));
-    row.appendChild(el("small", "", (s.chunks || 0) + " chunks"));
-    row.addEventListener("click", () => {
-      $("source").value = s.source;
-      syncSettingsSourceOptions();
-      showView("chat");
-      uploadStatus("Answers limited to " + s.source +
-        ". Change it in Settings → Source filter.", true);
-      q.focus();
-    });
+    row.title = "Ask about " + docName(d) + " in chat";
+    row.setAttribute("aria-label", "Ask about " + docName(d));
+    row.appendChild(el("span", "lr-kind", "doc"));
+    row.appendChild(el("span", "lr-main", docName(d)));
+    if (d.created_at)
+      row.appendChild(el("small", "", fmtDate(d.created_at)));
+    row.addEventListener("click", () =>
+      ask("Summarise the document " + docName(d) +
+          ": key points, important details and conclusions.",
+          currentUser ? null : "__uploads__"));
     box.appendChild(row);
   });
-  $("knowledge-empty").hidden = builtInSources.length > 0;
-  if (!builtInSources.length)
-    $("knowledge-empty").textContent = "Loading sources…";
+  $("knowledge-empty").hidden = docs.length > 0;
+  if (!docs.length)
+    $("knowledge-empty").textContent =
+      "No documents yet — upload a CV or PDF to build your Library.";
 }
 
 /* ---------- projects view (chats grouped by date) ---------- */
@@ -3277,18 +3465,18 @@ function syncSettingsSourceOptions() {
   if (!sel) return;
   const keep = $("source").value;
   sel.replaceChildren();
-  const all = el("option", "", "Auto — pick sources for me"); all.value = "";
+  const all = el("option", "", "Auto — everything"); all.value = "";
   sel.appendChild(all);
   if (uploads.length || serverDocuments.length) {
-    const mine = el("option", "", "★ My uploads only");
+    const mine = el("option", "", "★ My documents only");
     mine.value = "__uploads__";
     sel.appendChild(mine);
+    uploads.forEach(d => {
+      const o = el("option", "", "★ " + (d.title || d.source));
+      o.value = d.source;
+      sel.appendChild(o);
+    });
   }
-  builtInSources.forEach(s => {
-    const o = el("option", "", s.source + " (" + (s.kind || "source") + ")");
-    o.value = s.source;
-    sel.appendChild(o);
-  });
   sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
 }
 $("settings-source").addEventListener("change", e => {
@@ -3523,15 +3711,6 @@ function searchItems(query) {
       items.push({ kind: "document", label: docName(d),
                    action: () => showView("documents") });
   });
-  builtInSources.forEach(s => {
-    if (s.source.toLowerCase().includes(ql))
-      items.push({ kind: "source", label: s.source + " (" + (s.chunks || 0) + " chunks)",
-                   action: () => {
-                     $("source").value = s.source;
-                     syncSettingsSourceOptions();
-                     showView("chat"); q.focus();
-                   } });
-  });
   return items.slice(0, 10);
 }
 function renderSearchResults() {
@@ -3543,7 +3722,7 @@ function renderSearchResults() {
   const items = searchItems(query);
   if (!items.length) {
     box.appendChild(el("div", "sr-empty",
-      "No chats, documents or sources match “" + query + "”."));
+      "No chats or documents match “" + query + "”."));
   }
   items.forEach(item => {
     const btn = el("button");
@@ -3623,7 +3802,7 @@ function citationGraph(citations, det) {
     line.setAttribute("stroke-opacity", ".35");
     svg.appendChild(line);
     const g = node(200, y,
-      "[" + c.number + "] " + c.source +
+      "[" + c.number + "] " + (c.title || c.source || "Source checked") +
       (c.heading ? " — " + c.heading : ""), "#2ea043");
     g.addEventListener("click", () => {
       det.open = true;

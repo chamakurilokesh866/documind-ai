@@ -28,6 +28,9 @@ like a chat product instead of a search box:
   beyond a greeting; warm persona chat with history context.
 - ``creative``   -> stories, poems, songs, scripts and other
   creative writing; persona chat with a creative prompt.
+- ``research``   -> latest/current/compare/investigate questions;
+  ResearchMind-1B evidence report (Perplexity Sonar when the
+  operator configured it, else server AI + retrieval).
 
 Routing also picks the corpus sources that match the topic (Berlin
 questions search Berlin docs first, science questions the science
@@ -169,7 +172,9 @@ def system_prompt_for(intent: str) -> str:
 DOCUMIND_NAME = "Documind-1B"
 CODEMIND_NAME = "CodeMind-1B"
 VISIONMIND_NAME = "VisionMind-1B"
-AGENT_MODES = ("auto", "documind-1b", "codemind-1b", "visionmind-1b")
+RESEARCHMIND_NAME = "ResearchMind-1B"
+AGENT_MODES = ("auto", "documind-1b", "codemind-1b", "visionmind-1b",
+               "researchmind-1b")
 
 CODEMIND_SYSTEM_PROMPT = (
     "You are CodeMind-1B, the coding agent of DocuMind AI, built by "
@@ -192,6 +197,14 @@ CODEMIND_SYSTEM_PROMPT = (
 
 _SYSTEM_PROMPTS["codemind"] = CODEMIND_SYSTEM_PROMPT
 
+# ResearchMind-1B tuned persona (v8). The full prompt lives in
+# rag/research.py (next to the Perplexity client); re-exported here
+# so system_prompt_for("research") works like every other intent.
+from .research import RESEARCH_SYSTEM_PROMPT  # noqa: E402
+
+_SYSTEM_PROMPTS["research"] = RESEARCH_SYSTEM_PROMPT
+_SYSTEM_PROMPTS["researchmind"] = RESEARCH_SYSTEM_PROMPT
+
 
 def normalize_agent_mode(value: object) -> str:
     """Requested agent mode; unknown/missing -> documind-1b."""
@@ -202,20 +215,24 @@ def normalize_agent_mode(value: object) -> str:
 def resolve_agent(requested: object, intent: str) -> tuple[str, bool]:
     """(active_agent_name, auto_switched) for one message.
 
-    Manual CodeMind/VisionMind always answer as themselves. Auto
-    mode switches to CodeMind-1B for coding intent and to
-    VisionMind-1B for image-generation intent, and back to
-    Documind-1B for everything else.
+    Manual CodeMind/VisionMind/ResearchMind always answer as
+    themselves. Auto mode switches to CodeMind-1B for coding,
+    VisionMind-1B for image generation and ResearchMind-1B for
+    research intent, and back to Documind-1B for everything else.
     """
     mode = normalize_agent_mode(requested)
     if mode == "codemind-1b":
         return CODEMIND_NAME, False
     if mode == "visionmind-1b":
         return VISIONMIND_NAME, False
+    if mode == "researchmind-1b":
+        return RESEARCHMIND_NAME, False
     if mode == "auto" and intent == "coding":
         return CODEMIND_NAME, True
     if mode == "auto" and intent == "image_generate":
         return VISIONMIND_NAME, True
+    if mode == "auto" and intent == "research":
+        return RESEARCHMIND_NAME, True
     return DOCUMIND_NAME, False
 
 
@@ -226,6 +243,7 @@ AI_LABELS = {
     "creative": "AI creative writing — not from documents",
     "general": "AI general answer — not from documents",
     "image_generate": "VisionMind-1B generated image — not from documents",
+    "research": "ResearchMind-1B research report — evidence checked",
 }
 
 # Topic -> corpus sources searched first for that topic. Order is
@@ -451,6 +469,42 @@ _CONVERSATION_FOLLOWUPS = frozenset({
     "erzähl mehr", "erzaehl mehr",
 })
 
+# --- v8: research intent ---------------------------------------------
+# Latest/current/compare/investigate wording routes to
+# ResearchMind-1B in Auto mode. Plain factual questions stay with
+# Documind-1B; coding phrasing is checked first in classify().
+_RESEARCH_PHRASES = (
+    "research", "investigate", "deep dive", "latest", "current",
+    "currently", "today", "this week", "this month", "this year",
+    "news", "recent", "recently", "compare", "comparison",
+    "versus", " vs ", "pros and cons", "advantages and disadvantages",
+    "which is better", "best option", "market", "trend", "trends",
+    "statistics", "evidence for", "evidence against", "fact check",
+    "is it true that", "what is happening", "what happened",
+    "state of the art", "benchmark", "ranking", "top 10", "top 5",
+    # German
+    "recherchiere", "recherchieren", "untersuche", "aktuell",
+    "aktuelle", "aktuellen", "neueste", "neuesten", "heute",
+    "diese woche", "diesen monat", "dieses jahr", "nachrichten",
+    "vergleiche", "vergleich", "vor- und nachteile",
+    "welches ist besser", "welche ist besser", "markt", "statistik",
+    "belege für", "belege fuer", "stimmt es dass", "was passiert",
+)
+_RESEARCH_WORDS = frozenset({
+    "research", "latest", "current", "news", "compare", "versus",
+    "benchmark", "ranking", "recherchiere", "aktuell", "neueste",
+    "vergleiche",
+})
+
+
+def is_research_request(text: str) -> bool:
+    """True for latest/compare/investigate-style questions."""
+    lowered = f" {(text or '').strip().lower()} "
+    if any(phrase in lowered for phrase in _RESEARCH_PHRASES):
+        return True
+    return bool(set(tokenize(text)) & _RESEARCH_WORDS)
+
+
 # Explicit "answer from documents only" requests: these must abstain
 # rather than fall through to a general AI answer.
 _DOCUMENT_ONLY_PHRASES = (
@@ -470,7 +524,8 @@ _GERMAN_MARKERS = frozenset({
     "gedicht", "geschichte", "schreib", "schreibe", "denkst",
     "meinung", "langweilig", "traurig", "programm", "funktion",
     "fehler", "kannst", "helfen", "habe", "einen", "lass",
-    "uns", "reden", "chatten",
+    "uns", "reden", "chatten", "aktuell", "aktuelle",
+    "nachrichten", "vergleiche", "vergleich", "neueste",
 })
 
 
@@ -493,11 +548,16 @@ class Route:
     needs_upload: bool = False
 
     def to_dict(self) -> dict:
+        # v8 privacy of implementation: users see that sources were
+        # checked, never backend dataset/corpus filenames or labels.
+        # Internal routing still uses self.sources directly.
         return {
             "intent": self.intent,
             "language": self.language,
-            "sources": list(self.sources),
-            "source_labels": list(self.source_labels),
+            "sources": [],
+            "source_labels": (
+                ["Your documents"] if "__uploads__" in self.sources
+                else ["Sources checked"] if self.sources else []),
             "wants_images": self.wants_images,
             "image_prompt": self.image_prompt,
             "document_only": self.document_only,
@@ -701,6 +761,9 @@ def classify(
         ):
             route.intent = "conversation"
             route.sources, route.source_labels = [], []
+            return route
+        if is_research_request(raw):
+            route.intent = "research"
             return route
 
     # --- image intent -------------------------------------------------
