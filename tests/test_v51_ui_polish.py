@@ -45,7 +45,7 @@ class TestComposerModelChooser(unittest.TestCase):
             INDEX_HTML.index('class="composer-row"'),
             INDEX_HTML.index('id="attach-btn"'),
             INDEX_HTML.index('id="model-pill"'),
-            INDEX_HTML.index('id="auto-toggle"'),
+            INDEX_HTML.index('id="mic-btn"'),
             INDEX_HTML.index('id="send-btn"'),
         ]
         self.assertEqual(order, sorted(order))
@@ -56,8 +56,8 @@ class TestComposerModelChooser(unittest.TestCase):
         # of the column-flex .composer-box and stacked vertically.
         tree = _ComposerTree()
         tree.feed(INDEX_HTML)
-        for control in ("attach-btn", "model-pill", "auto-toggle",
-                        "mic-btn", "settings-gear", "send-btn"):
+        for control in ("attach-btn", "model-pill",
+                        "mic-btn", "send-btn"):
             self.assertIn("composer-row", tree.ancestors[control],
                           f"{control} must be inside .composer-row")
             self.assertIn("composer-box", tree.ancestors[control])

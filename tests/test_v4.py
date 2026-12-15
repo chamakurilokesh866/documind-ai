@@ -262,7 +262,7 @@ class TestReferenceUi(unittest.TestCase):
         for marker in (
             'id="chat-search"', "Search", "⌘S", "New Chat", "⌘N",
             "View All History", "Prompt Templates", "Discover",
-            "Settings", "Lokesh Chamakuri", "Builder",
+            "Settings", "Lokesh Chamakuri", "India and the world",
             'id="panel-templates"', 'id="panel-discover"',
             'id="panel-settings"',
         ):
@@ -270,9 +270,9 @@ class TestReferenceUi(unittest.TestCase):
 
     def test_templates_and_discover_topics(self):
         for marker in (
-            "CV summary", "Job match", "Explain simply",
-            "German translation", "Interview prep",
-            "Geography", "Science", "History", "Berlin life",
+            "CV summary", "Improve my resume", "Explain simply",
+            "Translate any language", "Interview prep",
+            "World", "Science", "History", "India",
             "Careers", "Money",
         ):
             self.assertIn(marker, INDEX_HTML, marker)
@@ -280,7 +280,7 @@ class TestReferenceUi(unittest.TestCase):
     def test_composer_pill_gear_disclaimer(self):
         self.assertIn('id="model-pill"', INDEX_HTML)
         self.assertIn("Auto · Documind-1B", INDEX_HTML)
-        self.assertIn('id="settings-gear"', INDEX_HTML)
+        self.assertNotIn('id="settings-gear"', INDEX_HTML)  # v11 minimal composer
         self.assertIn(
             "Documind-1B can make mistakes. Document answers",
             INDEX_HTML)

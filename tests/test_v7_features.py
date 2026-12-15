@@ -152,7 +152,7 @@ class TestV7Endpoints(unittest.TestCase):
             class R:
                 def read(self, _n=-1):
                     return json.dumps(
-                        {"artifacts": [{"base64": "aGk="}]}).encode()
+                        {"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]}).encode()
                 def __enter__(self):
                     return self
                 def __exit__(self, *a):
@@ -211,9 +211,9 @@ class TestV7Endpoints(unittest.TestCase):
                     "privacy_mode"):
             self.assertIs(features[key], True, key)
         self.assertEqual(features["languages"],
-                         ["en", "de", "hi", "te", "ta", "kn", "ml",
-                          "mr", "bn", "gu", "pa", "or", "as", "ur",
-                          "sa"])  # v9 Indian languages
+                         ["en", "hi", "te", "ta", "kn", "ml", "mr",
+                          "bn", "gu", "pa", "or", "as", "ur", "sa",
+                          "de"])  # v11 India-first, German last
         self.assertIs(features["whatsapp_webhook"], False)
 
     def test_ui_markers(self):

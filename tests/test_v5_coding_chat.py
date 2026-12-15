@@ -206,7 +206,8 @@ class TestPersonaPrompts(unittest.TestCase):
                        CREATIVE_SYSTEM_PROMPT):
             self.assertIn("Documind-1B", prompt)
             self.assertIn("Lokesh Chamakuri", prompt)
-            self.assertIn("Berlin", prompt)
+            self.assertIn("India", prompt)  # v11 worldwide/India-first
+            self.assertIn("Simple mode", prompt)
         self.assertIn("pretending to be human", PERSONA_SYSTEM_PROMPT)
         self.assertIn("emergency", CONVERSATION_SYSTEM_PROMPT)
         self.assertIn("complexity", CODING_SYSTEM_PROMPT)

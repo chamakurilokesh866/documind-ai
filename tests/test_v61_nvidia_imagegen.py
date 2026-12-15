@@ -115,7 +115,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
             seen["auth"] = request.get_header("Authorization")
             seen["payload"] = json.loads(request.data.decode())
             return _FakeResponse(
-                {"artifacts": [{"base64": "aGVsbG8=",
+                {"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg==",
                                 "finishReason": "SUCCESS"}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
@@ -145,7 +145,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
             if len(calls) == 1:
                 raise urllib.error.HTTPError(
                     request.full_url, 400, "bad", {}, None)
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
@@ -162,7 +162,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
             if "flux.2-klein-4b" in request.full_url:
                 raise urllib.error.HTTPError(
                     request.full_url, 500, "err", {}, None)
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
@@ -200,7 +200,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
         self.assertNotIn("nvapi-secret", json.dumps(features))
 
         def fake_urlopen(request, timeout=None):
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
@@ -232,7 +232,7 @@ class TestVisionMindAgent(NvidiaImageGenBase):
 
     def _mock_gen(self):
         def fake_urlopen(request, timeout=None):
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
         return mock.patch("rag.imagegen.urllib.request.urlopen",
                           fake_urlopen)
 

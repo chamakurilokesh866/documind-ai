@@ -114,7 +114,7 @@ class TestVisionFast(Base):
             payloads.append(json.loads(request.data.decode()))
             if len(payloads) == 1:
                 raise TimeoutError("timed out")
-            return FakeResp({"artifacts": [{"base64": "aGk="}]})
+            return FakeResp({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen", fake):
             result = generate_image("a cat in Berlin")

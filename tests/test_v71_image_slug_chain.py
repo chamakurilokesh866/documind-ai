@@ -91,7 +91,7 @@ class TestSlugChain(SlugChainBase):
             payloads.append(json.loads(request.data.decode()))
             if request.full_url.endswith("flux.2-klein-4b"):
                 raise _http_error(request, 404)
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
@@ -118,7 +118,7 @@ class TestSlugChain(SlugChainBase):
             calls.append(request.full_url)
             if request.full_url.endswith("flux.2-klein-4b"):
                 raise _http_error(request, 410)  # retired = not found
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
@@ -139,7 +139,7 @@ class TestSlugChain(SlugChainBase):
             payloads[slug] = json.loads(request.data.decode())
             if slug != EXPECTED_CHAIN[-1]:
                 raise _http_error(request, 404)
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
@@ -212,7 +212,7 @@ class TestSlugChain(SlugChainBase):
         def fake_urlopen(request, timeout=None):
             if request.full_url.endswith("flux.2-klein-4b"):
                 raise _http_error(request, 404)
-            return _FakeResponse({"artifacts": [{"base64": "aGk="}]})
+            return _FakeResponse({"artifacts": [{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):

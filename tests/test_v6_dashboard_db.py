@@ -431,7 +431,7 @@ class TestImageGeneration(V6Base):
             seen["auth"] = request.get_header("Authorization")
             seen["payload"] = json.loads(request.data.decode())
             return _FakeResponse(
-                {"data": [{"b64_json": "aGVsbG8="}]})
+                {"data": [{"b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAA00lEQVR42gHIADf/AAAAACUNW0oatm8nEZQ0bLlBx95OIgNbfQALNQcwQmJVT716XBifaXPEds7pgykOkIQAFmoOO3dpYITEhZEfqp56z6vV9LgwGcWLACGfFUascGu5y5DGJrXTgdrg3P/tNyT6kgAs1BxR4Xd27tKb+y3ACIjlFeMKIj4vL5kANwkjXBZ+gSPZpjA0yz2P8ErqFVdFOmSgAEI+KmdLhYxY4LFlO9Zylvt/8SCMTEWZpwBNczFygIyXjee8mkLhp50GtPgrwVNQzq5PCFiBWWfbXgAAAABJRU5ErkJggg=="}]})
 
         with mock.patch("rag.imagegen.urllib.request.urlopen",
                         fake_urlopen):
