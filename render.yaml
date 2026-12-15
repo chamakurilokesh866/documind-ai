@@ -16,3 +16,51 @@ services:
         value: https://integrate.api.nvidia.com/v1
       - key: NVIDIA_MODEL
         value: nvidia/nemotron-3.5-lightning-30b-a3b
+      # Supabase DB (server only): set in Render dashboard.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # Image generation (VisionMind-1B): IMAGE_API_KEY is the
+      # primary NVIDIA image key — paste the same NVIDIA key
+      # value there; NVIDIA_API_KEY above is the fallback.
+      # Default model chain starts black-forest-labs/
+      # flux-3-image-klein. IMAGE_MODEL optionally overrides the
+      # slug; IMAGE_PROVIDER=nvidia (default) or openai for an
+      # OpenAI-compatible endpoint. Server only, never in chat/UI.
+      - key: IMAGE_API_KEY
+        sync: false
+      - key: IMAGE_PROVIDER
+        sync: false
+      - key: IMAGE_BASE_URL
+        sync: false
+      - key: IMAGE_MODEL
+        sync: false
+      # ResearchMind-1B: Perplexity Sonar is a separate paid API
+      # (NOT available via NVIDIA NIM). Optional; without it
+      # ResearchMind uses server AI + retrieval. Server only.
+      - key: PERPLEXITY_API_KEY
+        sync: false
+      - key: PERPLEXITY_MODEL
+        sync: false
+      # Decision Engine: Perplexity Decider V1.3 on NVIDIA.
+      # DECIDER_API_KEY is the separate Decider key (primary);
+      # NVIDIA_API_KEY above is the fallback when it is absent.
+      # DECIDER_MODEL optionally overrides the model slug
+      # (default: perplexity-ai/pplx-decider-v1.3 via
+      # POST integrate.api.nvidia.com/v1/decisions).
+      # Setting DECIDER_API_KEY enables Decider. Server only —
+      # never asked for in chat or the browser UI.
+      - key: DECIDER_API_KEY
+        sync: false
+      - key: DECIDER_MODEL
+        sync: false
+      - key: DECIDER_ENABLED
+        sync: false
+      # WhatsApp webhook stub (optional, Meta setup required).
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
