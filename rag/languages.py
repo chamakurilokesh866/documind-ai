@@ -1,4 +1,6 @@
-"""DocuMind v9 language system: English, German and India's major
+"""DocuMind v11 language system: English first, India's major
+languages next, German last (worldwide, India-first audience).
+Languages: English, India's major
 languages (Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi,
 Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Sanskrit).
 
@@ -20,12 +22,11 @@ from __future__ import annotations
 
 import re
 
-# code -> metadata.  Order is the UI picker order: English/German,
-# then Indian languages by speaker population (approx.).
+# code -> metadata.  Order is the UI picker order (v11): English,
+# then Indian languages by speaker population (approx.), German
+# last — the audience is worldwide and mainly Indian.
 LANGUAGES: dict[str, dict] = {
     "en": {"name": "English", "native": "English", "tts": "en-US",
-           "script": "Latin"},
-    "de": {"name": "German", "native": "Deutsch", "tts": "de-DE",
            "script": "Latin"},
     "hi": {"name": "Hindi", "native": "हिन्दी", "tts": "hi-IN",
            "script": "Devanagari"},
@@ -53,6 +54,8 @@ LANGUAGES: dict[str, dict] = {
            "script": "Arabic (Nastaliq)"},
     "sa": {"name": "Sanskrit", "native": "संस्कृतम्", "tts": "sa-IN",
            "script": "Devanagari"},
+    "de": {"name": "German", "native": "Deutsch", "tts": "de-DE",
+           "script": "Latin"},
 }
 
 LANGUAGE_CODES = tuple(LANGUAGES)
@@ -194,7 +197,10 @@ def detect_language(text: str) -> str:
     if not words:
         return "en"
     if any(c in raw for c in "äöüßÄÖÜ") or \
-            sum(w in _GERMAN_WORDS for w in words) >= 2:
+            sum(w in _GERMAN_WORDS for w in words) >= 2 or \
+            (len(words) <= 3 and any(
+                w in ("hallo", "servus", "moin", "danke", "tschüss")
+                for w in words)):
         return "de"
     word_set = words
     best_code, best_hits = None, 0
@@ -213,44 +219,172 @@ def detect_language(text: str) -> str:
 
 
 # ------------------------------------------------------------------
+# Explicit reply-language requests (v11)
+# ------------------------------------------------------------------
+# "answer in Telugu", "explain in simple English", "telugulo cheppu",
+# "hindi mein batao", native names ("తెలుగులో చెప్పు").  An explicit
+# mention in the prompt always wins over the picker and detection;
+# a bare topic mention ("Hindi cinema", "movies in Hindi") does not.
+_LANGUAGE_ALIASES: dict[str, tuple[str, ...]] = {
+    "en": ("english", "angrezi", "inglish"),
+    "hi": ("hindi", "हिन्दी", "हिंदी"),
+    "te": ("telugu", "తెలుగు"),
+    "ta": ("tamil", "tamizh", "தமிழ்"),
+    "kn": ("kannada", "ಕನ್ನಡ"),
+    "ml": ("malayalam", "മലയാളം"),
+    "mr": ("marathi", "मराठी"),
+    "bn": ("bengali", "bangla", "বাংলা"),
+    "gu": ("gujarati", "ગુજરાતી"),
+    "pa": ("punjabi", "panjabi", "ਪੰਜਾਬੀ"),
+    "or": ("odia", "oriya", "ଓଡ଼ିଆ"),
+    "as": ("assamese", "axomiya", "অসমীয়া"),
+    "ur": ("urdu", "اردو"),
+    "sa": ("sanskrit", "samskritam", "संस्कृत", "संस्कृतम्"),
+    "de": ("german", "deutsch", "deutsche"),
+}
+# Fused transliterations: language + locative suffix in one word.
+_FUSED_FORMS: dict[str, str] = {
+    "telugulo": "te", "telugulone": "te", "teluguloo": "te",
+    "hindimein": "hi", "hindime": "hi", "hindimain": "hi",
+    "tamilil": "ta", "tamizhil": "ta",
+    "kannadadalli": "kn", "kannadalli": "kn",
+    "malayalathil": "ml", "marathit": "mr", "marathimadhe": "mr",
+    "banglay": "bn", "banglate": "bn", "gujaratima": "gu",
+    "punjabich": "pa", "punjabivich": "pa", "odi re": "or",
+    "urdule": "ur", "urdumein": "ur",
+}
+_REQUEST_VERBS = (
+    "answer|reply|respond|explain|tell|write|speak|say|translate|"
+    "continue|describe|summarise|summarize|give|use|chat|talk|"
+    "cheppu|cheppandi|batao|bataiye|samjhao|sollu|sollunga|"
+    "helu|heli|parayu|bolo|boliye|sanga|kuhantu|kouk|dasso|kaho"
+)
+_ALIAS_TO_CODE: dict[str, str] = {}
+for _code, _aliases in _LANGUAGE_ALIASES.items():
+    for _alias in _aliases:
+        _ALIAS_TO_CODE[_alias] = _code
+_ALIAS_PATTERN = "|".join(
+    re.escape(a) for a in sorted(_ALIAS_TO_CODE, key=len, reverse=True))
+
+
+def mentioned_language(text: str) -> str | None:
+    """Language explicitly requested in ``text``, else None.
+
+    Covers "answer/explain/reply in Telugu/Hindi/...", "in simple
+    English", native names and transliterated requests such as
+    "telugulo cheppu" / "hindi mein batao".  When several requests
+    appear ("not in Hindi, answer in Telugu") the last one wins.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    lowered = raw.lower()
+    found: list[tuple[int, str]] = []
+
+    def note(pos: int, alias: str) -> None:
+        code = _ALIAS_TO_CODE.get(alias.strip().lower())
+        if code:
+            found.append((pos, code))
+
+    # Fused transliteration, optionally with a request verb nearby.
+    for form, code in _FUSED_FORMS.items():
+        for match in re.finditer(r"\b" + re.escape(form) + r"\b",
+                                 lowered):
+            found.append((match.start(), code))
+    patterns = (
+        # verb ... in/into/to (simple|easy|plain) <language>
+        r"\b(?:" + _REQUEST_VERBS + r")\b[^.?!]{0,40}?"
+        r"\b(?:in|into|to)\s+(?:simple\s+|easy\s+|plain\s+)?"
+        r"(" + _ALIAS_PATTERN + r")\b",
+        # speak/chat/talk (in) <language>; use <language>
+        r"\b(?:speak|chat|talk|use)\s+(?:in\s+)?"
+        r"(" + _ALIAS_PATTERN + r")\b",
+        # <language> lo/mein/il/alli/... + request verb nearby
+        r"\b(" + _ALIAS_PATTERN + r")\s+"
+        r"(?:lo|lone|mein|mai|me|il|alli|yil|madhe|te|ma|vich|"
+        r"re|t|లో|में|இல்|ದಲ್ಲಿ|യിൽ|मध्ये|তে|માં|ਵਿੱਚ|ରେ|ত|میں)\b"
+        r"[^.?!]{0,30}?\b(?:" + _REQUEST_VERBS + r")\b",
+        # request verb right after the language name
+        r"\b(" + _ALIAS_PATTERN + r")\s+"
+        r"(?:cheppu|cheppandi|batao|samjhao|sollu|sollunga|helu|"
+        r"heli|parayu|bolo|please)\b",
+        # "in <language>" at the end / before please|only|now
+        r"\b(?:in|into)\s+(?:simple\s+|easy\s+|plain\s+)?"
+        r"(" + _ALIAS_PATTERN + r")"
+        r"(?:\s+(?:please|only|now|language))?\s*[.?!…]*\s*$",
+        # "language: Telugu" / "reply language Telugu"
+        r"\blanguage\s*[:=]?\s*(" + _ALIAS_PATTERN + r")\b",
+        # native name + locative suffix (తెలుగులో, हिन्दी में, ...)
+        r"(" + _ALIAS_PATTERN + r")"
+        r"(?:లో|में|இல்|ದಲ್ಲಿ|യിൽ|मध्ये|তে|માં|ਵਿੱਚ|ରେ|ত|میں)",
+    )
+    for pattern in patterns:
+        for match in re.finditer(pattern, lowered):
+            note(match.start(1), match.group(1))
+    if not found:
+        return None
+    found.sort()
+    return found[-1][1]
+
+
+def resolve_reply_language(text: str, picker: str | None = None) -> str:
+    """Reply language for one prompt (v11 auto-language).
+
+    Explicit mention in the prompt wins; otherwise the picker when
+    it is set to a language (not "auto"); otherwise script /
+    transliteration detection of the prompt; English by default.
+    """
+    mentioned = mentioned_language(text)
+    if mentioned:
+        return mentioned
+    if picker and picker != "auto" and picker in LANGUAGES:
+        return picker
+    return detect_language(text) or "en"
+
+
+# ------------------------------------------------------------------
 # Localised templates: greeting / thanks / help / suggestions
 # ------------------------------------------------------------------
 _TEMPLATES: dict[str, dict] = {
     "en": {
-        "greeting": "Hi! I'm Documind-1B — I answer from documents "
-                    "and the world with citations, in English, "
-                    "German and Indian languages. Ask me anything, "
-                    "or upload your CV or a PDF.",
-        "thanks": "You're welcome! Anything else — a question, "
-                  "your CV, or a document together?",
-        "help": "I can answer with citations, read your CV/PDF, "
-                "write and debug code, research topics, generate "
-                "images, and chat — in English, German, Hindi, "
-                "Telugu, Tamil, Kannada, Malayalam, Marathi, "
-                "Bengali, Gujarati, Punjabi, Odia, Assamese, "
-                "Urdu and Sanskrit. Try a suggestion below.",
+        "greeting": "Hi! I'm Documind-1B — I answer questions from "
+                    "all over the world, especially India, in simple "
+                    "words and with sources. Ask me anything — "
+                    "science, money, studies, code, or everyday life.",
+        "thanks": "You're welcome! Anything else you'd like to "
+                  "know or make?",
+        "help": "I can explain topics simply with sources, research "
+                "current questions online, write and debug code, "
+                "generate images, read a document if you share one, "
+                "and chat — in English, Hindi, Telugu, Tamil, "
+                "Kannada, Malayalam, Marathi, Bengali, Gujarati, "
+                "Punjabi, Odia, Assamese, Urdu, Sanskrit and German. "
+                "Just ask in your language, or say e.g. 'answer in "
+                "Telugu'. Try a suggestion below.",
         "suggestions": [
-            "What is the capital of France?",
-            "How many hours can a Werkstudent work?",
-            "Write a Python function for prime numbers",
-            "Generate an image of Berlin at sunset"],
+            "How does UPI work in India?",
+            "Why does the monsoon matter for India?",
+            "Write a Python function to check prime numbers",
+            "Generate an image of the Taj Mahal at sunrise"],
     },
     "de": {
-        "greeting": "Hallo! Ich bin Documind-1B — ich antworte aus "
-                    "Dokumenten und über die Welt, mit Quellen, auf "
-                    "Deutsch, Englisch und in indischen Sprachen. "
-                    "Frag mich etwas oder lade ein PDF hoch.",
-        "thanks": "Gern geschehen! Noch etwas — eine Frage, dein "
-                  "Lebenslauf oder ein Dokument?",
-        "help": "Ich beantworte Fragen mit Quellen, lese Lebenslauf/"
-                "PDF, schreibe und debugge Code, recherchiere, "
-                "generiere Bilder und chatte — auf Deutsch, "
-                "Englisch und in indischen Sprachen.",
+        "greeting": "Hallo! Ich bin Documind-1B — ich beantworte "
+                    "Fragen aus aller Welt, besonders aus Indien, "
+                    "einfach erklärt und mit Quellen. Frag mich "
+                    "etwas — Wissenschaft, Geld, Studium, Code "
+                    "oder Alltag.",
+        "thanks": "Gern geschehen! Möchtest du noch etwas wissen "
+                  "oder erstellen?",
+        "help": "Ich erkläre Themen einfach mit Quellen, "
+                "recherchiere aktuelle Fragen online, schreibe "
+                "und debugge Code, generiere Bilder, lese ein "
+                "Dokument, wenn du eins teilst, und chatte — auf "
+                "Englisch, in indischen Sprachen und auf Deutsch.",
         "suggestions": [
-            "Was ist die Hauptstadt von Frankreich?",
-            "Wie viele Stunden darf ein Werkstudent arbeiten?",
+            "Wie funktioniert UPI in Indien?",
+            "Warum ist der Monsun für Indien wichtig?",
             "Schreib eine Python-Funktion für Primzahlen",
-            "Generiere ein Bild von Berlin bei Sonnenuntergang"],
+            "Generiere ein Bild vom Taj Mahal bei Sonnenaufgang"],
     },
     "hi": {
         "greeting": "नमस्ते! मैं Documind-1B हूँ — मैं दस्तावेज़ों और "
@@ -263,10 +397,10 @@ _TEMPLATES: dict[str, dict] = {
                 "सकता हूँ, तस्वीरें बना सकता हूँ और बातचीत कर "
                 "सकता हूँ — हिन्दी समेत कई भाषाओं में।",
         "suggestions": [
-            "फ्रांस की राजधानी क्या है?",
-            "Werkstudent हफ्ते में कितने घंटे काम कर सकता है?",
+            "भारत में UPI कैसे काम करता है?",
+            "मानसून भारत के लिए क्यों ज़रूरी है?",
             "Python में prime number का function लिखो",
-            "Berlin की sunset वाली तस्वीर बनाओ"],
+            "सूर्योदय पर ताज महल की तस्वीर बनाओ"],
     },
     "te": {
         "greeting": "నమస్కారం! నేను Documind-1B — పత్రాల నుండి, "
@@ -279,10 +413,10 @@ _TEMPLATES: dict[str, dict] = {
                 "చిత్రాలు తయారు చేయగలను, మాట్లాడగలను — "
                 "తెలుగుతో సహా అనేక భాషల్లో.",
         "suggestions": [
-            "ఫ్రాన్స్ రాజధాని ఏది?",
-            "Werkstudent వారానికి ఎన్ని గంటలు పని చేయవచ్చు?",
+            "భారతదేశంలో UPI ఎలా పనిచేస్తుంది?",
+            "రుతుపవనాలు భారతదేశానికి ఎందుకు ముఖ్యం?",
             "Python లో prime number function రాయండి",
-            "Berlin sunset చిత్రం తయారు చేయండి"],
+            "సూర్యోదయం వేళ తాజ్ మహల్ చిత్రం తయారు చేయండి"],
     },
     "ta": {
         "greeting": "வணக்கம்! நான் Documind-1B — ஆவணங்களிலிருந்தும் "
@@ -296,10 +430,10 @@ _TEMPLATES: dict[str, dict] = {
                 "செய்யலாம், படங்கள் உருவாக்கலாம், பேசலாம் — "
                 "தமிழ் உட்பட பல மொழிகளில்.",
         "suggestions": [
-            "பிரான்சின் தலைநகரம் எது?",
-            "Werkstudent வாரத்திற்கு எத்தனை மணி நேரம் வேலை செய்யலாம்?",
+            "இந்தியாவில் UPI எப்படி வேலை செய்கிறது?",
+            "பருவமழை இந்தியாவுக்கு ஏன் முக்கியம்?",
             "Python இல் prime number function எழுதுங்கள்",
-            "Berlin sunset படம் உருவாக்குங்கள்"],
+            "சூரிய உதயத்தில் தாஜ் மஹால் படம் உருவாக்குங்கள்"],
     },
     "kn": {
         "greeting": "ನಮಸ್ಕಾರ! ನಾನು Documind-1B — ದಾಖಲೆಗಳಿಂದ ಮತ್ತು "
@@ -312,10 +446,10 @@ _TEMPLATES: dict[str, dict] = {
                 "ಚಿತ್ರಗಳನ್ನು ರಚಿಸಬಹುದು, ಮಾತನಾಡಬಹುದು — "
                 "ಕನ್ನಡ ಸೇರಿದಂತೆ ಹಲವು ಭಾಷೆಗಳಲ್ಲಿ.",
         "suggestions": [
-            "ಫ್ರಾನ್ಸ್‌ನ ರಾಜಧಾನಿ ಯಾವುದು?",
-            "Werkstudent ವಾರಕ್ಕೆ ಎಷ್ಟು ಗಂಟೆ ಕೆಲಸ ಮಾಡಬಹುದು?",
+            "ಭಾರತದಲ್ಲಿ UPI ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ?",
+            "ಮಾನ್ಸೂನ್ ಭಾರತಕ್ಕೆ ಏಕೆ ಮುಖ್ಯ?",
             "Python ನಲ್ಲಿ prime number function ಬರೆಯಿರಿ",
-            "Berlin sunset ಚಿತ್ರ ರಚಿಸಿ"],
+            "ಸೂರ್ಯೋದಯದಲ್ಲಿ ತಾಜ್ ಮಹಲ್ ಚಿತ್ರ ರಚಿಸಿ"],
     },
     "ml": {
         "greeting": "നമസ്കാരം! ഞാൻ Documind-1B — രേഖകളിൽ നിന്നും "
@@ -329,10 +463,10 @@ _TEMPLATES: dict[str, dict] = {
                 "ചിത്രങ്ങൾ ഉണ്ടാക്കാം, സംസാരിക്കാം — "
                 "മലയാളം ഉൾപ്പെടെ പല ഭാഷകളിൽ.",
         "suggestions": [
-            "ഫ്രാൻസിന്റെ തലസ്ഥാനം ഏതാണ്?",
-            "Werkstudent ആഴ്ചയിൽ എത്ര മണിക്കൂർ ജോലി ചെയ്യാം?",
+            "ഇന്ത്യയിൽ UPI എങ്ങനെ പ്രവർത്തിക്കുന്നു?",
+            "മൺസൂൺ ഇന്ത്യയ്ക്ക് എന്തുകൊണ്ട് പ്രധാനമാണ്?",
             "Python ൽ prime number function എഴുതൂ",
-            "Berlin sunset ചിത്രം ഉണ്ടാക്കൂ"],
+            "സൂര്യോദയത്തിൽ താജ് മഹൽ ചിത്രം ഉണ്ടാക്കൂ"],
     },
     "mr": {
         "greeting": "नमस्कार! मी Documind-1B आहे — मी कागदपत्रांमधून "
@@ -345,10 +479,10 @@ _TEMPLATES: dict[str, dict] = {
                 "चित्रे बनवू शकतो आणि बोलू शकतो — मराठीसह "
                 "अनेक भाषांमध्ये.",
         "suggestions": [
-            "फ्रान्सची राजधानी कोणती?",
-            "Werkstudent आठवड्यात किती तास काम करू शकतो?",
+            "भारतात UPI कसे काम करते?",
+            "मान्सून भारतासाठी का महत्त्वाचा आहे?",
             "Python मध्ये prime number function लिहा",
-            "Berlin sunset चे चित्र बनवा"],
+            "सूर्योदयाला ताज महालचे चित्र बनवा"],
     },
     "bn": {
         "greeting": "নমস্কার! আমি Documind-1B — আমি নথি থেকে এবং "
@@ -361,10 +495,10 @@ _TEMPLATES: dict[str, dict] = {
                 "ছবি বানাতে পারি এবং কথা বলতে পারি — বাংলা "
                 "সহ অনেক ভাষায়।",
         "suggestions": [
-            "ফ্রান্সের রাজধানী কী?",
-            "Werkstudent সপ্তাহে কত ঘণ্টা কাজ করতে পারে?",
+            "ভারতে UPI কীভাবে কাজ করে?",
+            "বর্ষা ভারতের জন্য কেন গুরুত্বপূর্ণ?",
             "Python-এ prime number function লিখুন",
-            "Berlin sunset-এর ছবি বানান"],
+            "সূর্যোদয়ে তাজ মহলের ছবি বানান"],
     },
     "gu": {
         "greeting": "નમસ્તે! હું Documind-1B છું — હું દસ્તાવેજોમાંથી "
@@ -377,10 +511,10 @@ _TEMPLATES: dict[str, dict] = {
                 "કરી શકું છું, ચિત્રો બનાવી શકું છું અને "
                 "વાત કરી શકું છું — ગુજરાતી સહિત ઘણી ભાષાઓમાં.",
         "suggestions": [
-            "ફ્રાન્સની રાજધાની કઈ છે?",
-            "Werkstudent અઠવાડિયામાં કેટલા કલાક કામ કરી શકે?",
+            "ભારતમાં UPI કેવી રીતે કામ કરે છે?",
+            "ચોમાસું ભારત માટે કેમ મહત્વનું છે?",
             "Python માં prime number function લખો",
-            "Berlin sunset નું ચિત્ર બનાવો"],
+            "સૂર્યોદયે તાજ મહેલનું ચિત્ર બનાવો"],
     },
     "pa": {
         "greeting": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! ਮੈਂ Documind-1B ਹਾਂ — ਮੈਂ "
@@ -394,10 +528,10 @@ _TEMPLATES: dict[str, dict] = {
                 "ਤਸਵੀਰਾਂ ਬਣਾ ਸਕਦਾ ਹਾਂ ਅਤੇ ਗੱਲ ਕਰ ਸਕਦਾ ਹਾਂ — "
                 "ਪੰਜਾਬੀ ਸਮੇਤ ਕਈ ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ।",
         "suggestions": [
-            "ਫਰਾਂਸ ਦੀ ਰਾਜਧਾਨੀ ਕੀ ਹੈ?",
-            "Werkstudent ਹਫ਼ਤੇ ਵਿੱਚ ਕਿੰਨੇ ਘੰਟੇ ਕੰਮ ਕਰ ਸਕਦਾ ਹੈ?",
+            "ਭਾਰਤ ਵਿੱਚ UPI ਕਿਵੇਂ ਕੰਮ ਕਰਦਾ ਹੈ?",
+            "ਮਾਨਸੂਨ ਭਾਰਤ ਲਈ ਕਿਉਂ ਮਹੱਤਵਪੂਰਨ ਹੈ?",
             "Python ਵਿੱਚ prime number function ਲਿਖੋ",
-            "Berlin sunset ਦੀ ਤਸਵੀਰ ਬਣਾਓ"],
+            "ਸੂਰਜ ਚੜ੍ਹਨ ਵੇਲੇ ਤਾਜ ਮਹਿਲ ਦੀ ਤਸਵੀਰ ਬਣਾਓ"],
     },
     "or": {
         "greeting": "ନମସ୍କାର! ମୁଁ Documind-1B — ମୁଁ ଦସ୍ତାବିଜରୁ "
@@ -411,10 +545,10 @@ _TEMPLATES: dict[str, dict] = {
                 "କରିପାରେ, ଚିତ୍ର ତିଆରି କରିପାରେ ଏବଂ "
                 "କଥା ହୋଇପାରେ — ଓଡ଼ିଆ ସହ ଅନେକ ଭାଷାରେ।",
         "suggestions": [
-            "ଫ୍ରାନ୍ସର ରାଜଧାନୀ କ’ଣ?",
-            "Werkstudent ସପ୍ତାହରେ କେତେ ଘଣ୍ଟା କାମ କରିପାରେ?",
+            "ଭାରତରେ UPI କିପରି କାମ କରେ?",
+            "ବର୍ଷା ଭାରତ ପାଇଁ କାହିଁକି ଗୁରୁତ୍ୱପୂର୍ଣ୍ଣ?",
             "Python ରେ prime number function ଲେଖନ୍ତୁ",
-            "Berlin sunset ଚିତ୍ର ତିଆରି କରନ୍ତୁ"],
+            "ସୂର୍ଯ୍ୟୋଦୟରେ ତାଜ ମହଲ ଚିତ୍ର ତିଆରି କରନ୍ତୁ"],
     },
     "as": {
         "greeting": "নমস্কাৰ! মই Documind-1B — মই নথিৰ পৰা আৰু "
@@ -427,10 +561,10 @@ _TEMPLATES: dict[str, dict] = {
                 "ছবি বনাব পাৰোঁ আৰু কথা পাতিব পাৰোঁ — "
                 "অসমীয়া সহ বহু ভাষাত।",
         "suggestions": [
-            "ফ্ৰান্সৰ ৰাজধানী কি?",
-            "Werkstudent সপ্তাহত কিমান ঘণ্টা কাম কৰিব পাৰে?",
+            "ভাৰতত UPI কেনেকৈ কাম কৰে?",
+            "বৰষুণ ভাৰতৰ বাবে কিয় গুৰুত্বপূৰ্ণ?",
             "Python-ত prime number function লিখক",
-            "Berlin sunset-ৰ ছবি বনাওক"],
+            "সূৰ্যোদয়ত তাজ মহলৰ ছবি বনাওক"],
     },
     "ur": {
         "greeting": "السلام علیکم! میں Documind-1B ہوں — میں "
@@ -444,10 +578,10 @@ _TEMPLATES: dict[str, dict] = {
                 "سکتا ہوں، تصاویر بنا سکتا ہوں اور بات کر "
                 "سکتا ہوں — اردو سمیت کئی زبانوں میں۔",
         "suggestions": [
-            "فرانس کا دارالحکومت کیا ہے؟",
-            "Werkstudent ہفتے میں کتنے گھنٹے کام کر سکتا ہے؟",
+            "بھارت میں UPI کیسے کام کرتا ہے؟",
+            "مانسون بھارت کے لیے کیوں اہم ہے؟",
             "Python میں prime number function لکھیں",
-            "Berlin sunset کی تصویر بنائیں"],
+            "طلوع آفتاب پر تاج محل کی تصویر بنائیں"],
     },
     "sa": {
         "greeting": "नमस्ते! अहं Documind-1B अस्मि — अहं "
@@ -461,10 +595,10 @@ _TEMPLATES: dict[str, dict] = {
                 "निर्मातुं, वार्तां कर्तुं च शक्नोमि — "
                 "संस्कृतेन सह अनेकासु भाषासु।",
         "suggestions": [
-            "फ्रांसदेशस्य राजधानी का?",
-            "Werkstudent सप्ताहे कति होराः कार्यं कर्तुं शक्नोति?",
+            "भारते UPI कथं कार्यं करोति?",
+            "वर्षाकालः भारताय किमर्थं महत्त्वपूर्णः?",
             "Python भाषायां prime number function लिखतु",
-            "Berlin सूर्यास्तस्य चित्रं निर्मातु"],
+            "सूर्योदये ताजमहलस्य चित्रं निर्मातु"],
     },
 }
 

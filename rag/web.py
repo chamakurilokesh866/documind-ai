@@ -12,7 +12,11 @@ API:
 - ``GET  /api/sources``          user library only (uploads; backend
                                   corpus/dataset inventory is never exposed)
 - ``POST /api/ask``              {question, model, top_k, source, session_id, history, images, chat_id?}
-- ``POST /api/ask/stream``       same body, SSE meta/delta/done events
+- ``POST /api/ask/stream``       same body, SSE meta/progress/delta/done
+                                  events (v11: progress stages with
+                                  percent; image queued/generating/
+                                  refining, research searching/reading/
+                                  writing, done at 100)
 
 v6 dashboard (cookie session ``documind_session``, HttpOnly,
 SameSite=Lax; authed mutations need header ``X-DocuMind-Request: 1``):
@@ -69,6 +73,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -91,6 +96,7 @@ from .answer import (
     extractive_answer,
     format_citations,
     general_messages,
+    online_answer,
     stream_chat_text,
 )
 from .db import (
@@ -114,7 +120,6 @@ from .imagegen import (
 )
 from .features import (
     cv_job_match,
-    detect_language,
     document_xray,
     exam_cards,
     export_markdown,
@@ -130,6 +135,7 @@ from .languages import (
     INDIAN_LANGUAGE_CODES,
     LANGUAGE_CODES,
     public_languages,
+    resolve_reply_language,
 )
 from .research import (
     RESEARCH_GENERAL_LABEL,
@@ -505,6 +511,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
+            "version": "v11",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -571,6 +578,14 @@ class RagWebApp:
                 "smart_suggestions": True,
                 "backend_sources_hidden": True,
                 "health_instant": True,
+                # v11 worldwide / India-first simple answers.
+                "version": "v11",
+                "worldwide": True,
+                "india_first": True,
+                "simple_mode": True,
+                "auto_language": True,
+                "image_progress": True,
+                "online_sources": perplexity_config() is not None,
                 "visionmind_engine": (
                     f'{img["provider"]}:'
                     f'{img["working_model"] or img["model"]}'
@@ -1281,13 +1296,13 @@ class RagWebApp:
                 "creative", "image"):
             route.intent = "research"
             route.wants_images = False
-        detected = detect_language(question)
-        if reply_language in LANGUAGE_CODES:
-            route.language = reply_language
-        elif detected != "en":
-            route.language = detected
+        # v11 auto-language: explicit mention in the prompt wins,
+        # then the picker (unless "auto"), then script/translit
+        # detection, else English.
+        route.language = resolve_reply_language(
+            question, reply_language)
         # VisionMind-1B manual mode is image-only: a plain
-        # description ("a cat in Berlin") is an image prompt;
+        # description ("the Taj Mahal at sunrise") is an image prompt;
         # questions/coding/chat redirect to the other agents.
         visionmind_redirect = False
         if model_id == VISIONMIND_ID and route.intent != "image_generate":
@@ -1476,7 +1491,7 @@ class RagWebApp:
             direct_answer = (
                 "I'm VisionMind-1B, I only generate images — "
                 "describe the picture you want (for example: "
-                "\"a cat in Berlin at sunset\"), or switch to "
+                "\"the Taj Mahal at sunrise\"), or switch to "
                 "Documind-1B for questions and CodeMind-1B for coding."
             )
         return {
@@ -1548,7 +1563,8 @@ class RagWebApp:
                 public.append({
                     "number": citation.get("number"),
                     "source": citation.get("source") or "Web source",
-                    "title": citation.get("title") or "Web source",
+                    "title": citation.get("title")
+                    or citation.get("heading") or "Web source",
                     "url": citation.get("url"),
                     "heading": "",
                     "kind": "web",
@@ -1578,8 +1594,12 @@ class RagWebApp:
         citations = self._public_citations(prep, data["citations"])
         # Research web citations join the citation list (numbered
         # after document citations) and travel separately too.
-        research_sources = prep.get("research_sources") or []
+        research_sources = prep.get("research_sources") \
+            or data.get("online_sources") or []
+        seen_urls = {c.get("url") for c in citations if c.get("url")}
         for item in research_sources:
+            if item.get("url") and item.get("url") in seen_urls:
+                continue
             citations.append({
                 "number": len(citations) + 1,
                 "source": item.get("source") or "Web source",
@@ -1591,7 +1611,8 @@ class RagWebApp:
         sources_used = []
         for label in data.get("sources_used") or []:
             clean = label if label in ("Sources checked",
-                                       "Your documents") \
+                                       "Your documents",
+                                       "Online sources") \
                 else "Sources checked"
             if clean not in sources_used:
                 sources_used.append(clean)
@@ -1749,6 +1770,7 @@ class RagWebApp:
             "decision_confidence": decision_confidence,
             "abstain_recommended": abstain_recommended,
             "research_sources": research_sources,
+            "online_sources": research_sources,
             "research_engine": prep.get("research_engine"),
             # v9: combined Trust Panel + personalization banner.
             "trust_panel": panel,
@@ -2237,7 +2259,8 @@ class RagWebApp:
             try:
                 result = call_perplexity(
                     question, prep["history"],
-                    context=prep.get("context"))
+                    context=prep.get("context"),
+                    language=prep.get("reply_language"))
                 prep["research_sources"] = result["citations"]
                 prep["research_engine"] = \
                     f"perplexity:{result['model']}"
@@ -2280,11 +2303,13 @@ class RagWebApp:
             try:
                 text = call_ai(config, general_messages(
                     question, prep["history"], intent,
-                    context or None))
+                    context or None,
+                    language=prep.get("reply_language")))
                 if looks_like_research_abstention(text):
                     text = call_ai(config, general_messages(
                         question, prep["history"],
-                        "research_general", prep.get("context")))
+                        "research_general", prep.get("context"),
+                        language=prep.get("reply_language")))
                     strong = False
             except AIError as exc:
                 ai_error = exc
@@ -2293,7 +2318,8 @@ class RagWebApp:
                 try:
                     text = call_ai(config, general_messages(
                         question, prep["history"],
-                        "research_general", prep.get("context")))
+                        "research_general", prep.get("context"),
+                        language=prep.get("reply_language")))
                     strong = False
                     ai_error = None
                 except AIError:
@@ -2342,25 +2368,51 @@ class RagWebApp:
             answer.ai_error_detail = perplexity_error.detail
         return answer
 
-    def ask(self, payload, user: dict | None = None) -> tuple[int, dict]:
-        """Validate and answer one /api/ask payload. Returns (status, body)."""
-        prep, error = self._prepare(payload, user)
-        if error:
-            return error
-        # Signed-in / chat / direct / image answers are personal or
-        # non-deterministic: never serve or store them in the cache.
-        cacheable = (
+    # -- v11 guest answer cache (10 minutes) ----------------------
+    _CACHE_TTL_SECONDS = 600
+    _CACHE_MODES = ("chat", "extractive", "general-ai")
+
+    def _cacheable(self, prep: dict) -> bool:
+        """Guest, history-free, non-personal answers only."""
+        return (
             not prep.get("history")
             and prep.get("user") is None and prep.get("chat_id") is None
             and prep.get("direct_answer") is None
             and prep["route"].intent not in ("image_generate", "research")
         )
+
+    def _cache_get(self, cache_key: str) -> dict | None:
+        with self._cache_lock:
+            hit = self._cache.get(cache_key)
+            if hit and time.time() - hit[0] < self._CACHE_TTL_SECONDS:
+                return json.loads(json.dumps(hit[1]))
+        return None
+
+    def _cache_put(self, cache_key: str, body: dict) -> None:
+        if body.get("mode") not in self._CACHE_MODES \
+                or body.get("ai_error"):
+            return
+        with self._cache_lock:
+            if len(self._cache) > 128:
+                self._cache.clear()
+            self._cache[cache_key] = (
+                time.time(), json.loads(json.dumps(body)))
+
+    def ask(self, payload, user: dict | None = None) -> tuple[int, dict]:
+        """Validate and answer one /api/ask payload. Returns (status, body)."""
+        prep, error = self._prepare(payload, user)
+        if error:
+            return error
+        # Signed-in / chat / direct / image / research answers are
+        # personal or non-deterministic: never cached.  Guest
+        # chat/extractive/general-ai answers cache for 10 minutes
+        # (v11: general-ai included, for speed).
+        cacheable = self._cacheable(prep)
         cache_key = self._cache_key(prep)
         if cacheable:
-            with self._cache_lock:
-                hit = self._cache.get(cache_key)
-                if hit and time.time() - hit[0] < 600:
-                    return 200, json.loads(json.dumps(hit[1]))
+            hit = self._cache_get(cache_key)
+            if hit is not None:
+                return 200, hit
         if prep.get("direct_answer") is not None:
             answer = self._direct_answer(prep)
             body = self._body_from_answer(prep, answer, [])
@@ -2423,25 +2475,22 @@ class RagWebApp:
         executor.shutdown(wait=False)
         body = self._body_from_answer(prep, answer, images)
         self._persist_chat(prep, body["answer"])
-        # Cache only deterministic answers (chat / extractive /
-        # honest abstention without an AI failure): AI answers are
-        # never cached, so a fixed provider is picked up immediately.
-        if cacheable and body["mode"] in ("chat", "extractive") \
-                and not body.get("ai_error"):
-            with self._cache_lock:
-                if len(self._cache) > 128:
-                    self._cache.clear()
-                self._cache[cache_key] = (time.time(), json.loads(json.dumps(body)))
+        if cacheable:
+            self._cache_put(cache_key, body)
         return 200, body
 
     def ask_stream(self, payload, user: dict | None = None):
-        """Yield SSE event dicts: meta, delta*, done (or error).
+        """Yield SSE events: meta, progress*, delta*, done (or error).
 
-        The meta event (route + intent) is sent immediately so the
-        UI can show what is happening before the first token.
+        Meta is first, then v11 progress events
+        {"stage", "label", "percent"}: searching/reading/writing
+        for answers, queued/generating/refining for image
+        generation (run in a thread, percent capped below 100
+        while waiting), searching/reading/writing for research,
+        and a final done progress at 100 before the done event.
         Greetings stream instantly, document answers stream AI
         tokens (extractive sentences on AI failure), and general
-        questions stream labelled AI general answers.
+        questions stream labelled AI/online answers.
         """
         prep, error = self._prepare(payload, user)
         if error:
@@ -2457,7 +2506,48 @@ class RagWebApp:
             "route": route.to_dict(),
             "intent": route.intent,
             "chat_id": prep.get("chat_id"),
+            "reply_language": prep.get("reply_language"),
         }}
+
+        def _progress(stage: str, label: str, percent: int) -> dict:
+            return {"event": "progress", "data": {
+                "stage": stage, "label": label,
+                "percent": max(0, min(100, int(percent)))}}
+
+        def _run_with_progress(fn, stages):
+            """Run fn in a thread, yielding honest progress stages.
+
+            Percent only reaches 100 in the final done progress;
+            while waiting it is capped at 90.
+            """
+            pool = ThreadPoolExecutor(max_workers=1)
+            future = pool.submit(fn)
+            index = 0
+            try:
+                while True:
+                    stage, label, percent = stages[
+                        min(index, len(stages) - 1)]
+                    yield _progress(stage, label, min(percent, 90))
+                    index += 1
+                    try:
+                        return future.result(timeout=0.35)
+                    except FuturesTimeout:
+                        continue
+            finally:
+                pool.shutdown(wait=False)
+
+        # v11 guest cache (10 min, incl. general-ai) for streams too.
+        cacheable = self._cacheable(prep)
+        cache_key = self._cache_key(prep)
+        if cacheable:
+            hit = self._cache_get(cache_key)
+            if hit is not None:
+                yield _progress("writing", "Writing answer", 90)
+                yield {"event": "delta",
+                       "data": {"text": hit.get("answer") or ""}}
+                yield _progress("done", "Done", 100)
+                yield {"event": "done", "data": hit}
+                return
         executor = ThreadPoolExecutor(max_workers=1)
         image_future = (
             executor.submit(search_images, prep["image_query"],
@@ -2474,16 +2564,35 @@ class RagWebApp:
 
         answer = None
         stream_images: list | None = None
+        if route.intent not in ("image_generate", "research") \
+                and (prep.get("direct_answer") is not None
+                     or route.intent in ("greeting", "thanks", "help",
+                                         "coding", "conversation",
+                                         "creative")
+                     or prep["agent_mode"] == CODEMIND_ID):
+            yield _progress("writing", "Writing answer", 40)
         if prep.get("direct_answer") is not None:
             answer = self._direct_answer(prep)
             stream_images = []
             yield {"event": "delta", "data": {"text": answer.text}}
         elif route.intent == "image_generate":
-            answer, stream_images = self._image_generate(prep)
+            answer, stream_images = yield from _run_with_progress(
+                lambda: self._image_generate(prep),
+                [("queued", "Queued", 5),
+                 ("generating", "Generating image", 35),
+                 ("generating", "Generating image", 55),
+                 ("refining", "Refining image", 75),
+                 ("refining", "Refining image", 90)])
             yield {"event": "delta", "data": {"text": answer.text}}
         elif route.intent == "research" and prep["agent_mode"] \
                 not in (CODEMIND_ID, VISIONMIND_ID):
-            answer = self._research_answer(prep)
+            answer = yield from _run_with_progress(
+                lambda: self._research_answer(prep),
+                [("searching", "Searching sources", 20),
+                 ("reading", "Reading sources", 45),
+                 ("reading", "Reading sources", 65),
+                 ("writing", "Writing answer", 85),
+                 ("writing", "Writing answer", 90)])
             yield {"event": "delta", "data": {
                 "text": answer.text.split("\n\nSources:")[0].strip()}}
         elif route.intent in ("greeting", "thanks", "help") and \
@@ -2515,6 +2624,7 @@ class RagWebApp:
                         general_messages(
                             prep["question"], prep["history"],
                             prompt_intent, prep.get("context"),
+                            language=prep.get("reply_language"),
                         ),
                     ):
                         streamed += piece
@@ -2556,6 +2666,7 @@ class RagWebApp:
                     "text": answer.text.split("\n\nSources:")[0].strip(),
                 }}
         else:
+            yield _progress("searching", "Searching sources", 15)
             self._widen_if_needed(prep)
             retriever = prep["retriever"]
             results = retriever.search(
@@ -2565,8 +2676,33 @@ class RagWebApp:
             )
             confidence = confidence_score(prep["retrieval_query"], results)
             config = env_llm_config()
+            yield _progress("reading", "Reading sources", 45)
             if not results or confidence < prep["threshold"]:
-                if config is not None and not route.document_only:
+                # v11: weak local sources + not own-document ->
+                # online sources first (Perplexity), then general
+                # AI streaming, then honest abstention.
+                if not route.document_only \
+                        and perplexity_config() is not None:
+                    online = yield from _run_with_progress(
+                        lambda: online_answer(
+                            prep["question"], route, prep["history"],
+                            context=prep.get("context"),
+                            results=results, confidence=confidence),
+                        [("searching", "Searching online sources", 55),
+                         ("reading", "Reading online sources", 70),
+                         ("writing", "Writing answer", 85),
+                         ("writing", "Writing answer", 90)])
+                    if online is not None:
+                        answer = online
+                        prep["research_sources"] = \
+                            online.online_sources
+                        prep["research_engine"] = "perplexity"
+                        yield {"event": "delta", "data": {
+                            "text": answer.text.split(
+                                "\n\nSources:")[0].strip()}}
+                if answer is None and config is not None \
+                        and not route.document_only:
+                    yield _progress("writing", "Writing answer", 70)
                     streamed = ""
                     ai_error = None
                     ai_error_detail = None
@@ -2575,7 +2711,8 @@ class RagWebApp:
                             config,
                             general_messages(
                                 prep["question"], prep["history"],
-                                context=prep.get("context")),
+                                context=prep.get("context"),
+                                language=prep.get("reply_language")),
                         ):
                             streamed += piece
                             yield {"event": "delta", "data": {"text": piece}}
@@ -2604,7 +2741,8 @@ class RagWebApp:
                             route=route.to_dict(),
                         )
                         yield from _sentence_deltas(answer.text)
-                else:
+                elif answer is None:
+                    yield _progress("writing", "Writing answer", 70)
                     # Reuse answer_question for the honest-abstain /
                     # CV-upload guidance wording (no AI call happens
                     # on this path: document-only or no AI configured).
@@ -2625,10 +2763,12 @@ class RagWebApp:
                 streamed = ""
                 ai_error = None
                 ai_error_detail = None
+                yield _progress("writing", "Writing answer", 70)
                 if config is not None:
                     from .answer import SYSTEM_PROMPT, _grounded_prompt
                     prompt, _cites = _grounded_prompt(
-                        prep["question"], results, prep.get("context"))
+                        prep["question"], results, prep.get("context"),
+                        language=prep.get("reply_language"))
                     try:
                         for piece in stream_chat_text(config, [
                             {"role": "system", "content": SYSTEM_PROMPT},
@@ -2694,12 +2834,15 @@ class RagWebApp:
         answer.auto_switched = prep["auto_switched"]
         body = self._body_from_answer(prep, answer, images)
         self._persist_chat(prep, body["answer"])
+        if cacheable:
+            self._cache_put(cache_key, body)
+        yield _progress("done", "Done", 100)
         yield {"event": "done", "data": body}
 
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/10.0"
+        server_version = "DocuMindAI/11.0"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name

@@ -1,5 +1,11 @@
 """Embedded single-page app UI for DocuMind AI (Documind-1B).
 
+v11: minimal ChatGPT-style composer (attach, model, mic, send only;
+all other controls live in Settings > More tools), image-generation
+placeholder with progress, India + world defaults, reply language
+auto-detected from the prompt (English by default), and
+Perplexity-style source cards.
+
 v8: backend datasets hidden (Library = user documents only),
 ResearchMind-1B research agent, Decider Decision confidence,
 smart follow-up suggestions and a VS Code-style code interface.
@@ -35,8 +41,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DocuMind AI — Documind-1B bilingual document assistant</title>
-<meta name="description" content="Ask in English or German. Upload your CV or PDF and get grounded guidance with citations. AI answers are configured on the server; no key is asked in the browser.">
+<title>DocuMind AI — answers, documents, code and images</title>
+<meta name="description" content="Ask anything in your language — English by default, Hindi, Telugu and more. Upload a document for cited answers, write code, research topics and generate images. Made for India and the world.">
 <style>
 :root{
   --bg:#17171f;--bg2:#1e1e28;--panel:rgba(42,42,56,.85);--panel2:rgba(52,52,70,.6);
@@ -724,6 +730,34 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* ---------- v11 minimal composer, image placeholder, source cards ---------- */
+#more-tools-card .toolbar{flex-wrap:wrap;margin:10px 0 4px}
+#more-tools-card .composer-chips{flex-wrap:wrap;overflow:visible;justify-content:flex-start;margin-top:12px}
+#more-tools-card .auto-toggle{margin-top:6px}
+.bot-status{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:2px 0 8px}
+.bot-status::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--purple);flex:0 0 auto;animation:blink 1.1s infinite}
+.image-placeholder{max-width:520px;border:1px solid var(--line);border-radius:16px;overflow:hidden;margin:4px 0 10px;background:rgba(255,255,255,.03)}
+.image-placeholder .ip-shimmer{height:190px;background:linear-gradient(110deg,rgba(167,139,250,.10) 30%,rgba(167,139,250,.38) 50%,rgba(56,189,248,.14) 70%);background-size:220% 100%;animation:ip-shimmer 1.6s linear infinite;display:grid;place-items:center;color:var(--muted);font-size:13px}
+@keyframes ip-shimmer{from{background-position:180% 0}to{background-position:-40% 0}}
+.image-placeholder .ip-body{padding:12px 14px 13px}
+.image-placeholder .ip-title{font-weight:650;font-size:14px}
+.image-placeholder .ip-prompt{color:var(--muted);font-size:12.5px;line-height:1.45;margin-top:3px;word-break:break-word}
+.image-placeholder .ip-track{height:6px;border-radius:99px;background:rgba(255,255,255,.10);overflow:hidden;margin-top:11px}
+.image-placeholder .ip-fill{height:100%;width:4%;border-radius:99px;background:linear-gradient(90deg,var(--purple),#38bdf8);transition:width .45s ease}
+.image-placeholder .ip-row{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);margin-top:7px}
+.source-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:8px;margin-top:9px}
+.source-card{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.03);min-width:0}
+.source-card:hover{border-color:rgba(255,255,255,.28)}
+.source-num{flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(167,139,250,.18);color:#d6c6ff;font-size:11.5px;font-weight:750}
+.source-main{flex:1;min-width:0}
+.source-title{font-size:13px;font-weight:650;line-height:1.4;word-break:break-word}
+.source-domain{font-size:11.5px;color:var(--muted);margin-top:2px;word-break:break-word}
+.source-open{font-size:12px;font-weight:650;display:inline-block;margin-top:5px}
+body.light .source-num{color:#6d28d9}
+@media(max-width:860px){#mic-btn{display:grid}}
+@media(max-width:480px){.composer-row{flex-wrap:nowrap}.composer-spacer{display:block}.model-pill{max-width:40vw}}
+@media(prefers-reduced-motion:reduce){.image-placeholder .ip-shimmer,.bot-status::before{animation:none!important}}
 </style>
 </head>
 <body>
@@ -743,7 +777,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
       <div class="logo-mark" aria-hidden="true"></div>
       <div>
         <h1>Documind <span>AI</span></h1>
-        <p>Think · Analyze · Create<br>English · Deutsch · with citations.</p>
+        <p>Think · Analyze · Create<br>English · हिन्दी · తెలుగు · world languages · with citations.</p>
       </div>
     </div>
 
@@ -792,12 +826,12 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         <h3>Prompt Templates</h3>
         <button class="template-btn" type="button" data-template="cv-summary"
           aria-label="Template: CV summary">CV summary<small>Summarise my uploaded CV</small></button>
-        <button class="template-btn" type="button" data-template="job-match"
-          aria-label="Template: job match">Job match<small>Match my CV to a job description</small></button>
+        <button class="template-btn" type="button" data-template="resume-improve"
+          aria-label="Template: improve my resume">Improve my resume<small>Stronger bullets, skills and summary</small></button>
         <button class="template-btn" type="button" data-template="explain"
           aria-label="Template: explain simply">Explain simply<small>Explain a topic like I'm new to it</small></button>
-        <button class="template-btn" type="button" data-template="german"
-          aria-label="Template: German translation">German translation<small>Translate and explain a German word</small></button>
+        <button class="template-btn" type="button" data-template="translate"
+          aria-label="Template: translate any language">Translate any language<small>Translate and explain, any language</small></button>
         <button class="template-btn" type="button" data-template="debug-code"
           aria-label="Template: debug my code">Debug my code<small>Find and fix the bug (CodeMind-1B)</small></button>
         <button class="template-btn" type="button" data-template="explain-code"
@@ -807,7 +841,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         <button class="template-btn" type="button" data-template="python-function"
           aria-label="Template: Python function">Python function<small>Write a function that…</small></button>
         <button class="template-btn" type="button" data-template="interview"
-          aria-label="Template: interview prep">Interview prep<small>Practice questions for Werkstudent roles</small></button>
+          aria-label="Template: interview prep">Interview prep<small>Practice questions for any role</small></button>
       </div>
       <button class="nav-btn" id="nav-discover" type="button" aria-expanded="false"
         title="Discover — explore world topics"
@@ -816,18 +850,18 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         <span class="kbd" aria-hidden="true">⌘D</span></button>
       <div class="side-panel" id="panel-discover" hidden>
         <h3>Discover</h3>
-        <button class="discover-btn" type="button" data-discover="geography"
-          aria-label="Discover geography">🌍 Geography<small>Capitals, rivers, countries</small></button>
+        <button class="discover-btn" type="button" data-discover="world"
+          aria-label="Discover the world">🌍 World<small>Countries, capitals, history, culture</small></button>
         <button class="discover-btn" type="button" data-discover="science"
           aria-label="Discover science">🔬 Science<small>Space, physics, how things work</small></button>
         <button class="discover-btn" type="button" data-discover="history"
           aria-label="Discover history">🏛 History<small>Empires, inventions, turning points</small></button>
-        <button class="discover-btn" type="button" data-discover="berlin"
-          aria-label="Discover Berlin life">🐻 Berlin life<small>Anmeldung, transport, Werkstudent rules</small></button>
+        <button class="discover-btn" type="button" data-discover="india"
+          aria-label="Discover India">🇮🇳 India<small>States, festivals, ISRO, everyday life</small></button>
         <button class="discover-btn" type="button" data-discover="careers"
-          aria-label="Discover careers">💼 Careers<small>CVs, interviews, job skills</small></button>
+          aria-label="Discover careers">💼 Careers<small>Resumes, interviews, skills</small></button>
         <button class="discover-btn" type="button" data-discover="money"
-          aria-label="Discover money and taxes">💶 Money<small>Salary, tax and insurance in Germany</small></button>
+          aria-label="Discover money in India">₹ Money · India<small>UPI, savings, income-tax basics</small></button>
       </div>
       <button class="nav-btn" id="nav-settings" type="button" aria-expanded="false"
         title="Settings — language, images, documents"
@@ -889,8 +923,8 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
           title="List the skills and tools in your uploaded CV"
           aria-label="Skills in my CV">Skills in my CV<small>Tools, languages and technologies listed</small></button>
         <button type="button" data-cv="improve" disabled
-          title="Improve your CV for Werkstudent (working student) roles in Berlin"
-          aria-label="Improve my CV for Werkstudent roles">Improve my CV for Werkstudent roles<small>Keywords and gaps vs. Berlin job guidance</small></button>
+          title="Improve your CV or resume"
+          aria-label="Improve my CV">Improve my CV<small>Stronger summary, bullets and skills</small></button>
       </div>
       <label class="f" for="jd">Job description (for matching)</label>
       <textarea id="jd" placeholder="Paste a job description here, then match it against your CV…"></textarea>
@@ -951,7 +985,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         title="Sign in to sync chats, documents and memory"
         aria-label="Sign in">Sign in</button>
     </div>
-    <p class="footnote">Built by Lokesh Chamakuri · Builder · Berlin.<br>
+    <p class="footnote">Built by Lokesh Chamakuri · For India and the world.<br>
       Documind-1B is our retrieval + server AI engine.
       Answers cite their sources and say so when the documents do not
       contain the answer, instead of guessing.</p>
@@ -993,9 +1027,9 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
           <div class="hero">
             <div class="hero-orb" aria-hidden="true"></div>
             <h2 id="hero-title">Welcome to Documind AI</h2>
-            <p>How can I help? Ask your documents and the world in English
-              or German — grounded answers with citations, code with
-              CodeMind-1B, and images when you want them.</p>
+            <p>How can I help? Ask anything in your language — English by
+              default, Hindi, Telugu and more. Cited document answers,
+              code, research and images, for India and the world.</p>
           </div>
           <div class="feature-grid">
             <button class="card-btn" type="button" data-feature="analyze"
@@ -1122,24 +1156,24 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
           composer or asks straight away.</p>
         <div class="feature-grid" id="templates-grid">
           <button class="card-btn" type="button" data-template="cv-summary" aria-label="Template: CV summary"><strong>CV summary</strong><small>Summarise my uploaded CV</small></button>
-          <button class="card-btn" type="button" data-template="job-match" aria-label="Template: job match"><strong>Job match</strong><small>Match my CV to a job description</small></button>
+          <button class="card-btn" type="button" data-template="resume-improve" aria-label="Template: improve my resume"><strong>Improve my resume</strong><small>Stronger bullets, skills and summary</small></button>
           <button class="card-btn" type="button" data-template="explain" aria-label="Template: explain simply"><strong>Explain simply</strong><small>Explain a topic like I'm new to it</small></button>
-          <button class="card-btn" type="button" data-template="german" aria-label="Template: German translation"><strong>German translation</strong><small>Translate and explain a German word</small></button>
+          <button class="card-btn" type="button" data-template="translate" aria-label="Template: translate any language"><strong>Translate any language</strong><small>Translate and explain, any language</small></button>
           <button class="card-btn" type="button" data-template="debug-code" aria-label="Template: debug my code"><strong>Debug my code</strong><small>Find and fix the bug (CodeMind-1B)</small></button>
           <button class="card-btn" type="button" data-template="explain-code" aria-label="Template: explain code"><strong>Explain code</strong><small>What does this code do?</small></button>
           <button class="card-btn" type="button" data-template="sql-query" aria-label="Template: SQL query"><strong>SQL query</strong><small>Write a query for my table</small></button>
           <button class="card-btn" type="button" data-template="python-function" aria-label="Template: Python function"><strong>Python function</strong><small>Write a function that…</small></button>
-          <button class="card-btn" type="button" data-template="interview" aria-label="Template: interview prep"><strong>Interview prep</strong><small>Practice questions for Werkstudent roles</small></button>
+          <button class="card-btn" type="button" data-template="interview" aria-label="Template: interview prep"><strong>Interview prep</strong><small>Practice questions for any role</small></button>
         </div>
         <h2 class="view-title" style="margin-top:22px">Discover</h2>
         <p class="view-sub">Explore world topics with one click.</p>
         <div class="feature-grid">
-          <button class="card-btn" type="button" data-discover="geography" aria-label="Discover geography"><strong>🌍 Geography</strong><small>Capitals, rivers, countries</small></button>
+          <button class="card-btn" type="button" data-discover="world" aria-label="Discover the world"><strong>🌍 World</strong><small>Countries, capitals, history, culture</small></button>
           <button class="card-btn" type="button" data-discover="science" aria-label="Discover science"><strong>🔬 Science</strong><small>Space, physics, how things work</small></button>
           <button class="card-btn" type="button" data-discover="history" aria-label="Discover history"><strong>🏛 History</strong><small>Empires, inventions, turning points</small></button>
-          <button class="card-btn" type="button" data-discover="berlin" aria-label="Discover Berlin life"><strong>🐻 Berlin life</strong><small>Anmeldung, transport, Werkstudent rules</small></button>
-          <button class="card-btn" type="button" data-discover="careers" aria-label="Discover careers"><strong>💼 Careers</strong><small>CVs, interviews, job skills</small></button>
-          <button class="card-btn" type="button" data-discover="money" aria-label="Discover money and taxes"><strong>💶 Money</strong><small>Salary, tax and insurance in Germany</small></button>
+          <button class="card-btn" type="button" data-discover="india" aria-label="Discover India"><strong>🇮🇳 India</strong><small>States, festivals, ISRO, everyday life</small></button>
+          <button class="card-btn" type="button" data-discover="careers" aria-label="Discover careers"><strong>💼 Careers</strong><small>Resumes, interviews, skills</small></button>
+          <button class="card-btn" type="button" data-discover="money" aria-label="Discover money in India"><strong>₹ Money · India</strong><small>UPI, savings, income-tax basics</small></button>
         </div>
       </div>
     </section>
@@ -1274,7 +1308,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
             <div class="list-rows" id="memory-list"></div>
             <div class="memory-add">
               <input type="text" id="memory-input" maxlength="500"
-                placeholder="e.g. I am a Werkstudent in Berlin"
+                placeholder="e.g. I live in Hyderabad and prefer Telugu replies"
                 title="A fact to remember" aria-label="New memory fact">
               <button class="btn small" id="memory-add-btn" type="button"
                 title="Save this fact to memory" aria-label="Add memory">Add</button>
@@ -1295,9 +1329,8 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
             </label>
             <label class="f" for="reply-language">Reply language</label>
             <select id="reply-language" aria-label="Reply language">
-              <option value="auto">Auto (detect my language)</option>
+              <option value="auto" selected>Auto (detect my language)</option>
               <option value="en">English</option>
-              <option value="de">Deutsch (German)</option>
               <option value="hi">हिन्दी (Hindi)</option>
               <option value="te">తెలుగు (Telugu)</option>
               <option value="ta">தமிழ் (Tamil)</option>
@@ -1311,16 +1344,92 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
               <option value="as">অসমীয়া (Assamese)</option>
               <option value="ur">اردو (Urdu)</option>
               <option value="sa">संस्कृतम् (Sanskrit)</option>
+              <option value="de">Deutsch (German)</option>
             </select>
-            <p class="helper">English, German + Indian languages.
-              Telugu-first: choose తెలుగు and every reply, voice
-              and suggestion follows it.</p>
+            <p class="helper">Auto: replies in your prompt language, English by default. Mention a language in your prompt to switch.</p>
             <div class="row">
               <button class="btn small" id="account-auth-btn" type="button"
                 title="Sign in or create an account" aria-label="Sign in from settings">Sign in</button>
             </div>
             <p class="helper" style="margin-top:10px">Free Plan · Pro coming soon.
               No API key is asked for in this browser; AI is configured on the server.</p>
+          </div>
+          <div class="dash-card" id="more-tools-card">
+            <h3>More tools</h3>
+            <p class="helper">Everything optional lives here, so the message box stays simple: attach, model, mic and send.</p>
+            <label class="auto-toggle" title="Auto switch agents per message — coding to CodeMind-1B, images to VisionMind-1B, research to ResearchMind-1B; off: locked">
+              <span id="auto-label">Auto</span>
+              <span class="switch switch-small">
+                <input type="checkbox" id="auto-toggle" checked aria-labelledby="auto-label"
+                  aria-label="Auto switch agents">
+                <span class="track" aria-hidden="true"></span>
+              </span>
+            </label>
+        <div class="toolbar" aria-label="Answer settings">
+          <span class="tool">
+            <span id="images-label">Images</span>
+            <span class="switch">
+              <input type="checkbox" id="images" checked aria-labelledby="images-label"
+                title="Images on/off — include credited pictures in answers when relevant">
+              <span class="track" aria-hidden="true"></span>
+            </span>
+            <span id="images-state">on</span>
+          </span>
+          <label class="tool" for="source">
+            <span>Documents</span>
+            <select id="source" title="Limit answers to your documents, or search everything"
+              aria-label="Source filter — which documents to search">
+              <option value="">Auto — everything</option>
+            </select>
+          </label>
+          <span class="tool">
+            <span id="lang-label">Language</span>
+            <span class="lang" role="group" aria-labelledby="lang-label">
+              <button type="button" id="lang-en" aria-pressed="true"
+                title="Answer language: English" aria-label="Language English">EN</button>
+              <button type="button" id="lang-de" aria-pressed="false"
+                title="Antwortsprache: Deutsch" aria-label="Language German, Deutsch">DE</button>
+            </span>
+            <select id="reply-language-quick" class="lang-select"
+              aria-label="Reply language, Indian languages"
+              title="Reply language — Auto replies in your prompt language, English by default">
+              <option value="auto" selected>🌐 Auto</option>
+              <option value="en">English</option>
+              <option value="hi">हिन्दी</option><option value="te">తెలుగు</option>
+              <option value="ta">தமிழ்</option><option value="kn">ಕನ್ನಡ</option>
+              <option value="ml">മലയാളം</option><option value="mr">मराठी</option>
+              <option value="bn">বাংলা</option><option value="gu">ગુજરાતી</option>
+              <option value="pa">ਪੰਜਾਬੀ</option><option value="or">ଓଡ଼ିଆ</option>
+              <option value="as">অসমীয়া</option><option value="ur">اردو</option>
+              <option value="sa">संस्कृतम्</option><option value="de">Deutsch</option>
+            </select>
+          </span>
+        </div>
+        <div class="composer-chips" aria-label="Composer tools">
+          <button class="chip" type="button" id="chip-attach"
+            title="Attach a file — CV, PDF, DOCX or image for OCR"
+            aria-label="Attach File">📎 Attach File</button>
+          <button class="chip" type="button" id="chip-web" aria-pressed="true"
+            title="Images — include credited pictures in answers"
+            aria-label="Images toggle">🖼 Images</button>
+          <button class="chip" type="button" id="chip-code" aria-pressed="false"
+            title="Code Mode — lock to CodeMind-1B coding agent"
+            aria-label="Code Mode toggle">⌨ Code Mode</button>
+          <button class="chip" type="button" id="chip-voice"
+            title="Voice input (browser speech recognition)" aria-label="Voice Input">🎙 Voice</button>
+          <button class="chip" type="button" id="chip-research" aria-pressed="false"
+            title="Research Mode — lock to ResearchMind-1B evidence reports"
+            aria-label="Research Mode toggle">🔎 Research</button>
+          <button class="chip" type="button" id="chip-team" aria-pressed="false"
+            title="Agent Team — all agents collaborate on your next message"
+            aria-label="Agent Team toggle">🤝 Agent Team</button>
+          <button class="chip" type="button" id="chip-compare" aria-pressed="false"
+            title="Compare — Documind vs ResearchMind side by side"
+            aria-label="Compare agents toggle">⚖ Compare</button>
+          <button class="chip" type="button" id="chip-image"
+            title="Generate an image with VisionMind-1B — prefixes your prompt"
+            aria-label="Generate Image">🖼 Generate Image</button>
+        </div>
           </div>
           <div class="dash-card" id="answers-slot"></div>
           <div class="dash-card" id="ai-slot"></div>
@@ -1333,23 +1442,23 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         <div class="empty" id="empty">
           <div class="logo-mark" aria-hidden="true"></div>
           <h2>How can I help?</h2>
-          <p>Ask about the world, Berlin life, science, jobs and careers,
-             upload your CV, write code with CodeMind-1B, or just chat.
-             Document answers are grounded, with citations.</p>
+          <p>Ask about India and the world, science, money and everyday
+             life, upload a document, write code, generate an image, or
+             just chat — in your language, English by default.</p>
           <div class="cards">
             <button class="card-btn" type="button" data-action="world"
               title="Ask about the world — fills in an example question"
               aria-label="Ask about the world">
               <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg></span>
               <strong>Ask about the world</strong>
-              <small>History, science, Berlin life, careers…</small>
+              <small>India, the world, science, history…</small>
             </button>
             <button class="card-btn" type="button" data-action="cv"
-              title="Upload your CV for summary, skills and job-match guidance"
+              title="Upload your CV for a summary, skills and improvements"
               aria-label="Upload your CV">
               <span class="ci" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></span>
               <strong>Upload your CV</strong>
-              <small>Summary, skills and job-match guidance</small>
+              <small>Summary, skills and how to improve it</small>
             </button>
             <button class="card-btn" type="button" data-action="pdf"
               title="Upload a PDF and get a summary of it"
@@ -1380,7 +1489,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
               <small>Pictures with source &amp; licence attribution</small>
             </button>
           </div>
-          <p class="chips-label">Try an example · English / Deutsch</p>
+          <p class="chips-label">Try an example</p>
           <div class="chips" id="chips"></div>
         </div>
       </div>
@@ -1391,51 +1500,11 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         <p class="status" id="composer-status" aria-live="polite"></p>
         <div class="progress" id="progress" role="progressbar" aria-label="Upload or OCR progress"
           aria-valuemin="0" aria-valuemax="100"><div id="progress-fill"></div></div>
-        <div class="toolbar" aria-label="Answer settings">
-          <span class="tool">
-            <span id="images-label">Images</span>
-            <span class="switch">
-              <input type="checkbox" id="images" checked aria-labelledby="images-label"
-                title="Images on/off — include credited pictures in answers when relevant">
-              <span class="track" aria-hidden="true"></span>
-            </span>
-            <span id="images-state">on</span>
-          </span>
-          <label class="tool" for="source">
-            <span>Documents</span>
-            <select id="source" title="Limit answers to your documents, or search everything"
-              aria-label="Source filter — which documents to search">
-              <option value="">Auto — everything</option>
-            </select>
-          </label>
-          <span class="tool">
-            <span id="lang-label">Language</span>
-            <span class="lang" role="group" aria-labelledby="lang-label">
-              <button type="button" id="lang-en" aria-pressed="true"
-                title="Answer language: English" aria-label="Language English">EN</button>
-              <button type="button" id="lang-de" aria-pressed="false"
-                title="Antwortsprache: Deutsch" aria-label="Language German, Deutsch">DE</button>
-            </span>
-            <select id="reply-language-quick" class="lang-select"
-              aria-label="Reply language, Indian languages"
-              title="Reply language — English, German, Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Assamese, Urdu, Sanskrit">
-              <option value="auto">🌐 Auto</option>
-              <option value="en">English</option><option value="de">Deutsch</option>
-              <option value="hi">हिन्दी</option><option value="te">తెలుగు</option>
-              <option value="ta">தமிழ்</option><option value="kn">ಕನ್ನಡ</option>
-              <option value="ml">മലയാളം</option><option value="mr">मराठी</option>
-              <option value="bn">বাংলা</option><option value="gu">ગુજરાતી</option>
-              <option value="pa">ਪੰਜਾਬੀ</option><option value="or">ଓଡ଼ିଆ</option>
-              <option value="as">অসমীয়া</option><option value="ur">اردو</option>
-              <option value="sa">संस्कृतम्</option>
-            </select>
-          </span>
-        </div>
         <form id="form" onsubmit="return false">
           <div class="composer-box">
             <textarea id="q" rows="1" maxlength="8000" autocomplete="off"
               placeholder="Message Documind-1B…"
-              title="Type your question in English or German"
+              title="Type in any language — replies follow your prompt, English by default"
               aria-label="Message Documind-1B"></textarea>
             <div class="composer-row">
             <button class="icon-btn" id="attach-btn" type="button" aria-haspopup="menu" aria-expanded="false"
@@ -1457,7 +1526,7 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
                 <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg></span>
                 <span>
                   <span class="mi-title">Upload image for OCR</span>
-                  <span class="mi-sub">Photo or scan · text is read in your browser (EN + DE)</span>
+                  <span class="mi-sub">Photo or scan · text is read in your browser</span>
                 </span>
               </button>
               <button class="menu-item" type="button" role="menuitem" data-attach="jd"
@@ -1561,22 +1630,9 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
             </div>
             </div>
             <div class="composer-spacer" aria-hidden="true"></div>
-            <label class="auto-toggle" title="Auto switch agents per message — coding to CodeMind-1B, images to VisionMind-1B, research to ResearchMind-1B; off: locked">
-              <span id="auto-label">Auto</span>
-              <span class="switch switch-small">
-                <input type="checkbox" id="auto-toggle" checked aria-labelledby="auto-label"
-                  aria-label="Auto switch agents">
-                <span class="track" aria-hidden="true"></span>
-              </span>
-            </label>
             <button class="icon-btn" id="mic-btn" type="button"
               title="Voice input (browser speech recognition)" aria-label="Voice input">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-            </button>
-            <button class="icon-btn" id="settings-gear" type="button"
-              title="Settings — language, images, documents"
-              aria-label="Open settings">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
             </button>
             <button id="send-btn" type="submit"
               title="Send message (Enter)" aria-label="Send message">
@@ -1588,31 +1644,6 @@ body.light .menu-btn{background:rgba(30,20,60,.06)}
         <input type="file" id="file" hidden
           accept=".pdf,.docx,.txt,.md,.csv,.json,.jsonl,.png,.jpg,.jpeg,.webp">
 
-        <div class="composer-chips" aria-label="Composer tools">
-          <button class="chip" type="button" id="chip-attach"
-            title="Attach a file — CV, PDF, DOCX or image for OCR"
-            aria-label="Attach File">📎 Attach File</button>
-          <button class="chip" type="button" id="chip-web" aria-pressed="true"
-            title="Images — include credited pictures in answers"
-            aria-label="Images toggle">🖼 Images</button>
-          <button class="chip" type="button" id="chip-code" aria-pressed="false"
-            title="Code Mode — lock to CodeMind-1B coding agent"
-            aria-label="Code Mode toggle">⌨ Code Mode</button>
-          <button class="chip" type="button" id="chip-voice"
-            title="Voice input (browser speech recognition)" aria-label="Voice Input">🎙 Voice</button>
-          <button class="chip" type="button" id="chip-research" aria-pressed="false"
-            title="Research Mode — lock to ResearchMind-1B evidence reports"
-            aria-label="Research Mode toggle">🔎 Research</button>
-          <button class="chip" type="button" id="chip-team" aria-pressed="false"
-            title="Agent Team — all agents collaborate on your next message"
-            aria-label="Agent Team toggle">🤝 Agent Team</button>
-          <button class="chip" type="button" id="chip-compare" aria-pressed="false"
-            title="Compare — Documind vs ResearchMind side by side"
-            aria-label="Compare agents toggle">⚖ Compare</button>
-          <button class="chip" type="button" id="chip-image"
-            title="Generate an image with VisionMind-1B — prefixes your prompt"
-            aria-label="Generate Image">🖼 Generate Image</button>
-        </div>
         <p class="hint">Documind-1B can make mistakes. Document answers
           cite sources; check important info. · Enter to send ·
           Shift+Enter for a new line ·
@@ -1728,16 +1759,12 @@ const AGENT_UI = {
 };
 function agentPlaceholder() {
   if (!autoSwitch && selectedAgent === "codemind-1b")
-    return lang === "de" ? "CodeMind-1B zum Coden fragen…"
-                         : "Ask CodeMind-1B to code...";
+    return "Ask CodeMind-1B to code...";
   if (!autoSwitch && selectedAgent === "visionmind-1b")
-    return lang === "de" ? "VisionMind-1B: Bild beschreiben…"
-                         : "Describe an image for VisionMind-1B...";
+    return "Describe an image for VisionMind-1B...";
   if (!autoSwitch && selectedAgent === "researchmind-1b")
-    return lang === "de" ? "ResearchMind-1B: Thema recherchieren…"
-                         : "Ask ResearchMind-1B to investigate...";
-  return lang === "de" ? "Nachricht an Documind-1B…"
-                       : "Message Documind-1B…";
+    return "Ask ResearchMind-1B to investigate...";
+  return "Message Documind-1B…";
 }
 function applyAgentMode() {
   agentMode = autoSwitch ? "auto" : selectedAgent;
@@ -1812,8 +1839,8 @@ function applyLang() {
   if (_sld) _sld.setAttribute("aria-pressed", String(lang === "de"));
   localStorage.setItem("documind_lang", lang);
 }
-$("lang-en").addEventListener("click", () => { lang = "en"; applyLang(); q.focus(); });
-$("lang-de").addEventListener("click", () => { lang = "de"; applyLang(); q.focus(); });
+$("lang-en").addEventListener("click", () => { lang = "en"; applyLang(); });
+$("lang-de").addEventListener("click", () => { lang = "de"; applyLang(); });
 applyLang();
 
 /* ---------- menus (model selector + attach) ---------- */
@@ -1862,7 +1889,6 @@ applyAgentMode();
 $("auto-toggle").addEventListener("change", e => {
   autoSwitch = e.target.checked;
   applyAgentMode();
-  q.focus();
 });
 
 /* ---------- mobile sidebar ---------- */
@@ -2407,15 +2433,15 @@ $("new-chat").addEventListener("click", () => {
   q.focus();
 });
 
-/* ---------- example chips (EN/DE) + suggestion cards ---------- */
+/* ---------- example chips + suggestion cards ---------- */
 const EXAMPLES = [
-  "What is the capital of France and when was the Eiffel Tower built?",
-  "Wie funktioniert der Nahverkehr in Berlin mit U-Bahn und S-Bahn?",
-  "How many hours per week can a Werkstudent work during the semester?",
+  "What is the capital of India and when was the Taj Mahal built?",
+  "How does UPI work, and is it safe for everyday payments?",
   "Explain how photosynthesis and the water cycle work",
-  "What does Bewerbung mean in English?",
-  "Welche Skills braucht ein Working Student Data Analyst?",
-  "Show me pictures of Berlin and the Brandenburg Gate",
+  "Tell me about ISRO and the Chandrayaan missions",
+  "Translate 'thank you very much' into Hindi and Telugu",
+  "Explain income tax basics in India in simple words",
+  "Generate an image of the Taj Mahal at sunrise",
   "Write a Python function to check for prime numbers",
   "Tell me a joke and let's just chat"
 ];
@@ -2440,26 +2466,18 @@ document.querySelectorAll("[data-action]").forEach(card => {
   card.addEventListener("click", () => {
     const action = card.dataset.action;
     if (action === "world") {
-      fillComposer(lang === "de"
-        ? "Was ist die Hauptstadt von Frankreich und wann wurde der Eiffelturm gebaut?"
-        : "What is the capital of France and when was the Eiffel Tower built?");
+      fillComposer("What is the capital of India and when was the Taj Mahal built?");
     } else if (action === "cv") {
       pickFile(ACCEPT_DOC);
     } else if (action === "pdf") {
       pickFile(".pdf", "summarise");
     } else if (action === "code") {
-      fillComposer(lang === "de"
-        ? "Schreib eine Python-Funktion, die "
-        : "Write a Python function that ");
+      fillComposer("Write a Python function that ");
     } else if (action === "chat") {
-      fillComposer(lang === "de"
-        ? "Erzähl einen Witz und lass uns reden"
-        : "Tell me a joke and let's just chat");
+      fillComposer("Tell me a joke and let's just chat");
     } else if (action === "images") {
       if (!$("images").disabled) { $("images").checked = true; syncImagesState(); }
-      fillComposer(lang === "de"
-        ? "Zeig mir Bilder von Berlin und dem Brandenburger Tor"
-        : "Show me pictures of Berlin and the Brandenburg Gate");
+      fillComposer("Show me pictures of the Taj Mahal and Hampi");
     }
   });
 });
@@ -2707,6 +2725,103 @@ function botShell(markdownText) {
   box.appendChild(col);
   return { box: box, col: col, bodyEl: bodyEl };
 }
+
+/* ---------- v11 image placeholder + progress status ---------- */
+const IMAGE_GEN_RE = /\b(generate|create|draw|make|design|render)\b[^.]{0,80}\b(image|picture|photo|poster|illustration|artwork|logo)\b|\b(image|picture|poster)\s+of\b/i;
+function isImageGenRequest(text) { return IMAGE_GEN_RE.test(text || ""); }
+function shellStatus(shell, text) {
+  if (!shell || !shell.col) return;
+  if (!shell._statusEl) {
+    shell._statusEl = el("div", "bot-status");
+    shell._statusEl.setAttribute("aria-live", "polite");
+    shell.col.insertBefore(shell._statusEl, shell.bodyEl);
+  }
+  shell._statusEl.textContent = text;
+}
+function clearShellStatus(shell) {
+  if (shell && shell._statusEl) { shell._statusEl.remove(); shell._statusEl = null; }
+}
+function imageStageFor(pct) {
+  return pct < 18 ? "Queued" : pct < 75 ? "Generating" : "Refining";
+}
+function updateImageProgress(shell, stage, label, percent) {
+  const st = shell && shell._img;
+  if (!st) return;
+  if (typeof percent === "number" && isFinite(percent))
+    st.pct = Math.max(0, Math.min(100, Math.round(percent)));
+  st.fill.style.width = Math.max(4, st.pct) + "%";
+  st.track.setAttribute("aria-valuenow", String(st.pct));
+  st.stageEl.textContent = label || stage || imageStageFor(st.pct);
+  st.pctEl.textContent = st.pct + "%";
+}
+function showImagePlaceholder(shell, prompt) {
+  if (!shell || shell._img) return;
+  const typing = shell.bodyEl.querySelector(".typing");
+  if (typing) typing.remove();
+  clearShellStatus(shell);
+  const card = el("div", "image-placeholder");
+  card.setAttribute("role", "status");
+  card.setAttribute("aria-label", "Preparing your image");
+  const shimmer = el("div", "ip-shimmer", "✦ VisionMind-1B");
+  shimmer.setAttribute("aria-hidden", "true");
+  card.appendChild(shimmer);
+  const body = el("div", "ip-body");
+  body.appendChild(el("div", "ip-title", "Preparing your image…"));
+  if (prompt) body.appendChild(el("div", "ip-prompt", prompt));
+  const track = el("div", "ip-track");
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", "Image generation progress");
+  track.setAttribute("aria-valuemin", "0");
+  track.setAttribute("aria-valuemax", "100");
+  track.setAttribute("aria-valuenow", "4");
+  const fill = el("div", "ip-fill");
+  track.appendChild(fill);
+  body.appendChild(track);
+  const row = el("div", "ip-row");
+  const stageEl = el("span", "", "Queued");
+  const pctEl = el("span", "", "4%");
+  row.appendChild(stageEl); row.appendChild(pctEl);
+  body.appendChild(row);
+  card.appendChild(body);
+  shell.col.insertBefore(card, shell.bodyEl);
+  const st = { el: card, fill: fill, track: track, stageEl: stageEl,
+               pctEl: pctEl, pct: 4, serverSeen: false, timer: null };
+  shell._img = st;
+  /* Honest estimate only until the server reports real progress:
+     eases toward, and never past, 92% on its own. */
+  st.timer = setInterval(() => {
+    if (st.serverSeen || st.pct >= 92) return;
+    const step = st.pct < 40 ? 6 : st.pct < 70 ? 4 : 2;
+    updateImageProgress(shell, null, null, Math.min(92, st.pct + step));
+  }, 800);
+  scrollChat();
+}
+function clearImagePlaceholder(shell) {
+  const st = shell && shell._img;
+  if (!st) return;
+  if (st.timer) clearInterval(st.timer);
+  st.el.remove();
+  shell._img = null;
+}
+function handleProgressEvent(shell, data, question) {
+  const stage = String(data.stage || "");
+  const label = String(data.label || "");
+  const text = (stage + " " + label).toLowerCase();
+  const pct = typeof data.percent === "number" ? data.percent : null;
+  const imageLike = /image|vision|refin|render|draw/.test(text);
+  if (imageLike || shell._img) {
+    showImagePlaceholder(shell, question);
+    if (shell._img) {
+      shell._img.serverSeen = true;
+      if (shell._img.timer) { clearInterval(shell._img.timer); shell._img.timer = null; }
+      updateImageProgress(shell, stage, label || stage, pct);
+    }
+    return;
+  }
+  const base = label || stage || "Working…";
+  shellStatus(shell, pct !== null ? base + " " + Math.round(pct) + "%" : base);
+  scrollChat();
+}
 function modeLabel(data) {
   if (data.abstained) return ["abstained", "Abstained — not in the documents"];
   if (data.mode === "ai" || data.mode === "llm") return ["ai", "AI answer · documents"];
@@ -2808,6 +2923,8 @@ async function exportAnswer(format, data, question, btn) {
   } catch (e) { btn.textContent = "Export failed"; }
 }
 function finalizeBot(shell, data, question, sourceOverride) {
+  clearImagePlaceholder(shell);
+  clearShellStatus(shell);
   const col = shell.col;
   renderMarkdown(shell.bodyEl, data.answer);
   if (data.llm_error) col.appendChild(el("div", "notice", data.llm_error));
@@ -2886,19 +3003,27 @@ function finalizeBot(shell, data, question, sourceOverride) {
     const det = el("details", "cites");
     det.open = true;
     det.appendChild(el("summary", "", "Sources (" + data.citations.length + ") — click to collapse"));
-    data.citations.forEach(c => {
-      const row = el("div", "src");
-      row.appendChild(document.createTextNode(
-        "[" + c.number + "] " + (c.title || c.source || "Source checked") +
-        (c.heading ? " — " + c.heading : "") + " "));
-      if (c.url) {
-        const a = el("a", "", "Open source");
+    const cards = el("div", "source-cards");
+    data.citations.forEach((c, i) => {
+      const card = el("div", "source-card");
+      card.appendChild(el("span", "source-num", String(c.number || i + 1)));
+      const main = el("div", "source-main");
+      main.appendChild(el("div", "source-title",
+        c.title || c.source || "Source checked"));
+      let domain = "";
+      if (c.url) { try { domain = new URL(c.url).hostname; } catch (e) {} }
+      const sub = [domain || c.source, c.heading].filter(Boolean).join(" · ");
+      if (sub) main.appendChild(el("div", "source-domain", sub));
+      if (c.url && /^https?:\/\//i.test(c.url)) {
+        const a = el("a", "source-open", "Open source ↗");
         a.href = c.url; a.target = "_blank";
         a.rel = "noopener noreferrer";
-        row.appendChild(a);
+        main.appendChild(a);
       }
-      det.appendChild(row);
+      card.appendChild(main);
+      cards.appendChild(card);
     });
+    det.appendChild(cards);
     col.appendChild(det);
     /* Citation Graph: answer node -> source nodes (SVG). */
     const graphBtn = el("button", "chip", "Citation Graph");
@@ -2998,9 +3123,7 @@ function finalizeBot(shell, data, question, sourceOverride) {
     follow.setAttribute("aria-label", "Suggested follow-ups");
     const followUps = (data.suggestions && data.suggestions.length)
       ? data.suggestions
-      : lang === "de"
-      ? ["Erzähl mir mehr dazu", "Erklär es einfach", "In English please"]
-      : ["Tell me more about this", "Explain it simply", "Auf Deutsch bitte"];
+      : ["Tell me more about this", "Explain it simply", "Give me an example"];
     followUps.forEach(t => {
       const chip = el("button", "chip", t);
       chip.type = "button";
@@ -3036,6 +3159,7 @@ async function askTeamOrCompare(question) {
     ? "🤝 ResearchMind → Documind → CodeMind → VisionMind working…"
     : "⚖ Asking agents side by side…"));
   chatInner.appendChild(shell.box);
+  if (isImageGenRequest(question)) showImagePlaceholder(shell, question);
   scrollChat();
   const payload = {
     session_id: sessionId,
@@ -3093,6 +3217,8 @@ async function askTeamOrCompare(question) {
     shell.bodyEl.replaceChildren(el("div", "notice",
       "Error: " + (e.message || "request failed")));
   }
+  clearImagePlaceholder(shell);
+  clearShellStatus(shell);
   asking = false;
   sendBtn.disabled = false;
   updateSend();
@@ -3127,11 +3253,16 @@ async function askInner(question, sourceOverride, isRegenerate) {
   sendBtn.title = "Documind-1B is answering…";
   sendBtn.setAttribute("aria-label", "Answering, please wait");
   const shell = botShell();
-  const typing = el("span", "typing");
-  typing.setAttribute("aria-label", "Documind-1B is typing");
-  typing.appendChild(el("i")); typing.appendChild(el("i")); typing.appendChild(el("i"));
-  shell.bodyEl.appendChild(typing);
   chatInner.appendChild(shell.box);
+  if (isImageGenRequest(question) ||
+      (!autoSwitch && selectedAgent === "visionmind-1b")) {
+    showImagePlaceholder(shell, question);
+  } else {
+    const typing = el("span", "typing");
+    typing.setAttribute("aria-label", "Documind-1B is typing");
+    typing.appendChild(el("i")); typing.appendChild(el("i")); typing.appendChild(el("i"));
+    shell.bodyEl.appendChild(typing);
+  }
   scrollChat();
   const payload = {
     question: question,
@@ -3177,9 +3308,12 @@ async function askInner(question, sourceOverride, isRegenerate) {
         });
         if (!dataText) continue;
         const data = JSON.parse(dataText);
-        if (event === "meta" && data.active_agent) {
+        if (event === "meta") {
           const nameEl = shell.col.querySelector(".bot-name");
-          if (nameEl) nameEl.textContent = data.active_agent;
+          if (nameEl && data.active_agent) nameEl.textContent = data.active_agent;
+          if (data.intent === "image_generate" ||
+              data.active_agent === "VisionMind-1B")
+            showImagePlaceholder(shell, question);
           if (data.auto_switched) {
             $("model-pill").textContent = data.active_agent;
             document.body.classList.toggle("agent-codemind",
@@ -3189,7 +3323,10 @@ async function askInner(question, sourceOverride, isRegenerate) {
             document.body.classList.toggle("agent-researchmind",
               data.active_agent === "ResearchMind-1B");
           }
+        } else if (event === "progress") {
+          handleProgressEvent(shell, data, question);
         } else if (event === "delta") {
+          clearShellStatus(shell);
           streamedText += data.text || "";
           renderMarkdown(shell.bodyEl, streamedText);
           scrollChat();
@@ -3311,7 +3448,7 @@ const CV_QUESTIONS = {
     source: "__uploads__"
   },
   improve: {
-    q: "How can I improve my CV for Werkstudent working student roles in Berlin? Compare my uploaded CV skills and experience with CV keywords and application guidance.",
+    q: "How can I improve my CV? Review my uploaded CV summary, experience bullets and skills, and suggest stronger wording and anything important that is missing.",
     source: null
   }
 };
@@ -3346,7 +3483,7 @@ updateSend();
 if (window.innerWidth > 860) q.focus();
 
 /* ---------- v4: search, panels, templates, discover, settings ---------- */
-/* v10: answer toolbar stays in the composer where users expect it. */
+/* v11: answer toolbar + chips live in Settings > More tools. */
 $("chat-search").addEventListener("input", renderChatList);
 $("view-all-history").addEventListener("click", () => {
   $("chat-search").value = "";
@@ -3376,7 +3513,8 @@ function openSettings() {
   $("backdrop").classList.add("show");
   $("panel-settings").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-$("settings-gear").addEventListener("click", () => showView("settings"));
+const _gear = $("settings-gear");
+if (_gear) _gear.addEventListener("click", () => showView("settings"));
 $("clear-chats").addEventListener("click", () => clearAllChats());
 $("clear-uploads-settings").addEventListener("click", () => $("clear-docs").click());
 const TEMPLATES = {
@@ -3384,11 +3522,13 @@ const TEMPLATES = {
     ? ask("Summarise my CV: education, experience, skills and projects",
           "__uploads__")
     : (() => { toast("Upload your CV first with the + button, then tap CV summary again."); pickFile(ACCEPT_ALL, "summarise"); })(),
+  "resume-improve": () => fillComposer(
+    "Improve my resume: stronger summary, bullets and skills for "),
   "job-match": () => fillComposer(
     "Match my CV to this job description: "),
   "explain": () => fillComposer("Explain simply: "),
-  "german": () => fillComposer(
-    lang === "de" ? "Was bedeutet das Wort: " : "What does the German word mean: "),
+  "translate": () => fillComposer(
+    "Translate this into Hindi and explain it simply: "),
   "debug-code": () => fillComposer("Debug my code: "),
   "explain-code": () => fillComposer("Explain this code: "),
   "sql-query": () => fillComposer(
@@ -3396,7 +3536,7 @@ const TEMPLATES = {
   "python-function": () => fillComposer(
     "Write a Python function that "),
   "interview": () => ask(
-    "Give me interview practice questions for a Werkstudent data role in Berlin")
+    "Give me interview practice questions and model answers for a data analyst role")
 };
 document.querySelectorAll("[data-template]").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -3405,12 +3545,12 @@ document.querySelectorAll("[data-template]").forEach(btn => {
   });
 });
 const DISCOVER = {
-  geography: "What is the capital of France and when was the Eiffel Tower built?",
+  india: "Tell me about India: its states, festivals, ISRO and everyday life",
+  world: "What is the capital of France and when was the Eiffel Tower built?",
   science: "Explain how photosynthesis and the water cycle work",
   history: "Tell me a turning point in world history and why it mattered",
-  berlin: "How does Anmeldung work in Berlin and how many hours can a Werkstudent work?",
-  careers: "What skills does a Working Student Data Analyst need?",
-  money: "How do salary, tax and health insurance work for a Werkstudent in Germany?"
+  careers: "What skills does a data analyst need, and how do I build them?",
+  money: "Explain money basics in India: UPI, savings and income tax in simple words"
 };
 document.querySelectorAll("[data-discover]").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -3508,8 +3648,7 @@ document.querySelectorAll("[data-feature]").forEach(btn =>
     }
     else if (f === "knowledge") showView("knowledge");
     else if (f === "create")
-      fillComposer(lang === "de" ? "Schreib einen Text über "
-                                 : "Write a piece of content about ");
+      fillComposer("Write a piece of content about ");
   }));
 $("upload-doc-btn").addEventListener("click", () => pickFile(ACCEPT_ALL));
 $("docs-upload-btn").addEventListener("click", () => pickFile(ACCEPT_ALL));
@@ -3582,6 +3721,7 @@ $("chip-web").addEventListener("click", () => {
     : "Web Search off — text answers only.", true);
 });
 $("chip-code").addEventListener("click", () => {
+  showView("chat");
   if (!autoSwitch && selectedAgent === "codemind-1b") {
     autoSwitch = true;
     uploadStatus("Code Mode off — Auto switching restored.", true);
@@ -3594,6 +3734,7 @@ $("chip-code").addEventListener("click", () => {
   q.focus();
 });
 $("chip-research").addEventListener("click", () => {
+  showView("chat");
   if (!autoSwitch && selectedAgent === "researchmind-1b") {
     autoSwitch = true;
     uploadStatus("Research Mode off — Auto switching restored.", true);
@@ -3606,6 +3747,7 @@ $("chip-research").addEventListener("click", () => {
   q.focus();
 });
 $("chip-team").addEventListener("click", () => {
+  showView("chat");
   teamMode = !teamMode;
   if (teamMode) compareMode = false;
   syncTeamCompareChips();
@@ -3615,6 +3757,7 @@ $("chip-team").addEventListener("click", () => {
   q.focus();
 });
 $("chip-compare").addEventListener("click", () => {
+  showView("chat");
   compareMode = !compareMode;
   if (compareMode) teamMode = false;
   syncTeamCompareChips();
@@ -3624,6 +3767,7 @@ $("chip-compare").addEventListener("click", () => {
   q.focus();
 });
 $("chip-image").addEventListener("click", () => {
+  showView("chat");
   const prefix = "Generate an image of ";
   if (!q.value.startsWith(prefix)) q.value = prefix + q.value;
   autoGrow(); updateSend(); q.focus();
@@ -3782,7 +3926,7 @@ function renderDocumentsView() {
      ["🎓 Exam", "Make exam flashcards and a quiz from the document " +
         docName(d) + "."],
      ["🎯 CV Match", "Match my CV document " + docName(d) +
-        " against a Werkstudent job and list missing skills."],
+        " against a job I am applying for and list missing skills."],
      ["🔎 X-Ray", "X-Ray the document " + docName(d) +
         ": summary, dates, risks and missing items."]
     ].forEach(([label, prompt]) => {
@@ -4520,24 +4664,29 @@ $("timeline-btn").addEventListener("click", async () => {
   }
   const rl = $("reply-language");
   const rlQuick = $("reply-language-quick");
-  const savedLang = localStorage.getItem("documind_reply_language") || "auto";
+  let savedLang = localStorage.getItem("documind_reply_language");
+  if (!savedLang) {
+    savedLang = "auto";
+    try { localStorage.setItem("documind_reply_language", "auto"); } catch (e) {}
+  }
   [rl, rlQuick].forEach(sel => {
     if (!sel) return;
     sel.value = savedLang;
+    if (sel.value !== savedLang) sel.value = "auto";
     sel.addEventListener("change", () => {
       localStorage.setItem("documind_reply_language", sel.value);
       [rl, rlQuick].forEach(other => {
         if (other && other !== sel) other.value = sel.value;
       });
       uploadStatus(sel.value === "auto"
-        ? "Reply language: Auto (detect my language)."
+        ? "Reply language: Auto — replies in your prompt language, English by default."
         : "Reply language set — replies, voice and suggestions follow it.", true);
     });
   });
   /* voice input via browser SpeechRecognition when available */
   const mic = $("mic-btn");
   const voiceChip = $("chip-voice");
-  if (voiceChip && mic) voiceChip.addEventListener("click", () => mic.click());
+  if (voiceChip && mic) voiceChip.addEventListener("click", () => { showView("chat"); mic.click(); });
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (mic && !SR) {
     mic.disabled = true;

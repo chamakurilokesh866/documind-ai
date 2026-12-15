@@ -32,4 +32,4 @@ __all__ = [
     "classify",
 ]
 
-__version__ = "9.0.0"
+__version__ = "11.0.0"

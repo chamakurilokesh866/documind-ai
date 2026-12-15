@@ -257,7 +257,7 @@ def cv_job_match(cv_text: str, job_text: str) -> dict:
             for s in present[:4]]
     prep += [f"This role needs {s} — how would you get up to "
              f"speed in your first month?" for s in missing[:4]]
-    prep.append("Why this company, and why Berlin?")
+    prep.append("Why this company, and why this role?")
     return {
         "match_pct": match_pct,
         "job_skills": job_skills,
@@ -317,7 +317,7 @@ def poster_copy(topic: str, text: str = "") -> dict:
     if not points:
         points = [
             f"Discover {topic} — clear, honest, useful.",
-            "Built in Berlin by Lokesh Chamakuri.",
+            "Built by Lokesh Chamakuri for users worldwide.",
             "Try it today and see the difference.",
         ]
     return {
@@ -479,19 +479,19 @@ def smart_suggestions(question: str, answer: str = "", *,
             "Write the continuation",
             "Make it shorter and punchier",
             "Change the tone: funnier",
-            "Translate it into German",
+            "Translate it into Hindi",
         ])
     elif intent in ("greeting", "thanks", "help"):
         out = ([
-            "Recherchiere ein aktuelles Thema für mich",
+            "Wie funktioniert UPI in Indien?",
+            "Warum ist der Monsun für Indien wichtig?",
             "Schreibe eine Python-Funktion für Primzahlen",
-            "Generiere ein Bild von Berlin bei Sonnenuntergang",
-            "Ich lade meinen Lebenslauf hoch — fasse ihn zusammen",
+            "Generiere ein Bild vom Taj Mahal bei Sonnenaufgang",
         ] if de else [
-            "Research a current topic for me",
+            "How does UPI work in India?",
+            "Why does the monsoon matter for India?",
             "Write a Python function to check prime numbers",
-            "Generate an image of Berlin at sunset",
-            "Summarise my CV after I upload it",
+            "Generate an image of the Taj Mahal at sunrise",
         ])
     elif intent == "conversation":
         out = ([
