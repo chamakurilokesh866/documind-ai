@@ -347,7 +347,9 @@ class TestServerAiKey(unittest.TestCase):
     def test_ui_asks_for_no_api_key(self):
         self.assertNotIn("Bring Your Own", INDEX_HTML)
         self.assertNotIn('id="api-key"', INDEX_HTML)
-        self.assertNotIn('type="password"', INDEX_HTML)
+        # v6: only password field is the auth modal account password.
+        self.assertEqual(INDEX_HTML.count('type="password"'), 1)
+        self.assertIn('id="auth-password"', INDEX_HTML)
         self.assertNotIn("/api/test-key", INDEX_HTML)
         self.assertNotIn("payload.llm", INDEX_HTML)
         self.assertIn("AI: server-configured", INDEX_HTML)

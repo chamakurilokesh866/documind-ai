@@ -88,9 +88,10 @@ class TestV3Layout(unittest.TestCase):
         self.assertIn('id="progress"', INDEX_HTML)
         self.assertIn('role="progressbar"', INDEX_HTML)
 
-    def test_mobile_hamburger(self):
-        self.assertIn('id="menu-btn"', INDEX_HTML)
-        self.assertIn('aria-label="Open sidebar"', INDEX_HTML)
+    def test_mobile_bottom_nav_no_sidebar_toggle(self):
+        # v6: sidebar toggle icon removed; mobile uses bottom nav.
+        self.assertNotIn('id="menu-btn"', INDEX_HTML)
+        self.assertIn('class="mobile-nav"', INDEX_HTML)
         self.assertIn("max-width:860px", INDEX_HTML)
 
     def test_keyboard_contract(self):
@@ -100,15 +101,21 @@ class TestV3Layout(unittest.TestCase):
 
 
 class TestV3SafetyAndFeatures(unittest.TestCase):
-    def test_no_api_key_or_password_input(self):
+    def test_no_api_key_input_auth_password_only(self):
+        # v6: the only password field is the account auth modal;
+        # no API key is ever asked for in the browser.
         self.assertNotIn("Bring Your Own", INDEX_HTML)
         self.assertNotIn('id="api-key"', INDEX_HTML)
-        self.assertNotIn('type="password"', INDEX_HTML)
+        self.assertIn('id="auth-password"', INDEX_HTML)
+        self.assertEqual(INDEX_HTML.count('type="password"'), 1)
         self.assertNotIn("/api/test-key", INDEX_HTML)
         self.assertNotIn("payload.llm", INDEX_HTML)
-        # No input element may ask for a key/secret at all.
+        # No input element may ask for a key/secret; password is
+        # only the auth-modal account password.
         for tag in re.findall(r"<input[^>]*>", INDEX_HTML):
-            self.assertNotRegex(tag.lower(), r"api[-_ ]?key|secret|password")
+            self.assertNotRegex(tag.lower(), r"api[-_ ]?key|secret")
+            if "password" in tag.lower():
+                self.assertIn('id="auth-password"', tag)
         self.assertIn("AI: server-configured", INDEX_HTML)
         self.assertIn("ai_configured", INDEX_HTML)
 

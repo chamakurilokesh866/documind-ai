@@ -296,7 +296,9 @@ class TestReferenceUi(unittest.TestCase):
         self.assertIn("general-ai", INDEX_HTML)
 
     def test_no_key_input_still(self):
-        self.assertNotIn('type="password"', INDEX_HTML)
+        # v6 auth modal password is the only password field.
+        self.assertEqual(INDEX_HTML.count('type="password"'), 1)
+        self.assertIn('id="auth-modal"', INDEX_HTML)
         self.assertNotIn('id="api-key"', INDEX_HTML)
         self.assertIn("AI: server-configured", INDEX_HTML)
 

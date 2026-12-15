@@ -136,7 +136,7 @@ class TestProfessionalLessStyle(unittest.TestCase):
                        "Prompt Templates", "Discover", "Settings",
                        "Sources (", "documind_feedback"):
             self.assertIn(marker, INDEX_HTML, marker)
-        self.assertNotIn('type="password"', INDEX_HTML)
+        self.assertEqual(INDEX_HTML.count('type="password"'), 1)  # auth only
         self.assertNotIn("innerHTML", INDEX_HTML)
         self.assertGreaterEqual(INDEX_HTML.count("aria-label="), 20)
 

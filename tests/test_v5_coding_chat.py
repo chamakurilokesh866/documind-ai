@@ -307,9 +307,9 @@ class TestV5Ui(unittest.TestCase):
             'data-model="auto"', 'data-model="documind-1b"',
             'data-model="codemind-1b"', 'data-model="documind-2b"',
             'data-model="documind-3b"', "CodeMind-1B",
-            "Coding Agent", "Auto-switches Documind-1B / CodeMind-1B",
+            "Coding Agent", "Auto-switches Documind / CodeMind / VisionMind",
             "Ask CodeMind-1B to code...",
-            "Auto-switched to CodeMind-1B",
+            "Auto-switched to ",
             'agentMode', '"auto"',
         ):
             self.assertIn(marker, INDEX_HTML, marker)
@@ -337,7 +337,9 @@ class TestV5Ui(unittest.TestCase):
             self.assertIn(marker, INDEX_HTML, marker)
 
     def test_no_key_input_still(self):
-        self.assertNotIn('type="password"', INDEX_HTML)
+        # v6: only password field is the auth modal account password.
+        self.assertEqual(INDEX_HTML.count('type="password"'), 1)
+        self.assertIn('id="auth-password"', INDEX_HTML)
         self.assertNotIn('id="api-key"', INDEX_HTML)
         self.assertIn("AI: server-configured", INDEX_HTML)
 
