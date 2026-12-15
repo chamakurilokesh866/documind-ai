@@ -4,10 +4,10 @@ v4 reference design: dark charcoal/purple ChatGPT-style layout with
 sidebar search, prompt templates, discover topics, settings and a
 profile footer; intent routing is automatic (greetings chat back,
 sources are picked from the message, general questions use labelled
-AI general answers). Layout: sidebar with chats/documents, a model selector
-in the top bar (Documind-1B active; 2B/3B shown as coming soon), an
-empty state with suggestion cards, and a bottom composer with an
-attach menu. No build step and no external assets for the core UI, so
+AI general answers). Layout: sidebar with chats/documents, an empty
+state with suggestion cards, and a bottom composer whose bottom row
+holds the attach button, the model chooser pill (Auto / Documind-1B /
+CodeMind-1B; 2B/3B shown as coming soon) and an Auto switch. No build step and no external assets for the core UI, so
 it works offline. The only CDN use is lazy: Tesseract.js (OCR,
 eng+deu) and pdf.js (rendering scanned PDF pages for OCR) load on
 demand when a user uploads an image or a scanned PDF.
@@ -120,12 +120,6 @@ details.sources summary small{display:block;color:var(--muted);font-weight:500;f
   background:rgba(24,24,33,.65);backdrop-filter:blur(12px);position:relative;z-index:30}
 .menu-btn{display:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);
   background:rgba(255,255,255,.06);font-size:18px;flex:0 0 auto}
-.model-wrap{position:relative}
-#model-btn{display:flex;align-items:center;gap:9px;padding:8px 13px;border-radius:12px;text-align:left}
-#model-btn:hover{background:rgba(255,255,255,.07)}
-#model-btn .model-name{font-size:16.5px;font-weight:750;line-height:1.15}
-#model-btn .model-sub{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
-#model-btn .chev{color:var(--muted);font-size:13px}
 .topbar .spacer{flex:1}
 .menu{position:absolute;top:calc(100% + 8px);left:0;width:min(340px,88vw);z-index:60;
   background:#262633;border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:7px}
@@ -309,11 +303,6 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
   padding:3px 11px;font-size:12px;font-weight:700}
 .badge.chat{background:rgba(139,92,246,.2);color:#d6c6ff}
 .badge.general{background:rgba(255,180,0,.16);color:#ffd28a}
-.icon-actions{display:flex;gap:6px;margin-top:11px}
-.icon-actions button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;
-  background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted)}
-.icon-actions button:hover{color:var(--ink);border-color:var(--purple)}
-.icon-actions button[aria-pressed="true"]{background:rgba(139,92,246,.3);color:#fff;border-color:var(--purple)}
 .model-pill{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
   background:linear-gradient(120deg,#7c3aed,#a855f7);color:#fff;font-weight:750;
   font-size:13px;border-radius:999px;padding:8px 14px}
@@ -342,6 +331,124 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 body.agent-codemind{--purple:#2ea043;--blue:#2ea043;--blue2:#238636;--teal:#7ee2a8}
 body.agent-codemind .model-pill{background:linear-gradient(120deg,#238636,#2ea043)}
 body.agent-codemind .logo-mark{background:linear-gradient(140deg,#238636,#2ea043)}
+
+/* ---------- v5.1 professional compact polish ---------- */
+:root{--bg:#212121;--bg2:#212121;--panel:#2a2a2a;--panel2:#2a2a2a;
+  --line:rgba(255,255,255,.10);--ink:#ececec;--muted:#a3a3a3;
+  --teal:#c4b5fd;--blue:#7c6aae;--blue2:#6d5ca8;--radius:12px;
+  --shadow:none;--composer:#2f2f2f;--purple:#a78bfa}
+body{background:var(--bg)}
+.app{grid-template-columns:272px 1fr}
+.sidebar{padding:14px 12px 16px;gap:14px;background:#171717;backdrop-filter:none}
+.logo{gap:9px}.logo-mark{width:34px;height:34px;border-radius:9px;background:#4c3a75;box-shadow:none}
+.logo h1{font-size:17px;font-weight:650}.logo p{font-size:11px}
+.btn{background:rgba(255,255,255,.08);border:1px solid var(--line);color:var(--ink);
+  border-radius:9px;padding:8px 12px;font-weight:600;font-size:13.5px}
+.btn:hover:not(:disabled){background:rgba(255,255,255,.12)}
+.side-section h2{font-size:11px;color:var(--muted);letter-spacing:.07em}
+.helper{font-size:11.5px;line-height:1.45}
+.nav-btn{padding:8px 10px;border-radius:8px;font-size:13.5px}
+.nav-btn[aria-expanded="true"]{background:rgba(255,255,255,.07)}
+.chat-open{font-size:13px;padding:6px 2px}
+.chat-row{border-radius:8px}.chat-row.active{background:rgba(255,255,255,.07);box-shadow:none}
+.search-box{border-radius:9px;padding:0 10px}.search-box input{padding:9px 0;font-size:13.5px}
+.quick button,.template-btn,.discover-btn{border-radius:9px;padding:8px 11px;font-size:13px}
+.side-panel{border-radius:10px;padding:10px;background:transparent}
+.profile .avatar-l{width:32px;height:32px;background:#4c3a75;font-size:13px}
+.profile strong{font-size:13px}.footnote{font-size:11px}
+.pill{padding:3px 9px;font-size:11.5px;font-weight:600;background:rgba(255,255,255,.06);
+  color:var(--muted);border-color:var(--line)}
+.topbar{padding:8px 16px;background:transparent;backdrop-filter:none;border-bottom:1px solid var(--line)}
+.top-agent{display:flex;align-items:baseline;gap:8px;min-width:0}
+.top-agent-name{font-size:13.5px;font-weight:650;white-space:nowrap}
+.top-agent-sub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu-btn{width:34px;height:34px;border-radius:8px}
+.chat{padding:22px 20px 14px;gap:16px}.chat-inner{gap:16px}
+.empty h2{font-size:26px;font-weight:650}
+.card-btn{background:transparent;border-radius:12px;padding:13px;backdrop-filter:none;transition:border-color .15s}
+.card-btn:hover{border-color:rgba(255,255,255,.28);transform:none}
+.card-btn .ci{width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--muted);margin-bottom:8px}
+.card-btn strong{font-size:13.5px}.card-btn small{font-size:12px}
+.chip{padding:5px 11px;font-size:12.5px;background:transparent}
+.chip:hover{border-color:rgba(255,255,255,.3)}
+.msg{font-size:15px;line-height:1.6}
+.msg.user{background:#2f2f2f;color:var(--ink);border-radius:18px;border-bottom-right-radius:6px;
+  padding:9px 14px;box-shadow:none}
+.msg.bot{gap:10px}
+.msg.bot .avatar{width:28px;height:28px;border-radius:8px;background:#4c3a75}
+.msg.bot .avatar::before{left:8px;top:6px;width:11px;height:14px}
+.msg.bot .avatar::after{right:4px;bottom:4px;width:8px;height:8px;border-width:2.5px}
+.msg.bot .bot-col{background:transparent;border:0;border-radius:0;padding:2px 0;max-width:100%}
+.msg.bot .bot-name{font-size:11.5px;font-weight:600;margin-bottom:3px}
+.msg.bot .md code{background:rgba(255,255,255,.08);font-size:13px}
+.msg.bot .md h3,.msg.bot .md h4{color:var(--ink);font-size:15px}
+/* compact answer footer */
+.meta{gap:5px;margin-top:8px;font-size:11px}
+.badge,.route-chip{border-radius:999px;padding:1px 7px;font-size:11px;font-weight:600;
+  line-height:1.5;background:rgba(255,255,255,.05);color:var(--muted);
+  border:1px solid var(--line)}
+.badge.ai,.badge.chat,.badge.general,.badge.extractive,.badge.codemind,
+.route-chip.autoswitch{background:rgba(255,255,255,.05);color:var(--muted);border-color:var(--line)}
+.badge.abstained,.badge.error{background:rgba(255,110,110,.08);color:#d99;border-color:rgba(255,110,110,.25)}
+.meter{height:4px;min-width:70px;max-width:140px;background:rgba(255,255,255,.08)}
+.meter>div{background:#8a8a8a}
+.notice{margin-top:8px;font-size:12px;color:#cbb27a;background:transparent;
+  border-color:rgba(255,180,0,.25);border-radius:8px;padding:6px 9px}
+details.cites{margin-top:8px;padding-top:7px}
+details.cites summary{font-size:12px;font-weight:600;color:var(--muted)}
+.src,.chunk{font-size:12px;margin:5px 0}
+.answer-actions{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:7px}
+.answer-actions button{height:26px;min-width:26px;border-radius:7px;display:inline-flex;
+  align-items:center;justify-content:center;gap:5px;padding:0 7px;font-size:11.5px;
+  color:var(--muted);background:transparent;border:1px solid transparent}
+.answer-actions button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+.answer-actions button[aria-pressed="true"]{background:rgba(255,255,255,.10);color:var(--ink)}
+.followups{gap:5px;margin-top:7px}
+.followups .chip{padding:3px 9px;font-size:11.5px;color:var(--muted)}
+.followups .chip:hover{color:var(--ink)}
+.gallery{gap:8px;margin-top:10px}.gallery figure{border-radius:10px;background:transparent}
+/* composer with in-field model chooser */
+.composer{background:transparent;padding:6px 20px 12px}
+.composer-box{display:flex;flex-direction:column;align-items:stretch;gap:2px;
+  background:var(--composer);border:1px solid var(--line);border-radius:18px;
+  padding:10px 10px 8px;box-shadow:none}
+.composer-box:focus-within{border-color:rgba(255,255,255,.28)}
+#q{width:100%;padding:2px 6px 6px;font-size:15.5px;min-height:26px}
+.composer-row{display:flex;align-items:center;gap:5px}
+.composer-spacer{flex:1}
+.icon-btn{width:32px;height:32px;font-size:19px}
+.icon-btn:hover:not(:disabled){background:rgba(255,255,255,.08)}
+#send-btn{width:32px;height:32px;background:#ececec;color:#171717}
+#send-btn:disabled{opacity:.3}
+.model-wrap{position:relative}
+.model-pill{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--ink);
+  font-weight:600;font-size:12.5px;border-radius:999px;padding:5px 11px;white-space:nowrap}
+.model-pill:hover{background:rgba(255,255,255,.10);filter:none}
+body.agent-codemind .model-pill{background:rgba(46,160,67,.14);border-color:rgba(46,160,67,.45);color:#9fd8ae}
+body.agent-codemind .logo-mark{background:#2c5c38}
+#model-menu{top:auto;bottom:calc(100% + 8px);left:0;width:min(320px,86vw);
+  background:#2a2a2a;border-radius:12px;box-shadow:0 10px 34px rgba(0,0,0,.45);padding:6px}
+#attach-menu{bottom:calc(100% + 8px);background:#2a2a2a;border-radius:12px;
+  box-shadow:0 10px 34px rgba(0,0,0,.45)}
+.menu-item{padding:9px 10px;border-radius:9px;font-size:13.5px}
+.menu-item .mi-icon{width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--muted)}
+.menu-item .mi-sub{font-size:12px}
+.badge-soon{background:rgba(255,255,255,.08);color:var(--muted);border-color:var(--line);font-size:10px}
+.auto-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;
+  color:var(--muted);cursor:pointer;padding:4px 2px;white-space:nowrap}
+.switch-small{width:34px;height:20px}
+.switch-small .track::after{left:2px;top:2px;width:14px;height:14px;background:#bdbdbd}
+.switch-small input:checked+.track{background:#6d5ca8}
+.switch-small input:checked+.track::after{transform:translateX(14px);background:#fff}
+.hint{font-size:11.5px;margin-top:7px}
+.code-block{border-radius:10px}.code-head{padding:6px 10px}
+@media(max-width:860px){
+  .composer{padding:6px 10px 10px}
+  .top-agent-sub{display:none}
+  #mic-btn{display:none}
+  .model-pill{max-width:44vw;overflow:hidden;text-overflow:ellipsis}
+  .auto-toggle{gap:5px}
+}
 </style>
 </head>
 <body>
@@ -547,74 +654,9 @@ body.agent-codemind .logo-mark{background:linear-gradient(140deg,#238636,#2ea043
       <button class="menu-btn" id="menu-btn" type="button"
         title="Open sidebar — chats, documents and settings"
         aria-label="Open sidebar" aria-expanded="false">☰</button>
-      <div class="model-wrap">
-        <button id="model-btn" type="button" aria-haspopup="menu" aria-expanded="false"
-          title="Choose agent — Auto switches between Documind-1B and CodeMind-1B"
-          aria-label="Agent selector, currently Auto">
-          <span>
-            <span class="model-name" id="model-name">Auto</span>
-            <span class="model-sub" id="model-sub">Auto-switches Documind-1B / CodeMind-1B</span>
-          </span>
-          <span class="chev" aria-hidden="true">▾</span>
-        </button>
-        <div class="menu" id="model-menu" role="menu" aria-label="Choose a model" hidden>
-          <button class="menu-item" type="button" role="menuitemradio" aria-checked="true"
-            data-model="auto"
-            title="Auto — Documind-1B for chat/documents, CodeMind-1B for coding"
-            aria-label="Auto, selected. Automatically switches between Documind-1B and CodeMind-1B">
-            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/></svg></span>
-            <span>
-              <span class="mi-title">Auto</span>
-              <span class="mi-sub">Switches agent automatically per message</span>
-            </span>
-            <span class="check" aria-hidden="true">✓</span>
-          </button>
-          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
-            data-model="documind-1b"
-            title="Documind-1B — the active model"
-            aria-label="Documind-1B. Fast, documents, world knowledge and chat">
-            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></span>
-            <span>
-              <span class="mi-title">Documind-1B</span>
-              <span class="mi-sub">Fast · documents + world knowledge</span>
-            </span>
-            <span class="check" aria-hidden="true">✓</span>
-          </button>
-          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
-            data-model="codemind-1b"
-            title="CodeMind-1B — coding agent, coding only"
-            aria-label="CodeMind-1B coding agent. Write, debug and explain code only">
-            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/></svg></span>
-            <span>
-              <span class="mi-title">CodeMind-1B</span>
-              <span class="mi-sub">Coding Agent · write, debug, explain code</span>
-            </span>
-            <span class="check" aria-hidden="true">✓</span>
-          </button>
-          <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
-            aria-disabled="true" data-model="documind-2b"
-            title="Documind-2B — coming soon, not available yet"
-            aria-label="Documind-2B, coming soon, not available yet">
-            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
-            <span>
-              <span class="mi-title">Documind-2B <span class="badge-soon">Coming soon</span></span>
-              <span class="mi-sub">Larger model, in training</span>
-            </span>
-          </button>
-          <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
-            aria-disabled="true" data-model="documind-3b"
-            title="Documind-3B — coming soon, not available yet"
-            aria-label="Documind-3B, coming soon, not available yet">
-            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
-            <span>
-              <span class="mi-title">Documind-3B <span class="badge-soon">Coming soon</span></span>
-              <span class="mi-sub">Larger model, in training</span>
-            </span>
-          </button>
-          <p class="menu-foot">Auto picks Documind-1B for documents/chat and
-            CodeMind-1B for coding. Product names, not parameter-count
-            claims. Documind-2B/3B are in training, not selectable yet.</p>
-        </div>
+      <div class="top-agent" aria-label="Current agent">
+        <span class="top-agent-name" id="top-agent-name">Auto</span>
+        <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind-1B / CodeMind-1B</span>
       </div>
       <div class="spacer"></div>
       <span class="pill off" id="ai-pill-top" title="Whether server AI generation is configured">
@@ -713,6 +755,11 @@ body.agent-codemind .logo-mark{background:linear-gradient(140deg,#238636,#2ea043
         </div>
         <form id="form">
           <div class="composer-box">
+            <textarea id="q" rows="1" maxlength="8000" autocomplete="off"
+              placeholder="Message Documind-1B…"
+              title="Type your question in English or German"
+              aria-label="Message Documind-1B"></textarea>
+            <div class="composer-row">
             <button class="icon-btn" id="attach-btn" type="button" aria-haspopup="menu" aria-expanded="false"
               title="Attach — upload a CV/PDF/DOCX, an image for OCR, or paste a job description"
               aria-label="Attach or add a document">+</button>
@@ -748,17 +795,83 @@ body.agent-codemind .logo-mark{background:linear-gradient(140deg,#238636,#2ea043
                 browser — only the extracted text is sent. You can also drag
                 &amp; drop a file anywhere on this page.</p>
             </div>
-            <textarea id="q" rows="1" maxlength="8000" autocomplete="off"
-              placeholder="Message Documind-1B…"
-              title="Type your question in English or German"
-              aria-label="Message Documind-1B"></textarea>
+            <div class="model-wrap">
+              <button class="model-pill" id="model-pill" type="button" aria-haspopup="menu" aria-expanded="false"
+                title="Choose model — Auto, Documind-1B or CodeMind-1B"
+                aria-label="Model selector, currently Auto">Auto · Documind-1B <span aria-hidden="true">▾</span></button>
+        <div class="menu" id="model-menu" role="menu" aria-label="Choose a model" hidden>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="true"
+            data-model="auto"
+            title="Auto — Documind-1B for chat/documents, CodeMind-1B for coding"
+            aria-label="Auto, selected. Automatically switches between Documind-1B and CodeMind-1B">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2"/><path d="M20 4v5h-5M4 20v-5h5"/></svg></span>
+            <span>
+              <span class="mi-title">Auto</span>
+              <span class="mi-sub">Switches agent automatically per message</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="documind-1b"
+            title="Documind-1B — the active model"
+            aria-label="Documind-1B. Fast, documents, world knowledge and chat">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg></span>
+            <span>
+              <span class="mi-title">Documind-1B</span>
+              <span class="mi-sub">Fast · documents + world knowledge</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="codemind-1b"
+            title="CodeMind-1B — coding agent, coding only"
+            aria-label="CodeMind-1B coding agent. Write, debug and explain code only">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13 5l-2 14"/></svg></span>
+            <span>
+              <span class="mi-title">CodeMind-1B</span>
+              <span class="mi-sub">Coding Agent · write, debug, explain code</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
+          <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
+            aria-disabled="true" data-model="documind-2b"
+            title="Documind-2B — coming soon, not available yet"
+            aria-label="Documind-2B, coming soon, not available yet">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <span>
+              <span class="mi-title">Documind-2B <span class="badge-soon">Coming soon</span></span>
+              <span class="mi-sub">Larger model, in training</span>
+            </span>
+          </button>
+          <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
+            aria-disabled="true" data-model="documind-3b"
+            title="Documind-3B — coming soon, not available yet"
+            aria-label="Documind-3B, coming soon, not available yet">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <span>
+              <span class="mi-title">Documind-3B <span class="badge-soon">Coming soon</span></span>
+              <span class="mi-sub">Larger model, in training</span>
+            </span>
+          </button>
+          <p class="menu-foot">Auto picks Documind-1B for documents/chat and
+            CodeMind-1B for coding. Product names, not parameter-count
+            claims. Documind-2B/3B are in training, not selectable yet.</p>
+        </div>
+      </div>
+            </div>
+            <div class="composer-spacer"></div>
+            <label class="auto-toggle" title="Auto switch agents per message — on: coding goes to CodeMind-1B automatically; off: locked to the selected model">
+              <span id="auto-label">Auto</span>
+              <span class="switch switch-small">
+                <input type="checkbox" id="auto-toggle" checked aria-labelledby="auto-label"
+                  aria-label="Auto switch agents">
+                <span class="track" aria-hidden="true"></span>
+              </span>
+            </label>
             <button class="icon-btn" id="mic-btn" type="button" disabled
               title="Voice coming soon" aria-label="Voice input — voice coming soon">
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
             </button>
-            <button class="model-pill" id="model-pill" type="button"
-              title="Agent: Auto — click to switch Documind-1B / CodeMind-1B"
-              aria-label="Agent Auto, open agent selector">✦ Auto</button>
             <button class="icon-btn" id="settings-gear" type="button"
               title="Settings — language, images, sources"
               aria-label="Open settings">
@@ -768,6 +881,7 @@ body.agent-codemind .logo-mark{background:linear-gradient(140deg,#238636,#2ea043
               title="Send message (Enter)" aria-label="Send message">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
             </button>
+            </div>
           </div>
         </form>
         <input type="file" id="file" hidden
@@ -793,10 +907,18 @@ const $ = id => document.getElementById(id);
 const chat = $("chat"), chatInner = $("chat-inner"), q = $("q"),
       form = $("form"), sendBtn = $("send-btn");
 const MODEL_ID = "documind-1b";
-/* v5 agents: Auto (default) / Documind-1B / CodeMind-1B */
-let agentMode = ["auto", "documind-1b", "codemind-1b"].includes(
-  localStorage.getItem("documind_agent"))
-  ? localStorage.getItem("documind_agent") : "auto";
+/* v5.1 agents: selected model + Auto switch (persisted).
+   Auto ON  -> payload model "auto" (server switches per message).
+   Auto OFF -> locked to the selected Documind-1B / CodeMind-1B. */
+const _legacyAgent = localStorage.getItem("documind_agent");
+let selectedAgent = ["documind-1b", "codemind-1b"].includes(
+  localStorage.getItem("documind_selected_agent"))
+  ? localStorage.getItem("documind_selected_agent")
+  : _legacyAgent === "codemind-1b" ? "codemind-1b" : "documind-1b";
+let autoSwitch = localStorage.getItem("documind_auto_switch") !== null
+  ? localStorage.getItem("documind_auto_switch") === "1"
+  : !["documind-1b", "codemind-1b"].includes(_legacyAgent);
+let agentMode = autoSwitch ? "auto" : selectedAgent;
 const AGENT_UI = {
   "auto": { name: "Auto", sub: "Auto-switches Documind-1B / CodeMind-1B",
             pill: "✦ Auto" },
@@ -808,22 +930,32 @@ const AGENT_UI = {
             pill: "✦ CodeMind-1B" }
 };
 function agentPlaceholder() {
-  if (agentMode === "codemind-1b")
+  if (!autoSwitch && selectedAgent === "codemind-1b")
     return lang === "de" ? "CodeMind-1B zum Coden fragen…"
                          : "Ask CodeMind-1B to code...";
   return lang === "de" ? "Nachricht an Documind-1B…"
                        : "Message Documind-1B…";
 }
 function applyAgentMode() {
+  agentMode = autoSwitch ? "auto" : selectedAgent;
   const ui = AGENT_UI[agentMode];
-  $("model-name").textContent = ui.name;
-  $("model-sub").textContent = ui.sub;
+  const sel = AGENT_UI[selectedAgent];
+  $("top-agent-name").textContent = ui.name;
+  $("top-agent-sub").textContent = ui.sub;
   const pill = $("model-pill");
-  pill.textContent = ui.pill;
-  pill.title = "Agent: " + ui.name + " — click to switch agent";
-  pill.setAttribute("aria-label", "Agent " + ui.name + ", open agent selector");
-  $("model-btn").setAttribute("aria-label", "Agent selector, currently " + ui.name);
-  document.body.classList.toggle("agent-codemind", agentMode === "codemind-1b");
+  pill.replaceChildren(document.createTextNode(
+    autoSwitch ? "Auto · " + sel.name + " " : sel.name + " "));
+  const chev = el("span", "", "▾");
+  chev.setAttribute("aria-hidden", "true");
+  pill.appendChild(chev);
+  pill.title = autoSwitch
+    ? "Model: Auto (switches to CodeMind-1B for coding) — click to choose"
+    : "Model: " + sel.name + " (locked) — click to choose";
+  pill.setAttribute("aria-label",
+    "Model selector, currently " + (autoSwitch ? "Auto" : sel.name));
+  $("auto-toggle").checked = autoSwitch;
+  document.body.classList.toggle("agent-codemind",
+    !autoSwitch && selectedAgent === "codemind-1b");
   document.querySelectorAll("#model-menu .menu-item").forEach(item => {
     const selected = item.dataset.model === agentMode;
     item.setAttribute("aria-checked", String(selected));
@@ -832,6 +964,8 @@ function applyAgentMode() {
   });
   q.placeholder = agentPlaceholder();
   localStorage.setItem("documind_agent", agentMode);
+  localStorage.setItem("documind_selected_agent", selectedAgent);
+  localStorage.setItem("documind_auto_switch", autoSwitch ? "1" : "0");
 }
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -866,7 +1000,7 @@ applyLang();
 
 /* ---------- menus (model selector + attach) ---------- */
 const MENUS = [
-  { btn: $("model-btn"), menu: $("model-menu") },
+  { btn: $("model-pill"), menu: $("model-menu") },
   { btn: $("attach-btn"), menu: $("attach-menu") }
 ];
 function closeMenus(except) {
@@ -894,8 +1028,12 @@ document.addEventListener("keydown", e => {
 document.querySelectorAll("#model-menu .menu-item").forEach(item => {
   item.addEventListener("click", () => {
     if (item.getAttribute("aria-disabled") === "true") return; /* coming soon: do nothing */
-    if (AGENT_UI[item.dataset.model]) {
-      agentMode = item.dataset.model;
+    if (item.dataset.model === "auto") {
+      autoSwitch = true;
+      applyAgentMode();
+    } else if (AGENT_UI[item.dataset.model]) {
+      selectedAgent = item.dataset.model;
+      autoSwitch = false; /* picking a model locks to it */
       applyAgentMode();
     }
     closeMenus(null);
@@ -903,6 +1041,11 @@ document.querySelectorAll("#model-menu .menu-item").forEach(item => {
   });
 });
 applyAgentMode();
+$("auto-toggle").addEventListener("change", e => {
+  autoSwitch = e.target.checked;
+  applyAgentMode();
+  q.focus();
+});
 
 /* ---------- mobile sidebar ---------- */
 function closeSidebar() {
@@ -1682,7 +1825,7 @@ function finalizeBot(shell, data, question, sourceOverride) {
     });
     col.appendChild(det);
   }
-  const iconActions = el("div", "icon-actions");
+  const iconActions = el("div", "answer-actions");
   const feedbackKey = "documind_feedback";
   let feedback = {};
   try { feedback = JSON.parse(localStorage.getItem(feedbackKey) || "{}"); } catch (e) {}
@@ -1703,22 +1846,21 @@ function finalizeBot(shell, data, question, sourceOverride) {
       });
       iconActions.appendChild(b);
     });
-  col.appendChild(iconActions);
-  const actions = el("div", "actions");
-  const copyBtn = el("button", "", "Copy answer");
+  const actions = iconActions;
+  const copyBtn = el("button", "", "⧉ Copy");
   copyBtn.type = "button";
   copyBtn.title = "Copy this answer to the clipboard";
   copyBtn.setAttribute("aria-label", "Copy answer");
   copyBtn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(data.answer_full || data.answer);
-      copyBtn.textContent = "Copied ✓";
-      setTimeout(() => { copyBtn.textContent = "Copy answer"; }, 1600);
+      copyBtn.textContent = "✓ Copied";
+      setTimeout(() => { copyBtn.textContent = "⧉ Copy"; }, 1600);
     } catch (e) { copyBtn.textContent = "Copy failed"; }
   });
   actions.appendChild(copyBtn);
   if (question) {
-    const regen = el("button", "", "Regenerate");
+    const regen = el("button", "", "↻ Regenerate");
     regen.type = "button";
     regen.title = "Ask the same question again";
     regen.setAttribute("aria-label", "Regenerate answer");
@@ -1804,7 +1946,7 @@ async function ask(question, sourceOverride, isRegenerate) {
           const nameEl = shell.col.querySelector(".bot-name");
           if (nameEl) nameEl.textContent = data.active_agent;
           if (data.auto_switched) {
-            $("model-pill").textContent = "✦ CodeMind-1B";
+            $("model-pill").textContent = "CodeMind-1B";
             document.body.classList.add("agent-codemind");
           }
         } else if (event === "delta") {
@@ -1971,7 +2113,6 @@ function openSettings() {
   $("panel-settings").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 $("settings-gear").addEventListener("click", openSettings);
-$("model-pill").addEventListener("click", () => $("model-btn").click());
 $("clear-chats").addEventListener("click", () => {
   chats = [];
   activeChatId = null;
