@@ -1,0 +1,92 @@
+"""DocuMind v5.1 UI polish: compact footer, in-composer model chooser.
+
+User feedback: answer chips / like-dislike / copy / regenerate /
+follow-ups were too big; the model chooser should sit inside the
+input field like ChatGPT, Auto should be a toggle, and the overall
+look should be professional with less styling.
+"""
+
+import unittest
+
+from rag.ui import INDEX_HTML
+
+
+class TestComposerModelChooser(unittest.TestCase):
+    def test_model_pill_inside_composer_bottom_row(self):
+        # Order inside the composer: textarea, attach, model pill,
+        # Auto toggle, send — the chooser is in the input field.
+        order = [
+            INDEX_HTML.index('id="q"'),
+            INDEX_HTML.index('class="composer-row"'),
+            INDEX_HTML.index('id="attach-btn"'),
+            INDEX_HTML.index('id="model-pill"'),
+            INDEX_HTML.index('id="auto-toggle"'),
+            INDEX_HTML.index('id="send-btn"'),
+        ]
+        self.assertEqual(order, sorted(order))
+
+    def test_no_top_bar_model_selector(self):
+        self.assertNotIn('id="model-btn"', INDEX_HTML)
+        # Minimal top header only: small agent name, no selector.
+        self.assertIn('id="top-agent-name"', INDEX_HTML)
+
+    def test_dropdown_opens_upward_from_pill(self):
+        self.assertIn("#model-menu{top:auto;bottom:calc(100% + 8px)",
+                      INDEX_HTML)
+        for model in ("auto", "documind-1b", "codemind-1b",
+                      "documind-2b", "documind-3b"):
+            self.assertIn(f'data-model="{model}"', INDEX_HTML)
+        self.assertGreaterEqual(INDEX_HTML.count("Coming soon"), 2)
+
+    def test_auto_toggle_persisted_and_locks_when_off(self):
+        self.assertIn('id="auto-toggle"', INDEX_HTML)
+        self.assertIn('aria-label="Auto switch agents"', INDEX_HTML)
+        self.assertIn("documind_auto_switch", INDEX_HTML)
+        self.assertIn("documind_selected_agent", INDEX_HTML)
+        # Effective payload model derives from toggle + selection.
+        self.assertIn('agentMode = autoSwitch ? "auto" : selectedAgent',
+                      INDEX_HTML)
+        self.assertIn("model: agentMode", INDEX_HTML)
+        # Picking a model from the pill locks to it (Auto off).
+        self.assertIn("autoSwitch = false; /* picking a model locks to it */",
+                      INDEX_HTML)
+
+
+class TestCompactAnswerFooter(unittest.TestCase):
+    def test_tiny_chips(self):
+        self.assertIn(".badge,.route-chip{border-radius:999px;"
+                      "padding:1px 7px;font-size:11px", INDEX_HTML)
+        self.assertIn(".meta{gap:5px;margin-top:8px;font-size:11px}",
+                      INDEX_HTML)
+
+    def test_single_compact_action_row(self):
+        self.assertIn('"answer-actions"', INDEX_HTML)
+        self.assertIn(".answer-actions button{height:26px", INDEX_HTML)
+        self.assertIn("font-size:11.5px", INDEX_HTML)
+        for marker in ("Like this answer", "Dislike this answer",
+                       "⧉ Copy", "↻ Regenerate"):
+            self.assertIn(marker, INDEX_HTML, marker)
+
+    def test_small_followup_chips(self):
+        self.assertIn(".followups .chip{padding:3px 9px;font-size:11.5px",
+                      INDEX_HTML)
+
+
+class TestProfessionalLessStyle(unittest.TestCase):
+    def test_neutral_palette_no_glow(self):
+        self.assertIn("--bg:#212121", INDEX_HTML)
+        self.assertIn("body{background:var(--bg)}", INDEX_HTML)
+        self.assertIn("--shadow:none", INDEX_HTML)
+
+    def test_functionality_kept_no_key_input(self):
+        for marker in ("/api/ask/stream", "code-block", "Copy code",
+                       "Prompt Templates", "Discover", "Settings",
+                       "Sources (", "documind_feedback"):
+            self.assertIn(marker, INDEX_HTML, marker)
+        self.assertNotIn('type="password"', INDEX_HTML)
+        self.assertNotIn("innerHTML", INDEX_HTML)
+        self.assertGreaterEqual(INDEX_HTML.count("aria-label="), 20)
+
+
+if __name__ == "__main__":
+    unittest.main()

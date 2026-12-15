@@ -12,9 +12,11 @@ from rag.ui import INDEX_HTML
 
 class TestV3ModelSelector(unittest.TestCase):
     def test_model_selector_present(self):
-        self.assertIn('id="model-btn"', INDEX_HTML)
+        # v5.1: model chooser lives inside the composer, not the top bar.
+        self.assertIn('id="model-pill"', INDEX_HTML)
         self.assertIn('id="model-menu"', INDEX_HTML)
-        self.assertIn("Agent selector", INDEX_HTML)
+        self.assertIn("Model selector", INDEX_HTML)
+        self.assertNotIn('id="model-btn"', INDEX_HTML)
         self.assertIn('aria-haspopup="menu"', INDEX_HTML)
 
     def test_documind_1b_selected_with_subtitle(self):
