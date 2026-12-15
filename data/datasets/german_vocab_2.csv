@@ -1,0 +1,61 @@
+german,english,category,example_sentence,source_note
+der Termin,appointment,daily,Ich habe morgen einen Termin beim Arzt.,synthetic sample
+die Wohnung,flat / apartment,housing,Die Wohnung ist in Berlin.,synthetic sample
+das Zimmer,room,housing,Das Zimmer ist hell und ruhig.,synthetic sample
+der Bahnhof,train station,travel,Der Bahnhof ist in der Nähe.,synthetic sample
+der Zug,train,travel,Der Zug fährt um acht Uhr ab.,synthetic sample
+die Fahrkarte,ticket,travel,Ich kaufe eine Fahrkarte nach Potsdam.,synthetic sample
+das Frühstück,breakfast,food,Das Frühstück ist um sieben Uhr.,synthetic sample
+das Mittagessen,lunch,food,Das Mittagessen ist in der Mensa.,synthetic sample
+das Abendessen,dinner,food,Wir kochen heute Abendessen zu Hause.,synthetic sample
+einkaufen,to shop,daily,Ich gehe im Supermarkt einkaufen.,synthetic sample
+die Rechnung,bill / invoice,money,Die Rechnung ist zu hoch.,synthetic sample
+bar bezahlen,to pay in cash,money,Kann ich bar bezahlen?,synthetic sample
+der Arzt,doctor,health,Der Arzt ist sehr freundlich.,synthetic sample
+das Krankenhaus,hospital,health,Das Krankenhaus ist groß.,synthetic sample
+das Wetter,weather,daily,Das Wetter ist heute sonnig.,synthetic sample
+gestern,yesterday,time,Gestern war ich in der Bibliothek.,synthetic sample
+heute,today,time,Heute lerne ich Deutsch.,synthetic sample
+morgen,tomorrow,time,Morgen habe ich eine Prüfung.,synthetic sample
+links,left,directions,Gehen Sie hier links.,synthetic sample
+rechts,right,directions,Der Bahnhof ist rechts.,synthetic sample
+geradeaus,straight ahead,directions,Gehen Sie geradeaus bis zur Ampel.,synthetic sample
+die Universität,university,study,Die Universität ist in Berlin.,synthetic sample
+die Vorlesung,lecture,study,Die Vorlesung beginnt um neun Uhr.,synthetic sample
+die Prüfung,exam,study,Die Prüfung ist nächste Woche.,synthetic sample
+die Hausaufgaben,homework,study,Ich mache meine Hausaufgaben.,synthetic sample
+die Bibliothek,library,study,Die Bibliothek ist bis zehn Uhr offen.,synthetic sample
+der Student,student (male),study,Der Student studiert Data Science.,synthetic sample
+die Studentin,student (female),study,Die Studentin kommt aus Indien.,synthetic sample
+das Semester,semester,study,Das Semester beginnt im Oktober.,synthetic sample
+der Stundenplan,timetable,study,Mein Stundenplan ist voll.,synthetic sample
+der Nebenjob,side job,work,Mein Nebenjob ist am Wochenende.,synthetic sample
+die Schicht,shift,work,Meine Schicht beginnt um acht Uhr.,synthetic sample
+die Zusage,acceptance / offer,work,Ich habe eine Zusage bekommen.,synthetic sample
+der Urlaubstag,day of holiday leave,work,Ich nehme einen Urlaubstag im Dezember.,synthetic sample
+die Probezeit,probation period,work,Die Probezeit dauert drei Monate.,synthetic sample
+die Weiterbildung,further training,work,Die Weiterbildung beginnt im Januar.,synthetic sample
+die Kenntnisse,knowledge / skills,work,Meine Deutschkenntnisse sind A2.,synthetic sample
+der Kollege,colleague (male),work,Mein Kollege hilft mir.,synthetic sample
+die Kollegin,colleague (female),work,Die Kollegin arbeitet im Büro.,synthetic sample
+das Büro,office,work,Das Büro ist im Zentrum.,synthetic sample
+die Krankmeldung,sick note notification,work,Die Krankmeldung geht an die Personalabteilung.,synthetic sample
+der Besprechungsraum,meeting room,work,Wir treffen uns im Besprechungsraum.,synthetic sample
+die Ummeldung,change of address registration,admin,Die Ummeldung ist nach dem Umzug nötig.,synthetic sample
+das Einwohnermeldeamt,residents registration office,admin,Das Einwohnermeldeamt ist im Rathaus.,synthetic sample
+der Ausweis,ID card,admin,Ich zeige meinen Ausweis.,synthetic sample
+der Personalausweis,identity card,admin,Der Personalausweis liegt im Portemonnaie.,synthetic sample
+das Konto,bank account,money,Ich eröffne ein Konto.,synthetic sample
+die Miete,rent,housing,Die Miete ist jeden Monat fällig.,synthetic sample
+der Vermieter,landlord,housing,Der Vermieter wohnt in Berlin.,synthetic sample
+die Küche,kitchen,housing,Die Küche ist klein aber modern.,synthetic sample
+das Badezimmer,bathroom,housing,Das Badezimmer ist neu.,synthetic sample
+der Schlüssel,key,housing,Ich habe den Schlüssel verloren.,synthetic sample
+die Straße,street,city,Die Straße ist lang.,synthetic sample
+die Brücke,bridge,city,Die Brücke geht über den Fluss.,synthetic sample
+der Fluss,river,nature,Der Fluss heißt Spree.,synthetic sample
+der Park,park,city,Der Park ist grün und ruhig.,synthetic sample
+das Fahrrad,bicycle,travel,Ich fahre mit dem Fahrrad zur Uni.,synthetic sample
+der Bus,bus,travel,Der Bus kommt in fünf Minuten.,synthetic sample
+die U-Bahn,underground / metro,travel,Die U-Bahn ist schnell.,synthetic sample
+die Haltestelle,stop / station,travel,Die Haltestelle ist dort drüben.,synthetic sample
