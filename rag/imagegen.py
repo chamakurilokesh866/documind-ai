@@ -20,12 +20,21 @@ Provider selection (auto):
    Default model ``black-forest-labs/flux.1-schnell`` (FLUX.1
    schnell, Apache-2.0); ``IMAGE_MODEL`` overrides the model slug
    (e.g. ``black-forest-labs/flux.1-dev``) and ``IMAGE_BASE_URL``
-   overrides the genai base URL (self-hosted NIM). With the
-   default model, failures fall back to
-   ``stabilityai/stable-diffusion-3.5-large`` (note: SD3.5 Large
-   is non-commercial-ready on build.nvidia.com — commercial use
-   needs a Stability AI licence; FLUX.1 schnell is the
-   commercial-safe default).
+   overrides the genai base URL (self-hosted NIM).
+
+   v7.1 slug chain: NVIDIA renames/retires hosted image slugs
+   (live 404 ``model_not_found`` for ``flux.1-schnell``), so with
+   the default model the endpoint slugs are tried in order
+   ``flux.1-schnell`` -> ``flux1-schnell`` ->
+   ``stable-diffusion-3.5-large`` -> ``stable-diffusion-xl`` ->
+   ``flux.1-dev``, advancing on 404/410 (and other per-model
+   failures, never on auth/rate-limit/timeout). The first slug
+   that succeeds is remembered in-process and tried first on the
+   next request; health reports attempted + working slugs. An
+   explicit ``IMAGE_MODEL`` is still respected exactly. Note
+   SD3.5 Large is non-commercial-ready on build.nvidia.com —
+   commercial use needs a Stability AI licence; FLUX.1 schnell
+   is the commercial-safe default.
 
 NVIDIA payload schemas (build.nvidia.com API references):
 - FLUX.1 schnell: ``{prompt, width: 1024, height: 1024,
@@ -35,8 +44,12 @@ NVIDIA payload schemas (build.nvidia.com API references):
   steps: 50}`` (cfg >1, steps 5-100).
 - SD3.5 Large: ``{prompt, aspect_ratio: "1:1", cfg_scale: 4.5,
   seed: 0, steps: 30}``.
-On HTTP 400 each model is retried once with a minimal
-``{prompt}``-only payload before moving down the chain.
+- SDXL: ``{text_prompts: [{text, weight: 1}], cfg_scale: 5,
+  sampler: "K_EULER_ANCESTRAL", seed: 0, steps: 25}`` (SDXL NIM
+  has no plain ``prompt`` field).
+On HTTP 400 each model is retried once with a minimal payload
+(``{prompt}``, or ``{text_prompts: [...]}`` for SDXL) before
+moving down the chain.
 
 Free use: NVIDIA's Developer Program offers free prototyping
 access to hosted NIM APIs with rate limits and trial terms —
@@ -53,6 +66,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,6 +77,45 @@ DEFAULT_MODEL = "gpt-image-1"
 NVIDIA_GENAI_BASE_URL = "https://ai.api.nvidia.com/v1/genai"
 NVIDIA_DEFAULT_MODEL = "black-forest-labs/flux.1-schnell"
 NVIDIA_FALLBACK_MODEL = "stabilityai/stable-diffusion-3.5-large"
+# v7.1: hosted-slug chain, tried in this order on 404/model_not_found.
+NVIDIA_MODEL_CHAIN = (
+    "black-forest-labs/flux.1-schnell",
+    "black-forest-labs/flux1-schnell",
+    "stabilityai/stable-diffusion-3.5-large",
+    "stabilityai/stable-diffusion-xl",
+    "black-forest-labs/flux.1-dev",
+)
+# In-process memory: slug that last succeeded (tried first next
+# time) + every slug attempted since process start, in order.
+_slug_lock = threading.Lock()
+_working_slug: str | None = None
+_attempted_slugs: list[str] = []
+
+
+def reset_image_slug_state() -> None:
+    """Clear remembered working/attempted slugs (tests, config change)."""
+    global _working_slug
+    with _slug_lock:
+        _working_slug = None
+        _attempted_slugs.clear()
+
+
+def _record_attempt(model: str) -> None:
+    with _slug_lock:
+        if model not in _attempted_slugs:
+            _attempted_slugs.append(model)
+
+
+def _record_working(model: str) -> None:
+    global _working_slug
+    with _slug_lock:
+        _working_slug = model
+
+
+def _slug_state() -> tuple[str | None, list[str]]:
+    with _slug_lock:
+        return _working_slug, list(_attempted_slugs)
+
 DEFAULT_SIZE = "1024x1024"
 TIMEOUT_SECONDS = 60
 MAX_PROMPT_CHARS = 1000
@@ -165,11 +218,21 @@ def image_generation_configured() -> bool:
 def image_status() -> dict:
     """Safe status for health/answers — provider/model, never the key."""
     config = env_image_config()
+    working, attempted = _slug_state()
     if config is None:
         return {"configured": False, "status": "not_configured",
-                "provider": None, "model": None}
+                "provider": None, "model": None,
+                "working_model": working,
+                "attempted_models": attempted,
+                "candidate_models": []}
+    candidates = list(NVIDIA_MODEL_CHAIN) \
+        if config.provider == "nvidia-nim" \
+        and not config.model_explicit else [config.model]
     return {"configured": True, "status": "configured",
-            "provider": config.provider, "model": config.model}
+            "provider": config.provider, "model": config.model,
+            "working_model": working,
+            "attempted_models": attempted,
+            "candidate_models": candidates}
 
 
 def _categorise(status: int) -> str:
@@ -224,31 +287,61 @@ def _post_json(url: str, payload: dict, api_key: str,
 
 def _nvidia_payload(model: str, prompt: str) -> dict:
     """Per-model NIM payload (schemas in module docstring)."""
-    if "flux.1-schnell" in model:
+    name = model.lower()
+    if "schnell" in name:  # flux.1-schnell and flux1-schnell
         return {"prompt": prompt, "width": 1024, "height": 1024,
                 "cfg_scale": 0, "seed": 0, "steps": 4}
-    if "flux.1-dev" in model or "flux" in model:
-        return {"prompt": prompt, "width": 1024, "height": 1024,
-                "cfg_scale": 5, "seed": 0, "steps": 50}
-    if "stable-diffusion-3" in model:
+    if "stable-diffusion-xl" in name or name.endswith("/sdxl"):
+        return {"text_prompts": [{"text": prompt, "weight": 1}],
+                "cfg_scale": 5, "sampler": "K_EULER_ANCESTRAL",
+                "seed": 0, "steps": 25}
+    if "stable-diffusion-3" in name:
         return {"prompt": prompt, "aspect_ratio": "1:1",
                 "cfg_scale": 4.5, "seed": 0, "steps": 30}
+    if "flux" in name:  # flux.1-dev / flux1-dev
+        return {"prompt": prompt, "width": 1024, "height": 1024,
+                "cfg_scale": 5, "seed": 0, "steps": 50}
     return {"prompt": prompt, "width": 1024, "height": 1024,
             "seed": 0}
 
 
+def _nvidia_minimal_payload(model: str, prompt: str) -> dict:
+    if "stable-diffusion-xl" in model.lower():
+        return {"text_prompts": [{"text": prompt, "weight": 1}]}
+    return {"prompt": prompt}
+
+
+# Per-model failures worth trying the next slug for. Auth,
+# rate-limit, timeout and network errors would hit every slug
+# (and timeouts would multiply latency), so they stop the chain.
+_ADVANCE_CATEGORIES = frozenset({
+    "model_not_found", "provider_error", "bad_request",
+    "bad_response", "empty_response",
+})
+
+
+def _nvidia_models(config: ImageConfig) -> list[str]:
+    """Slug order: remembered working slug first, then the chain."""
+    if config.model_explicit:
+        return [config.model]
+    chain = list(NVIDIA_MODEL_CHAIN)
+    if config.model not in chain:
+        chain.insert(0, config.model)
+    working, _ = _slug_state()
+    if working in chain:
+        chain.remove(working)
+        chain.insert(0, working)
+    return chain
+
+
 def _generate_nvidia(prompt: str, config: ImageConfig,
                      timeout: float) -> dict:
-    # Default model gets the SD3.5 fallback; an explicit
-    # IMAGE_MODEL is respected exactly (no silent model swap).
-    models = [config.model]
-    if not config.model_explicit \
-            and config.model == NVIDIA_DEFAULT_MODEL:
-        models.append(NVIDIA_FALLBACK_MODEL)
     last_error: ImageGenError | None = None
-    for model in models:
+    for model in _nvidia_models(config):
+        _record_attempt(model)
         url = f"{config.base_url}/{model}"
-        payloads = [_nvidia_payload(model, prompt), {"prompt": prompt}]
+        payloads = [_nvidia_payload(model, prompt),
+                    _nvidia_minimal_payload(model, prompt)]
         for attempt, payload in enumerate(payloads):
             try:
                 data = _post_json(url, payload, config.api_key, timeout)
@@ -265,12 +358,19 @@ def _generate_nvidia(prompt: str, config: ImageConfig,
                 break
             b64 = artifacts[0].get("base64")
             if isinstance(b64, str) and b64.strip():
+                _record_working(model)
+                _, attempted = _slug_state()
                 return {
                     "url": f"data:image/png;base64,{b64.strip()}",
                     "prompt": prompt, "generated": True,
                     "provider": "nvidia-nim", "model": model,
+                    "working_model": model,
+                    "attempted_models": attempted,
                 }
             last_error = ImageGenError("empty_response")
+            break
+        if last_error is not None \
+                and last_error.category not in _ADVANCE_CATEGORIES:
             break
     raise last_error or ImageGenError("provider_error")
 

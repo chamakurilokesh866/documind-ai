@@ -457,6 +457,13 @@ class RagWebApp:
                 # Provider/model names only — never the key.
                 "image_generation_provider": image_status()["provider"],
                 "image_generation_model": image_status()["model"],
+                # v7.1 slug chain diagnostics (names only, no key).
+                "image_generation_working_model":
+                    image_status()["working_model"],
+                "image_generation_attempted_models":
+                    image_status()["attempted_models"],
+                "image_generation_candidate_models":
+                    image_status()["candidate_models"],
                 # VisionMind-1B agent + its current engine (honest
                 # disclosure; engine swaps via env, brand stays).
                 "visionmind": VISIONMIND_NAME,
@@ -475,7 +482,7 @@ class RagWebApp:
                     os.environ.get("WHATSAPP_VERIFY_TOKEN")),
                 "visionmind_engine": (
                     f'{image_status()["provider"]}:'
-                    f'{image_status()["model"]}'
+                    f'{image_status()["working_model"] or image_status()["model"]}'
                     if image_status()["configured"] else None
                 ),
             },
