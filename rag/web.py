@@ -179,6 +179,7 @@ from .feedback import record_feedback, record_preference, export_training
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
+from .ui_india import INDIA_CSS, INDIA_HTML, INDIA_JS
 from .uploads import (
     IMAGE_SUFFIXES,
     SUPPORTED_SUFFIXES,
@@ -191,6 +192,14 @@ from .uploads import (
     valid_session_id,
     validate_upload_bytes,
 )
+
+
+def _default_page() -> str:
+    """HTML for ``/``: the India-first UI unless DOCUMIND_UI=classic."""
+    if os.environ.get("DOCUMIND_UI", "").strip().lower() == "classic":
+        return INDEX_HTML
+    return INDIA_HTML
+
 
 MAX_ASK_BODY_BYTES = 128 * 1024
 # Base64 inflates by ~4/3; allow a 10 MB file plus JSON overhead.
@@ -3123,10 +3132,22 @@ def make_handler(app: RagWebApp):
         def _handle_get(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
-            if path in ("/", "/index.html"):
-                body = INDEX_HTML.encode("utf-8")
+            # v15: the India-first UI is the default page; the previous
+            # single-file UI stays at /classic (DOCUMIND_UI=classic
+            # restores it as the default).
+            static = {
+                "/": (_default_page(), "text/html; charset=utf-8"),
+                "/index.html": (_default_page(), "text/html; charset=utf-8"),
+                "/classic": (INDEX_HTML, "text/html; charset=utf-8"),
+                "/static/india.css": (INDIA_CSS, "text/css; charset=utf-8"),
+                "/static/india.js": (INDIA_JS,
+                                     "text/javascript; charset=utf-8"),
+            }
+            if path in static:
+                text, content_type = static[path]
+                body = text.encode("utf-8")
                 self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Type", content_type)
                 if "gzip" in (self.headers.get("Accept-Encoding") or ""):
                     body = gzip.compress(body, compresslevel=6)
                     self.send_header("Content-Encoding", "gzip")

@@ -31,6 +31,17 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
 - **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 5 sample datasets: 321 chunks total.
 
+
+## India-first interface (v15 "Bharat")
+
+`/` now serves a new India-first UI (`rag/ui_india.py`, loaded as same-origin `/static/india.css` + `/static/india.js`, no inline script). The previous UI stays at `/classic`; set `DOCUMIND_UI=classic` to make it the default again.
+
+- English + all Indian languages first, German last; Noto fonts for Devanagari, Telugu, Tamil, Kannada, Malayalam, Bengali, Gujarati, Gurmukhi and Odia with system fallbacks.
+- Short answer first with an expandable full answer, clickable [n] citations, a source drawer showing which sentences each source supports, and a compact trust panel (confidence, grounding, checks).
+- Per-answer language switcher (re-ask in any Indian language), read-aloud with Indian-language voices when installed, copy, share, export (Markdown, text, PDF), feedback, regenerate, follow-up chips, and an India-context card with official portals (UPI, Aadhaar, ISRO, PAN, passport ...).
+- Uploads (PDF, DOCX, text, photos and scanned PDFs via in-browser OCR), Document X-ray, CV-job match, flashcards, sign-in with memory, privacy mode, local chat history with search.
+- Light and dark themes, works from 360 px wide, keyboard and screen-reader friendly. All model and document text is rendered with textContent (no HTML sinks).
+
 ## What's new in v12.1 — model audit, own models first
 
 - **Governing spec**: [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md)
