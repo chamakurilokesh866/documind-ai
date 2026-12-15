@@ -9,14 +9,14 @@ when confidence is low instead of guessing.
 
 39 labelled questions (35 answerable EN/DE incl. typos, dataset,
 world-knowledge and source-filter questions; 4 out-of-corpus), over
-14 corpus documents + 4 synthetic sample datasets (281 chunks), via
+14 corpus documents + 5 sample datasets (321 chunks, Documind-1B artefact applied), via
 `python -m rag eval`:
 
 | Metric | Result |
 | --- | --- |
-| Recall@1 | 0.971 |
+| Recall@1 | 1.000 |
 | Recall@3 | 1.000 |
-| MRR | 0.986 |
+| MRR | 1.000 |
 | Abstention accuracy (4 out-of-corpus) | 1.000 |
 | False abstentions | 0 |
 
