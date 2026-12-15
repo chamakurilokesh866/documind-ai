@@ -7,6 +7,11 @@ like a chat product instead of a search box:
   an abstention, no citations needed.
 - ``image``      -> explicit picture request; image retrieval fires
   automatically and the subject is extracted for the image search.
+- ``image_generate`` -> "generate/draw/create/paint/make an image of
+  X": AI image generation (rag/imagegen.py) when configured on the
+  server, otherwise an honest not-configured answer plus retrieved
+  pictures labelled as retrieved. Distinct from ``image`` (show/find
+  existing pictures).
 - ``cv``         -> CV / job-match guidance; routed to the user's
   uploads first, then CV/career knowledge.
 - ``document``   -> question about the built-in corpus or an uploaded
@@ -209,6 +214,7 @@ AI_LABELS = {
     "conversation": "AI conversation — not from documents",
     "creative": "AI creative writing — not from documents",
     "general": "AI general answer — not from documents",
+    "image_generate": "AI-generated image — not from documents",
 }
 
 # Topic -> corpus sources searched first for that topic. Order is
@@ -461,14 +467,16 @@ _GERMAN_MARKERS = frozenset({
 class Route:
     """Classification of one user message."""
 
-    # greeting|thanks|help|coding|conversation|creative|image|cv|
-    # document|follow_up
+    # greeting|thanks|help|coding|conversation|creative|image|
+    # image_generate|cv|document|follow_up
     intent: str
     language: str = "en"  # "en" | "de"
     sources: list[str] = field(default_factory=list)  # auto-picked
     source_labels: list[str] = field(default_factory=list)
     wants_images: bool = False
     image_query: str = ""
+    # Subject/prompt for image_generate ("a cat in Berlin").
+    image_prompt: str = ""
     document_only: bool = False
     use_uploads: bool = False
     needs_upload: bool = False
@@ -480,6 +488,7 @@ class Route:
             "sources": list(self.sources),
             "source_labels": list(self.source_labels),
             "wants_images": self.wants_images,
+            "image_prompt": self.image_prompt,
             "document_only": self.document_only,
             "use_uploads": self.use_uploads,
             "needs_upload": self.needs_upload,
@@ -499,7 +508,8 @@ def detect_language(text: str) -> str:
 
 def _clean_image_query(text: str) -> str:
     cleaned = re.sub(
-        r"^(please\s+)?(show|display|zeige?|zeigen|zeig)\s+(me\s+|mir\s+)?"
+        r"^(please\s+)?(show|display|find|search|zeige?|zeigen|zeig|"
+        r"finde?|suche?)\s+(me\s+|mir\s+)?"
         r"(pictures?|images?|photos?|bilder|fotos?)\s+(of|from|von|vom|der|des)?\s*",
         "", text.strip(), flags=re.IGNORECASE,
     )
@@ -509,6 +519,58 @@ def _clean_image_query(text: str) -> str:
     )
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ?.!")
     return cleaned or text.strip()
+
+
+# --- v6: image generation vs image retrieval --------------------------
+# "Generate/draw/create/paint/make an image of X" wants a *new* AI
+# image; "show/find pictures of X" wants existing pictures retrieved
+# (intent ``image``). The generation verb + image noun is the signal;
+# draw/paint/sketch + a subject also counts ("draw a cat"), except
+# idioms ("draw a conclusion"). German: "erstelle/generiere/male ein
+# Bild von X", "male eine Katze".
+_IMAGE_NOUN = (
+    r"(?:image|picture|photo|illustration|artwork|painting|drawing|"
+    r"poster|logo|bild|foto|zeichnung|gemälde|gemaelde)"
+)
+_GENERATE_IMAGE_RE = re.compile(
+    r"^(?:please\s+|bitte\s+)?(?:can you\s+|could you\s+|"
+    r"kannst du\s+)?"
+    r"(?:generate|create|make|draw|paint|design|render|produce|"
+    r"generiere|generieren|erstelle|erstellen|male|malen|zeichne|"
+    r"zeichnen|mach|mache)\s+"
+    r"(?:me\s+|us\s+|mir\s+|uns\s+)?"
+    r"(?:a|an|the|ein|eine|einen|einem|das|die|den)?\s*"
+    r"(?:[\w-]+\s+){0,2}?" + _IMAGE_NOUN +
+    r"(?:\s+(?:of|for|showing|with|von|vom|mit|für|fuer))?\s*(.*)$",
+    re.IGNORECASE,
+)
+_DRAW_SUBJECT_RE = re.compile(
+    r"^(?:please\s+|bitte\s+)?(?:can you\s+|could you\s+|"
+    r"kannst du\s+)?"
+    r"(?:draw|paint|sketch|illustrate|male|zeichne)\s+"
+    r"(?:me\s+|mir\s+)?"
+    r"((?:a|an|the|ein|eine|einen)\s+.+)$",
+    re.IGNORECASE,
+)
+_DRAW_IDIOMS = ("conclusion", "line", "attention", "parallel",
+                "distinction", "comparison", "breath", "blank")
+
+
+def image_generation_prompt(text: str) -> str | None:
+    """Prompt when ``text`` asks to generate an image, else None."""
+    raw = (text or "").strip().strip(" ?.!…")
+    match = _GENERATE_IMAGE_RE.match(raw)
+    if match:
+        subject = (match.group(1) or "").strip(" ?.!…")
+        return subject or raw
+    match = _DRAW_SUBJECT_RE.match(raw)
+    if match:
+        subject = match.group(1).strip(" ?.!…")
+        lowered = subject.lower()
+        if not any(word in lowered for word in _DRAW_IDIOMS) \
+                and len(subject.split()) <= 14:
+            return subject
+    return None
 
 
 def topic_sources(text: str) -> list[str]:
@@ -570,6 +632,18 @@ def classify(
     if any(lowered == p or lowered.startswith(p + " ")
            for p in _HELP_PHRASES) and len(words) <= 8:
         route.intent = "help"
+        route.sources, route.source_labels = [], []
+        return route
+
+    # --- v6: image generation (before coding/creative: "create an
+    # image..." is not code, "draw a cat" is not a story) -------------
+    gen_prompt = image_generation_prompt(raw)
+    if gen_prompt is not None:
+        route.intent = "image_generate"
+        route.image_prompt = gen_prompt
+        # Fallback retrieval subject if generation is unavailable.
+        route.image_query = gen_prompt
+        route.wants_images = False
         route.sources, route.source_labels = [], []
         return route
 

@@ -10,8 +10,26 @@ API:
 - ``GET  /``                     the app
 - ``GET  /api/health``           status, corpus size, feature flags
 - ``GET  /api/sources``          corpus/dataset sources (+ session uploads)
-- ``POST /api/ask``              {question, model, top_k, source, session_id, history, images}
+- ``POST /api/ask``              {question, model, top_k, source, session_id, history, images, chat_id?}
 - ``POST /api/ask/stream``       same body, SSE meta/delta/done events
+
+v6 dashboard (cookie session ``documind_session``, HttpOnly,
+SameSite=Lax; authed mutations need header ``X-DocuMind-Request: 1``):
+- ``POST /api/auth/signup|login`` {email, password, name?} -> {ok, user} + cookie
+- ``POST /api/auth/logout``       -> {ok}, clears the cookie
+- ``GET  /api/auth/me``           -> {user|null}
+- ``GET/POST /api/chats``, ``GET/DELETE /api/chats/{id}``
+- ``GET /api/documents``, ``DELETE /api/documents/{id}``
+- ``GET/POST /api/memory``, ``DELETE /api/memory/{id}``
+- ``GET  /api/stats``             dashboard counts + recent activity
+
+Persistence is Supabase Postgres via PostgREST when
+``SUPABASE_URL`` + ``SUPABASE_SERVICE_ROLE_KEY`` are set in the
+server environment, else a local SQLite fallback (see rag/db.py).
+Guests keep working exactly as before. Signed-in asks may pass
+``chat_id`` (created first via POST /api/chats); the server then
+saves the user+assistant messages and returns ``chat_id``.
+"Generate an image of X" uses rag/imagegen.py when configured.
 
 ``model`` selects the Documind model: only ``documind-1b``
 (case-insensitive; missing defaults to it) is available;
@@ -51,7 +69,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .answer import (
     ABSTAIN_MESSAGE,
@@ -70,7 +88,27 @@ from .answer import (
     general_messages,
     stream_chat_text,
 )
+from .db import (
+    SESSION_TTL_DAYS,
+    DbError,
+    Store,
+    hash_password,
+    hash_token,
+    new_session_token,
+    public_user,
+    session_expiry,
+    store_from_env,
+    valid_email,
+    verify_password,
+)
+from .imagegen import (
+    ImageGenError,
+    generate_image,
+    image_generation_configured,
+    image_status,
+)
 from .router import AI_LABELS, classify, resolve_agent
+from .text import tokenize
 from .images import search_images, wants_images
 from .model import (
     CODEMIND_ID,
@@ -99,6 +137,11 @@ MAX_ASK_BODY_BYTES = 128 * 1024
 MAX_UPLOAD_BODY_BYTES = int(MAX_UPLOAD_BYTES * 1.4) + 64 * 1024
 MAX_QUESTION_CHARS = 8000  # room for pasted code (v5)
 UPLOADS_SOURCE = "__uploads__"
+SESSION_COOKIE = "documind_session"
+CSRF_HEADER = "X-DocuMind-Request"
+MAX_SMALL_BODY_BYTES = 32 * 1024  # auth / chats / memory payloads
+MAX_MEMORY_CHARS = 1000
+MAX_TITLE_CHARS = 120
 
 # Content-Security-Policy. The UI is one embedded HTML file with
 # inline <script>/<style>, so script-src/style-src need
@@ -137,7 +180,7 @@ SECURITY_HEADERS = {
 }
 
 # Per-IP fixed-window rate limits (requests per minute).
-DEFAULT_RATE_LIMITS = {"ask": 30, "upload": 10, "general": 120}
+DEFAULT_RATE_LIMITS = {"ask": 30, "upload": 10, "general": 120, "auth": 10}
 
 
 class RateLimiter:
@@ -232,6 +275,81 @@ def escape_html(text: str) -> str:
     return html.escape(str(text), quote=True)
 
 
+# ---------------------------------------------------------------------------
+# v6 auto-memory: "remember that X" / "my name is X" / "I prefer X"
+# ---------------------------------------------------------------------------
+
+_REMEMBER_RE = re.compile(
+    r"^(?:please\s+)?remember\s+(?:that\s+)?(.+)$", re.IGNORECASE)
+_NAME_RE = re.compile(
+    r"^(?:hi[,!]?\s+)?my name is\s+([A-Za-zÄÖÜäöüß][\wÄÖÜäöüß' -]{0,60})$",
+    re.IGNORECASE)
+_PREFER_RE = re.compile(
+    r"^i\s+(?:prefer|like|love)\s+(.+)$", re.IGNORECASE)
+_LIVE_RE = re.compile(r"^i\s+live\s+in\s+(.+)$", re.IGNORECASE)
+_FAVOURITE_RE = re.compile(
+    r"^my\s+(favou?rite\s+[\w ]{1,30}?)\s+is\s+(.+)$", re.IGNORECASE)
+_RECALL_PHRASES = (
+    "what is my name", "what's my name", "whats my name",
+    "what do you remember", "what do you know about me",
+    "remember about me", "my preferences", "what do i prefer",
+    "what do i like", "where do i live", "my favourite",
+    "my favorite", "about me",
+)
+_PERSONAL_MARKERS = frozenset({
+    "my", "me", "i", "mine", "prefer", "preference", "preferences",
+    "favourite", "favorite", "name", "remember", "live", "lives",
+})
+
+
+def extract_memory(question: str) -> str | None:
+    """Memory text to save from a statement, or None.
+
+    Only short, statement-shaped messages count — a compound
+    question ("my name is X, what is the capital...?") is answered,
+    not memorised.
+    """
+    text = (question or "").strip().strip(".!…")
+    if not text or "?" in text or len(text) > 300:
+        return None
+    match = _REMEMBER_RE.match(text)
+    if match:
+        captured = match.group(1).strip().strip(".!…")
+        if captured:
+            return captured[0].upper() + captured[1:]
+        return None
+    match = _NAME_RE.match(text)
+    if match:
+        return f"User's name is {match.group(1).strip()}"
+    match = _FAVOURITE_RE.match(text)
+    if match:
+        return (f"User's {match.group(1).strip().lower()} is "
+                f"{match.group(2).strip()}")
+    match = _PREFER_RE.match(text)
+    if match and len(text.split()) <= 14:
+        return f"User prefers {match.group(1).strip()}"
+    match = _LIVE_RE.match(text)
+    if match and len(text.split()) <= 10:
+        return f"User lives in {match.group(1).strip()}"
+    return None
+
+
+def _relevant(question: str, texts: list[str], *, limit: int) -> list[int]:
+    """Indexes of texts relevant to the question (token overlap)."""
+    q_tokens = set(tokenize(question))
+    scored = []
+    for index, text in enumerate(texts):
+        overlap = len(q_tokens & set(tokenize(text)))
+        if overlap:
+            scored.append((-overlap, index))
+    scored.sort()
+    return [index for _score, index in scored[:limit]]
+
+
+# Verified against when the email is unknown (login timing parity).
+_DUMMY_PASSWORD_HASH = hash_password("documind-dummy-password")
+
+
 class RagWebApp:
     """Transport-independent API logic (unit-testable without sockets)."""
 
@@ -239,10 +357,28 @@ class RagWebApp:
         self,
         retriever: HybridRetriever,
         session_store: SessionStore | None = None,
+        db_store: Store | None = None,
     ):
         self.retriever = retriever
         self._sources = sorted({c.source for c in retriever.chunks})
         self.sessions = session_store or SessionStore(retriever.chunks)
+        # v6 persistence: Supabase (env) or SQLite fallback. A broken
+        # config must never stop guest mode: db=None, health says so.
+        self.db_error: str | None = None
+        if db_store is not None:
+            self.db: Store | None = db_store
+        else:
+            try:
+                self.db = store_from_env()
+            except DbError as exc:
+                self.db = None
+                self.db_error = exc.category
+        # Which DB documents are loaded into each user's session
+        # retriever: user_id -> signature tuple (see _ensure_user_docs).
+        self._loaded_docs: dict[object, tuple] = {}
+        self._loaded_docs_lock = threading.Lock()
+        # Cached DB ping for health (never blocks health for long).
+        self._db_ping: tuple[float, bool] = (0.0, False)
         # Small response cache: repeated questions (example chips,
         # regenerate) answer instantly.
         self._cache: dict[str, tuple[float, dict]] = {}
@@ -266,7 +402,18 @@ class RagWebApp:
 
     # -- read endpoints ----------------------------------------------------
 
+    def _db_status(self) -> str:
+        if self.db is None:
+            return "not_configured"
+        now = time.time()
+        checked_at, ok = self._db_ping
+        if now - checked_at > 30:
+            ok = self.db.ping()
+            self._db_ping = (now, ok)
+        return "ok" if ok else "unavailable"
+
     def health(self) -> dict:
+        db_kind = self.db.kind if self.db is not None else "none"
         return {
             "status": "ok",
             "model": MODEL_NAME,
@@ -286,10 +433,17 @@ class RagWebApp:
                 "auto_switch": True,
                 "coding": True,
                 "conversation": True,
+                # v6 dashboard: backend kind only — no URL, no key.
+                "db": db_kind,
+                "db_status": self._db_status(),
+                "auth": self.db is not None,
+                "memory": self.db is not None,
+                "image_generation": image_generation_configured(),
             },
         }
 
-    def sources(self, session_id: str | None = None) -> dict:
+    def sources(self, session_id: str | None = None,
+                user: dict | None = None) -> dict:
         counts = Counter(c.source for c in self.retriever.chunks)
         titles: dict[str, str] = {}
         kinds: dict[str, str] = {}
@@ -305,12 +459,19 @@ class RagWebApp:
             }
             for source in self._sources
         ]
-        uploads = self.sessions.documents_for(session_id)
+        if user is not None:
+            try:
+                self._ensure_user_docs(user)
+            except DbError:
+                pass  # sources listing must not fail on DB trouble
+            uploads = self.sessions.documents_for(self._user_session_key(user))
+        else:
+            uploads = self.sessions.documents_for(session_id)
         return {"sources": sources, "uploads": uploads}
 
     # -- upload ------------------------------------------------------------
 
-    def upload(self, payload) -> tuple[int, dict]:
+    def upload(self, payload, user: dict | None = None) -> tuple[int, dict]:
         if not isinstance(payload, dict):
             return 400, {"error": "Request body must be a JSON object."}
         session_id = payload.get("session_id")
@@ -365,20 +526,48 @@ class RagWebApp:
             return 400, {
                 "error": "Provide either 'content_base64' (file) or 'text' (pasted/OCR)."
             }
+        # Signed-in uploads persist to the user's dashboard documents
+        # and load into their own retriever (user-<id> session key),
+        # so they survive restarts and never leak to guests/other
+        # users. Guest uploads stay session-memory only, as before.
+        effective_session = session_id
+        persisted = None
+        if user is not None and self.db is not None:
+            effective_session = self._user_session_key(user)
+            try:
+                self._ensure_user_docs(user)
+            except DbError as exc:
+                return self._db_error_response(exc)
         try:
-            meta = self.sessions.add_document(session_id, filename, extracted)
+            meta = self.sessions.add_document(
+                effective_session, filename, extracted)
         except UploadError as exc:
             return 400, {"error": str(exc)}
-        return 200, {
+        if user is not None and self.db is not None:
+            try:
+                persisted = self.db.upsert_document(
+                    user["id"], filename, extracted, meta["chunks"])
+                self._mark_docs_loaded(user)
+            except DbError as exc:
+                return self._db_error_response(exc)
+            meta = {**meta, "id": persisted["id"]}
+        body = {
             "ok": True,
             "needs_ocr": False,
             "document": meta,
-            "uploads": self.sessions.documents_for(session_id),
+            "uploads": self.sessions.documents_for(effective_session),
+            "persisted": persisted is not None,
             "message": (
+                f"Indexed {filename} ({meta['chunks']} chunks) and saved "
+                "to your documents."
+                if persisted is not None else
                 f"Indexed {filename} ({meta['chunks']} chunks). It stays in "
                 "server memory for this session only and is not saved to disk."
             ),
         }
+        if persisted is not None:
+            body["documents"] = self.db.list_documents(user["id"])
+        return 200, body
 
     def clear_session(self, session_id) -> tuple[int, dict]:
         if not valid_session_id(session_id):
@@ -386,10 +575,459 @@ class RagWebApp:
         cleared = self.sessions.clear(session_id)
         return 200, {"ok": True, "cleared": cleared}
 
+    # -- v6 auth + dashboard ---------------------------------------------
+    # Transport-independent like the rest of the app: the handler owns
+    # cookies/CSRF/rate limits, these methods own validation + storage.
+    # Auth methods return (status, body, raw_session_token|None); the
+    # token is only ever handed to the handler for the Set-Cookie
+    # header, never serialised into a JSON body.
+
+    @staticmethod
+    def _user_session_key(user: dict) -> str:
+        return f"user-{user['id']}"
+
+    @staticmethod
+    def _db_error_response(exc: DbError) -> tuple[int, dict]:
+        if exc.category == "conflict":
+            return 409, {
+                "error": "That already exists.",
+                "code": "conflict",
+            }
+        return 503, {
+            "error": "The database is unavailable right now. "
+                     "Please try again in a moment.",
+            "code": "db_unavailable",
+            "db_error": exc.category,
+        }
+
+    def _require_db(self) -> tuple[int, dict] | None:
+        if self.db is None:
+            return 503, {
+                "error": "Accounts are not configured on this server.",
+                "code": "db_not_configured",
+            }
+        return None
+
+    @staticmethod
+    def _require_user(user: dict | None) -> tuple[int, dict] | None:
+        if user is None:
+            return 401, {
+                "error": "Please sign in to use your dashboard.",
+                "code": "auth_required",
+            }
+        return None
+
+    def user_from_token(self, token: str | None) -> dict | None:
+        """Resolve a session cookie token; None for guest/expired.
+
+        Raises DbError when the DB is configured but unreachable, so
+        the handler can distinguish "guest" from "DB down".
+        """
+        if self.db is None or not token:
+            return None
+        return self.db.user_for_token(token)
+
+    def _start_session(self, user: dict) -> str:
+        token = new_session_token()
+        self.db.create_session(user["id"], hash_token(token), session_expiry())
+        return token
+
+    @staticmethod
+    def _validate_credentials(payload) -> tuple[dict | None, tuple[int, dict] | None]:
+        if not isinstance(payload, dict):
+            return None, (400, {"error": "Request body must be a JSON object."})
+        email = valid_email(payload.get("email"))
+        if email is None:
+            return None, (400, {
+                "error": "Field 'email' must be a valid email address.",
+                "code": "invalid_email",
+            })
+        password = payload.get("password")
+        if not isinstance(password, str) or len(password) < 8:
+            return None, (400, {
+                "error": "Field 'password' must be at least 8 characters.",
+                "code": "weak_password",
+            })
+        if len(password) > 128:
+            return None, (400, {"error": "Field 'password' is too long."})
+        name = payload.get("name")
+        if name is not None and not isinstance(name, str):
+            return None, (400, {"error": "Field 'name' must be a string."})
+        name = (name or "").strip()[:80] or email.split("@")[0]
+        return {"email": email, "password": password, "name": name}, None
+
+    def auth_signup(self, payload) -> tuple[int, dict, str | None]:
+        error = self._require_db()
+        if error:
+            return error[0], error[1], None
+        creds, error = self._validate_credentials(payload)
+        if error:
+            return error[0], error[1], None
+        try:
+            if self.db.get_user_by_email(creds["email"]) is not None:
+                return 409, {
+                    "error": "An account with this email already exists. "
+                             "Try signing in.",
+                    "code": "email_taken",
+                }, None
+            user = self.db.create_user(
+                creds["email"], creds["name"],
+                hash_password(creds["password"]))
+            token = self._start_session(user)
+        except DbError as exc:
+            if exc.category == "conflict":
+                return 409, {
+                    "error": "An account with this email already exists. "
+                             "Try signing in.",
+                    "code": "email_taken",
+                }, None
+            status, body = self._db_error_response(exc)
+            return status, body, None
+        return 201, {"ok": True, "user": public_user(user)}, token
+
+    def auth_login(self, payload) -> tuple[int, dict, str | None]:
+        error = self._require_db()
+        if error:
+            return error[0], error[1], None
+        creds, error = self._validate_credentials(payload)
+        if error:
+            return error[0], error[1], None
+        try:
+            user = self.db.get_user_by_email(creds["email"])
+            # Verify against a dummy hash for unknown emails too, so
+            # timing does not reveal which emails have accounts.
+            stored = user["password_hash"] if user else _DUMMY_PASSWORD_HASH
+            ok = verify_password(creds["password"], stored)
+            if user is None or not ok:
+                return 401, {
+                    "error": "Email or password is incorrect.",
+                    "code": "invalid_credentials",
+                }, None
+            token = self._start_session(user)
+            self._ensure_user_docs(user)
+        except DbError as exc:
+            status, body = self._db_error_response(exc)
+            return status, body, None
+        return 200, {"ok": True, "user": public_user(user)}, token
+
+    def auth_logout(self, token: str | None) -> tuple[int, dict]:
+        if self.db is not None and token:
+            try:
+                self.db.delete_session(hash_token(token))
+            except DbError:
+                pass  # cookie is cleared regardless
+        return 200, {"ok": True}
+
+    def auth_me(self, user: dict | None) -> tuple[int, dict]:
+        return 200, {"user": public_user(user)}
+
+    # -- user documents in the retriever ----------------------------------
+
+    def _docs_signature(self, documents: list[dict]) -> tuple:
+        return tuple(sorted(
+            (str(d["id"]), d["filename"], d.get("characters") or 0,
+             d.get("chunks") or 0, str(d.get("created_at") or ""))
+            for d in documents
+        ))
+
+    def _mark_docs_loaded(self, user: dict) -> None:
+        documents = self.db.list_documents(user["id"])
+        with self._loaded_docs_lock:
+            self._loaded_docs[user["id"]] = self._docs_signature(documents)
+
+    def _ensure_user_docs(self, user: dict) -> list[dict]:
+        with self._loaded_docs_lock:
+            return self._ensure_user_docs_locked(user)
+
+    def _ensure_user_docs_locked(self, user: dict) -> list[dict]:
+        """Load the user's DB documents into their session retriever.
+
+        Reloads only when the DB signature changed (upload/delete/
+        another instance), so asks stay cheap. Returns the document
+        metadata list (no text).
+        """
+        if self.db is None:
+            return []
+        documents = self.db.list_documents(user["id"], include_text=True)
+        signature = self._docs_signature(documents)
+        if self._loaded_docs.get(user["id"]) == signature:
+            return [{k: v for k, v in d.items() if k != "text"}
+                    for d in documents]
+        self._loaded_docs[user["id"]] = signature
+        key = self._user_session_key(user)
+        self.sessions.clear(key)
+        for document in documents:
+            text = (document.get("text") or "").strip()
+            if not text:
+                continue
+            try:
+                self.sessions.add_document(key, document["filename"], text)
+            except UploadError:
+                continue  # oversized legacy doc: skip, never crash ask
+        return [{k: v for k, v in d.items() if k != "text"}
+                for d in documents]
+
+    # -- chats --------------------------------------------------------------
+
+    def list_chats(self, user: dict | None) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            chats = self.db.list_chats(user["id"])
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 200, {"chats": [{
+            "id": c["id"],
+            "title": c.get("title") or "New chat",
+            "created_at": c.get("created_at"),
+            "updated_at": c.get("updated_at"),
+            "message_count": int(c.get("message_count") or 0),
+        } for c in chats]}
+
+    def create_chat(self, user: dict | None, payload) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        if payload is not None and not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        title = (payload or {}).get("title")
+        if title is not None and not isinstance(title, str):
+            return 400, {"error": "Field 'title' must be a string."}
+        title = (title or "").strip()[:MAX_TITLE_CHARS] or "New chat"
+        try:
+            chat = self.db.create_chat(user["id"], title)
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 201, {"chat": {
+            "id": chat["id"], "title": chat.get("title") or title,
+            "created_at": chat.get("created_at"),
+            "updated_at": chat.get("updated_at"),
+            "message_count": 0,
+        }}
+
+    def get_chat(self, user: dict | None, chat_id) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            chat = self.db.get_chat(user["id"], chat_id)
+            if chat is None:
+                return 404, {"error": "Chat not found.", "code": "not_found"}
+            messages = self.db.list_messages(user["id"], chat_id)
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 200, {
+            "chat": {
+                "id": chat["id"],
+                "title": chat.get("title") or "New chat",
+                "created_at": chat.get("created_at"),
+                "updated_at": chat.get("updated_at"),
+                "message_count": len(messages),
+            },
+            "messages": [{
+                "id": m["id"], "role": m["role"],
+                "content": m["content"],
+                "created_at": m.get("created_at"),
+            } for m in messages],
+        }
+
+    def delete_chat(self, user: dict | None, chat_id) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            deleted = self.db.delete_chat(user["id"], chat_id)
+        except DbError as exc:
+            return self._db_error_response(exc)
+        if not deleted:
+            return 404, {"error": "Chat not found.", "code": "not_found"}
+        return 200, {"ok": True, "deleted": True}
+
+    def add_message(self, user: dict, chat_id, role: str, content: str) -> dict:
+        """Internal: persist one message of an owned chat (ask flow)."""
+        return self.db.add_message(user["id"], chat_id, role, content)
+
+    # -- documents ------------------------------------------------------------
+
+    def list_documents(self, user: dict | None) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            documents = self.db.list_documents(user["id"])
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 200, {"documents": [{
+            "id": d["id"], "filename": d["filename"],
+            "characters": d.get("characters") or 0,
+            "chunks": d.get("chunks") or 0,
+            "created_at": d.get("created_at"),
+        } for d in documents]}
+
+    def delete_document(self, user: dict | None, document_id) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            deleted = self.db.delete_document(user["id"], document_id)
+            if not deleted:
+                return 404, {"error": "Document not found.",
+                             "code": "not_found"}
+            # Force the retriever reload without the deleted document.
+            with self._loaded_docs_lock:
+                self._loaded_docs.pop(user["id"], None)
+            self._ensure_user_docs(user)
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 200, {"ok": True, "deleted": True}
+
+    # -- memories ---------------------------------------------------------------
+
+    def list_memories(self, user: dict | None) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            memories = self.db.list_memories(user["id"])
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 200, {"memories": [{
+            "id": m["id"], "text": m["text"],
+            "created_at": m.get("created_at"),
+        } for m in memories]}
+
+    def create_memory(self, user: dict | None, payload) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        if not isinstance(payload, dict):
+            return 400, {"error": "Request body must be a JSON object."}
+        text = payload.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return 400, {"error": "Field 'text' must be a non-empty string."}
+        text = text.strip()
+        if len(text) > MAX_MEMORY_CHARS:
+            return 400, {
+                "error": f"Memory is too long (max {MAX_MEMORY_CHARS} characters)."}
+        try:
+            memory = self.db.create_memory(user["id"], text)
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 201, {"memory": {
+            "id": memory["id"], "text": memory["text"],
+            "created_at": memory.get("created_at"),
+        }}
+
+    def delete_memory(self, user: dict | None, memory_id) -> tuple[int, dict]:
+        error = self._require_user(user) or self._require_db()
+        if error:
+            return error
+        try:
+            deleted = self.db.delete_memory(user["id"], memory_id)
+        except DbError as exc:
+            return self._db_error_response(exc)
+        if not deleted:
+            return 404, {"error": "Memory not found.", "code": "not_found"}
+        return 200, {"ok": True, "deleted": True}
+
+    # -- stats --------------------------------------------------------------------
+
+    def stats(self, user: dict | None) -> tuple[int, dict]:
+        base = {
+            "chats": 0, "documents": 0, "messages": 0, "memories": 0,
+            "sources": len(self._sources),
+            "chunks": len(self.retriever.chunks),
+            "recent": [],
+        }
+        if user is None or self.db is None:
+            return 200, base
+        try:
+            user_stats = self.db.stats(user["id"])
+        except DbError as exc:
+            return self._db_error_response(exc)
+        return 200, {**base, **user_stats}
+
+    # -- saved-context retrieval (memory + past chats + own documents) ----------
+
+    def _saved_context(self, user: dict, question: str, *,
+                       chat_id=None, retriever=None,
+                       upload_sources: set | None = None) -> dict:
+        """Relevant memories/past messages/own-doc snippets for one ask.
+
+        Isolation: every store query filters by this user's id, and
+        document snippets come only from this user's session
+        retriever. Returns labelled prompt context + memory texts.
+        """
+        memories = self.db.list_memories(user["id"])
+        memory_texts = [m["text"] for m in memories]
+        picked = _relevant(question, memory_texts, limit=5)
+        lowered_words = set(re.findall(r"[a-z']+", question.lower()))
+        if not picked and lowered_words & _PERSONAL_MARKERS:
+            # "What is my favourite colour?" vs memory "User prefers
+            # blue": no token overlap, but clearly personal — offer
+            # the most recent memories as labelled context.
+            picked = list(range(min(5, len(memory_texts))))
+        used_memories = [memory_texts[i] for i in picked]
+
+        past = self.db.recent_messages(user["id"], limit=200)
+        past = [m for m in past
+                if str(m.get("chat_id")) != str(chat_id)
+                and m.get("role") == "user"]
+        past_texts = [str(m.get("content") or "")[:400] for m in past]
+        used_past = [past_texts[i]
+                     for i in _relevant(question, past_texts, limit=3)]
+
+        doc_snippets: list[tuple[str, str]] = []
+        if retriever is not None and upload_sources:
+            try:
+                results = retriever.search(
+                    question, top_k=2, allowed_sources=upload_sources)
+            except Exception:
+                results = []
+            for result in results:
+                if result.score > 0:
+                    doc_snippets.append((
+                        result.chunk.source,
+                        re.sub(r"\s+", " ", result.chunk.text)[:300],
+                    ))
+
+        lines: list[str] = []
+        lines += [f"- Memory: {text}" for text in used_memories]
+        lines += [f"- Past conversation (you said): {text}"
+                  for text in used_past]
+        lines += [f"- Your document '{name}': {snippet}"
+                  for name, snippet in doc_snippets]
+        context = None
+        if lines:
+            context = (
+                "Saved user context (private to this signed-in user; "
+                "use only when relevant to the question):\n"
+                + "\n".join(lines)
+            )[:4000]
+        return {
+            "context": context,
+            "memory_used": used_memories,
+            "context_used": {
+                "memories": len(used_memories),
+                "past_messages": len(used_past),
+                "documents": len(doc_snippets),
+            },
+            "all_memories": memory_texts,
+        }
+
+
     # -- ask ---------------------------------------------------------------
 
-    def _prepare(self, payload) -> tuple[dict | None, tuple[int, dict] | None]:
-        """Validate an ask payload once for /api/ask and /api/ask/stream."""
+    def _prepare(self, payload, user: dict | None = None
+                 ) -> tuple[dict | None, tuple[int, dict] | None]:
+        """Validate an ask payload once for /api/ask and /api/ask/stream.
+
+        ``user`` is the signed-in user (or None for guests, whose
+        flow is unchanged). Signed-in asks load the user's dashboard
+        documents, validate ``chat_id`` ownership, auto-save
+        "remember..." memories and gather relevant saved context.
+        """
         if not isinstance(payload, dict):
             return None, (400, {"error": "Request body must be a JSON object."})
         model_id, model_error = validate_model(payload)
@@ -422,9 +1060,47 @@ class RagWebApp:
                 if content.strip():
                     clean_history.append({"role": turn["role"], "content": content})
 
-        uploads = self.sessions.documents_for(session_id)
+        chat_id = payload.get("chat_id")
+        chat = None
+        if chat_id is not None:
+            if user is None or self.db is None:
+                return None, (401, {
+                    "error": "Please sign in to use saved chats.",
+                    "code": "auth_required",
+                })
+            if isinstance(chat_id, bool) or not isinstance(chat_id, (int, str)) \
+                    or not str(chat_id).strip():
+                return None, (400, {"error": "Field 'chat_id' is invalid."})
+            try:
+                chat = self.db.get_chat(user["id"], chat_id)
+            except DbError as exc:
+                return None, self._db_error_response(exc)
+            if chat is None:
+                return None, (404, {
+                    "error": "Chat not found.", "code": "not_found"})
+            chat_id = chat["id"]
+            if not clean_history:
+                # Continuing a saved chat: history comes from the DB.
+                try:
+                    stored = self.db.list_messages(user["id"], chat_id)
+                except DbError as exc:
+                    return None, self._db_error_response(exc)
+                clean_history = [{
+                    "role": m["role"],
+                    "content": str(m["content"])[:2000],
+                } for m in stored[-12:]]
+
+        effective_session = session_id
+        if user is not None and self.db is not None:
+            effective_session = self._user_session_key(user)
+            try:
+                self._ensure_user_docs(user)
+            except DbError as exc:
+                return None, self._db_error_response(exc)
+        uploads = self.sessions.documents_for(effective_session)
         upload_sources = {d["source"] for d in uploads}
-        retriever = self.sessions.retriever_for(session_id) or self.retriever
+        retriever = self.sessions.retriever_for(effective_session) \
+            or self.retriever
 
         source = payload.get("source") or None
         allowed_sources: set[str] | None = None
@@ -475,19 +1151,84 @@ class RagWebApp:
         )
         followup_markers = {"it", "that", "this", "them", "more", "davon", "dazu", "und"}
         words = {w.strip("?.!,").lower() for w in question.split()}
-        if last_user and (len(words) <= 8 or words & followup_markers):
+        # Only genuinely follow-up-shaped messages inherit the last
+        # turn; a fresh short question ("What is the capital of
+        # Germany?") must not be diluted by saved-chat history (v6
+        # loads history from the DB, so this matters more now).
+        starts_followup = question.lower().startswith(
+            ("and ", "also ", "what about", "how about", "und "))
+        if last_user and (len(words) <= 5 or starts_followup
+                          or words & followup_markers):
             retrieval_query = f"{last_user} {question}"
 
         # Explicit picture requests always fetch images (even if the
         # toggle is off — the user just asked to *see* something);
         # otherwise the toggle / visual-subject heuristic decides.
         want_images = payload.get("images")
-        if route.wants_images:
+        if route.intent == "image_generate":
+            # Generation first; retrieved pictures only as a labelled
+            # fallback when generation is unavailable (see ask).
+            want_images = False
+        elif route.wants_images:
             want_images = True
         elif not isinstance(want_images, bool):
             want_images = wants_images(question)
 
         active_agent, auto_switched = resolve_agent(model_id, route.intent)
+
+        # v6 auto-memory + saved context (signed-in only). A pure
+        # "remember.../my name is.../I prefer..." statement is saved
+        # and acknowledged directly; a recall question ("what is my
+        # name?") is answered from saved memories without needing AI.
+        memory_saved = None
+        saved = {"context": None, "memory_used": [],
+                 "context_used": {"memories": 0, "past_messages": 0,
+                                  "documents": 0},
+                 "all_memories": []}
+        direct_answer = None
+        memory_text = extract_memory(question)
+        if model_id != CODEMIND_ID and route.intent != "image_generate":
+            if memory_text and user is not None and self.db is not None:
+                try:
+                    self.db.create_memory(user["id"], memory_text)
+                except DbError as exc:
+                    return None, self._db_error_response(exc)
+                memory_saved = memory_text
+                direct_answer = (
+                    f"Saved to your memory: {memory_text}. "
+                    "You can see or delete it anytime in your dashboard."
+                )
+            elif memory_text and user is None:
+                direct_answer = (
+                    "I can remember that for you once you sign in — "
+                    "memories are saved to your account dashboard. "
+                    "As a guest I don't store anything between visits."
+                )
+        if user is not None and self.db is not None:
+            try:
+                saved = self._saved_context(
+                    user, question, chat_id=chat_id,
+                    retriever=retriever, upload_sources=upload_sources)
+            except DbError as exc:
+                return None, self._db_error_response(exc)
+            if memory_saved and memory_saved not in saved["memory_used"]:
+                saved["memory_used"] = [memory_saved] + saved["memory_used"]
+            if direct_answer is None and model_id != CODEMIND_ID:
+                lowered = question.lower()
+                if any(phrase in lowered for phrase in _RECALL_PHRASES):
+                    relevant = saved["memory_used"] or saved["all_memories"][:5]
+                    if relevant:
+                        direct_answer = (
+                            "From your saved memory:\n"
+                            + "\n".join(f"- {text}" for text in relevant)
+                        )
+                        saved["memory_used"] = relevant
+                    else:
+                        direct_answer = (
+                            "You haven't saved any memories yet. Tell me "
+                            "\"remember that ...\" and I'll keep it in "
+                            "your dashboard."
+                        )
         return {
             "model": active_agent,
             "agent_mode": model_id,
@@ -507,6 +1248,14 @@ class RagWebApp:
             "route": route,
             "auto_routed": auto_routed,
             "image_query": route.image_query or question,
+            "user": user,
+            "chat_id": chat_id,
+            "chat": chat,
+            "context": saved["context"],
+            "memory_used": saved["memory_used"],
+            "context_used": saved["context_used"],
+            "memory_saved": memory_saved,
+            "direct_answer": direct_answer,
         }, None
 
     def _cache_key(self, prep: dict) -> str:
@@ -550,6 +1299,15 @@ class RagWebApp:
             "chunks": data["retrieved"],
             "uploads": prep["uploads"],
             "images": images,
+            # v6 fields (always present so the UI can rely on them).
+            "chat_id": prep.get("chat_id"),
+            "memory_used": prep.get("memory_used") or [],
+            "memory_count": len(prep.get("memory_used") or []),
+            "memory_saved": prep.get("memory_saved"),
+            "context_used": prep.get("context_used") or {},
+            "generated_images": prep.get("generated_images") or [],
+            "image_generation": prep.get("image_generation")
+                or image_status(),
         }
 
     def _widen_if_needed(self, prep: dict) -> None:
@@ -563,7 +1321,8 @@ class RagWebApp:
         if not prep["auto_routed"]:
             return
         if prep["route"].intent in ("greeting", "thanks", "help",
-                                    "coding", "conversation", "creative"):
+                                    "coding", "conversation", "creative",
+                                    "image_generate"):
             return
         results = prep["retriever"].search(
             prep["retrieval_query"], top_k=prep["top_k"],
@@ -574,16 +1333,136 @@ class RagWebApp:
             prep["allowed_sources"] = None
             prep["auto_routed"] = False
 
-    def ask(self, payload) -> tuple[int, dict]:
+    def _persist_chat(self, prep: dict, answer_text: str) -> None:
+        """Save user+assistant messages when a chat_id was passed.
+
+        Best-effort: a DB hiccup while saving must not lose the
+        answer the user is already looking at.
+        """
+        user = prep.get("user")
+        chat_id = prep.get("chat_id")
+        if user is None or chat_id is None or self.db is None:
+            return
+        try:
+            self.add_message(user, chat_id, "user", prep["question"])
+            self.add_message(user, chat_id, "assistant", answer_text)
+            chat = prep.get("chat") or {}
+            title = None
+            if (chat.get("title") or "New chat") == "New chat":
+                title = prep["question"][:MAX_TITLE_CHARS]
+            self.db.update_chat(user["id"], chat_id, title=title)
+        except DbError:
+            pass
+
+    def _direct_answer(self, prep: dict) -> Answer:
+        return Answer(
+            question=prep["question"], text=prep["direct_answer"],
+            confidence=1.0, abstained=False, mode="chat",
+            route=prep["route"].to_dict(),
+            label="From your saved memory"
+                if prep.get("memory_used") else None,
+        )
+
+    def _image_generate(self, prep: dict) -> tuple[Answer, list]:
+        """Generate an image, or honest fallback to retrieved pictures.
+
+        Returns (answer, retrieved_images). Generated images land in
+        prep["generated_images"]; retrieved fallback images are
+        labelled generated:False / retrieved:True so the UI can
+        never present them as AI-generated.
+        """
+        route = prep["route"]
+        prompt = route.image_prompt or prep["question"]
+        prep["generated_images"] = []
+        if prep["agent_mode"] == CODEMIND_ID:
+            prep["image_generation"] = {
+                **image_status(), "status": "not_attempted"}
+            return Answer(
+                question=prep["question"],
+                text="I'm CodeMind-1B, I only do coding — switch to "
+                     "Documind-1B (or Auto) to generate images.",
+                confidence=1.0, abstained=False, mode="chat",
+                route=route.to_dict(), label="CodeMind-1B — coding only",
+            ), []
+        try:
+            generated = generate_image(prompt)
+        except ImageGenError as exc:
+            prep["image_generation"] = {
+                "configured": exc.category != "not_configured",
+                "status": exc.category,
+            }
+            try:
+                retrieved = search_images(
+                    prep["image_query"], limit=4, timeout=2.5)
+            except Exception:
+                retrieved = []
+            retrieved = [
+                {**img, "generated": False, "retrieved": True}
+                for img in retrieved
+            ]
+            if exc.category == "not_configured":
+                text = (
+                    "Image generation is not configured on this server "
+                    "yet, so I can't create a new image. "
+                    + ("Here are retrieved pictures of "
+                       f"{prompt} instead — these are existing photos, "
+                       "not AI-generated."
+                       if retrieved else
+                       "I also couldn't find retrieved pictures of "
+                       f"{prompt} right now.")
+                )
+            else:
+                text = (
+                    "I couldn't generate that image right now "
+                    f"({exc.category.replace('_', ' ')}). "
+                    + ("Here are retrieved pictures instead — existing "
+                       "photos, not AI-generated."
+                       if retrieved else
+                       "Please try again in a moment.")
+                )
+            return Answer(
+                question=prep["question"], text=text, confidence=1.0,
+                abstained=False, mode="image", route=route.to_dict(),
+                label="Retrieved pictures — not generated"
+                    if retrieved else "Image generation unavailable",
+            ), retrieved
+        prep["generated_images"] = [generated]
+        prep["image_generation"] = {"configured": True, "status": "generated"}
+        return Answer(
+            question=prep["question"],
+            text=f"Here's your generated image of {prompt}.",
+            confidence=1.0, abstained=False, mode="image",
+            route=route.to_dict(), label=AI_LABELS["image_generate"],
+        ), []
+
+    def ask(self, payload, user: dict | None = None) -> tuple[int, dict]:
         """Validate and answer one /api/ask payload. Returns (status, body)."""
-        prep, error = self._prepare(payload)
+        prep, error = self._prepare(payload, user)
         if error:
             return error
+        # Signed-in / chat / direct / image answers are personal or
+        # non-deterministic: never serve or store them in the cache.
+        cacheable = (
+            prep.get("user") is None and prep.get("chat_id") is None
+            and prep.get("direct_answer") is None
+            and prep["route"].intent != "image_generate"
+        )
         cache_key = self._cache_key(prep)
-        with self._cache_lock:
-            hit = self._cache.get(cache_key)
-            if hit and time.time() - hit[0] < 600:
-                return 200, json.loads(json.dumps(hit[1]))
+        if cacheable:
+            with self._cache_lock:
+                hit = self._cache.get(cache_key)
+                if hit and time.time() - hit[0] < 600:
+                    return 200, json.loads(json.dumps(hit[1]))
+        if prep.get("direct_answer") is not None:
+            answer = self._direct_answer(prep)
+            body = self._body_from_answer(prep, answer, [])
+            self._persist_chat(prep, body["answer"])
+            return 200, body
+        if prep["route"].intent == "image_generate":
+            answer, images = self._image_generate(prep)
+            body = self._body_from_answer(prep, answer, images)
+            self._persist_chat(prep, body["answer"])
+            return 200, body
         self._widen_if_needed(prep)
         # Image retrieval runs in parallel with a short bounded wait
         # and can never block the text answer for long.
@@ -606,6 +1485,7 @@ class RagWebApp:
             has_uploads=bool(prep["uploads"]),
             history=prep["history"],
             agent=prep["agent_mode"],
+            context=prep.get("context"),
         )
         images: list = []
         if image_future is not None:
@@ -615,17 +1495,19 @@ class RagWebApp:
                 images = []
         executor.shutdown(wait=False)
         body = self._body_from_answer(prep, answer, images)
+        self._persist_chat(prep, body["answer"])
         # Cache only deterministic answers (chat / extractive /
         # honest abstention without an AI failure): AI answers are
         # never cached, so a fixed provider is picked up immediately.
-        if body["mode"] in ("chat", "extractive") and not body.get("ai_error"):
+        if cacheable and body["mode"] in ("chat", "extractive") \
+                and not body.get("ai_error"):
             with self._cache_lock:
                 if len(self._cache) > 128:
                     self._cache.clear()
                 self._cache[cache_key] = (time.time(), json.loads(json.dumps(body)))
         return 200, body
 
-    def ask_stream(self, payload):
+    def ask_stream(self, payload, user: dict | None = None):
         """Yield SSE event dicts: meta, delta*, done (or error).
 
         The meta event (route + intent) is sent immediately so the
@@ -634,9 +1516,10 @@ class RagWebApp:
         tokens (extractive sentences on AI failure), and general
         questions stream labelled AI general answers.
         """
-        prep, error = self._prepare(payload)
+        prep, error = self._prepare(payload, user)
         if error:
-            yield {"event": "error", "data": error[1]}
+            yield {"event": "error",
+                   "data": {**error[1], "_http_status": error[0]}}
             return
         route = prep["route"]
         yield {"event": "meta", "data": {
@@ -646,6 +1529,7 @@ class RagWebApp:
             "auto_switched": prep["auto_switched"],
             "route": route.to_dict(),
             "intent": route.intent,
+            "chat_id": prep.get("chat_id"),
         }}
         executor = ThreadPoolExecutor(max_workers=1)
         image_future = (
@@ -662,7 +1546,15 @@ class RagWebApp:
                        "data": {"text": ("" if i == 0 else " ") + sentence}}
 
         answer = None
-        if route.intent in ("greeting", "thanks", "help") and \
+        stream_images: list | None = None
+        if prep.get("direct_answer") is not None:
+            answer = self._direct_answer(prep)
+            stream_images = []
+            yield {"event": "delta", "data": {"text": answer.text}}
+        elif route.intent == "image_generate":
+            answer, stream_images = self._image_generate(prep)
+            yield {"event": "delta", "data": {"text": answer.text}}
+        elif route.intent in ("greeting", "thanks", "help") and \
                 prep["agent_mode"] != CODEMIND_ID:
             answer = chat_answer(prep["question"], route)
             yield from _sentence_deltas(answer.text)
@@ -690,7 +1582,7 @@ class RagWebApp:
                         config,
                         general_messages(
                             prep["question"], prep["history"],
-                            prompt_intent,
+                            prompt_intent, prep.get("context"),
                         ),
                     ):
                         streamed += piece
@@ -721,6 +1613,7 @@ class RagWebApp:
                     retrieval_query=prep["retrieval_query"],
                     route=route, has_uploads=bool(prep["uploads"]),
                     history=prep["history"], agent=prep["agent_mode"],
+                    context=prep.get("context"),
                 )
                 if ai_error and not answer.ai_error:
                     answer.ai_error = ai_error
@@ -748,7 +1641,9 @@ class RagWebApp:
                     try:
                         for piece in stream_chat_text(
                             config,
-                            general_messages(prep["question"], prep["history"]),
+                            general_messages(
+                                prep["question"], prep["history"],
+                                context=prep.get("context")),
                         ):
                             streamed += piece
                             yield {"event": "delta", "data": {"text": piece}}
@@ -800,7 +1695,8 @@ class RagWebApp:
                 ai_error_detail = None
                 if config is not None:
                     from .answer import SYSTEM_PROMPT, _grounded_prompt
-                    prompt, _cites = _grounded_prompt(prep["question"], results)
+                    prompt, _cites = _grounded_prompt(
+                        prep["question"], results, prep.get("context"))
                     try:
                         for piece in stream_chat_text(config, [
                             {"role": "system", "content": SYSTEM_PROMPT},
@@ -835,6 +1731,8 @@ class RagWebApp:
                     answer = extractive_answer(
                         prep["question"], results, confidence
                     )
+                    from .answer import _with_context_note
+                    answer = _with_context_note(answer, prep.get("context"))
                     answer.route = route.to_dict()
                     from .answer import _sources_used
                     answer.sources_used = _sources_used(
@@ -851,7 +1749,9 @@ class RagWebApp:
                         answer.text.split("\n\nSources:")[0].strip()
                     )
         images: list = []
-        if image_future is not None:
+        if stream_images is not None:
+            images = stream_images
+        elif image_future is not None:
             try:
                 images = image_future.result(timeout=2.8)
             except Exception:
@@ -860,12 +1760,14 @@ class RagWebApp:
         answer.active_agent = prep["active_agent"]
         answer.agent_mode = prep["agent_mode"]
         answer.auto_switched = prep["auto_switched"]
-        yield {"event": "done", "data": self._body_from_answer(prep, answer, images)}
+        body = self._body_from_answer(prep, answer, images)
+        self._persist_chat(prep, body["answer"])
+        yield {"event": "done", "data": body}
 
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/4.0"
+        server_version = "DocuMindAI/6.0"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
@@ -952,6 +1854,87 @@ def make_handler(app: RagWebApp):
             except (ValueError, UnicodeDecodeError):
                 return None, (400, {"error": "Request body must be valid JSON."})
 
+        # -- v6 auth helpers ---------------------------------------------
+
+        def _session_token(self) -> str | None:
+            cookie = self.headers.get("Cookie") or ""
+            for part in cookie.split(";"):
+                name, sep, value = part.strip().partition("=")
+                if sep and name == SESSION_COOKIE and value:
+                    return value.strip().strip('"')[:200]
+            return None
+
+        def _current_user(self) -> tuple[dict | None, bool]:
+            """(user, db_unavailable). Guest -> (None, False)."""
+            token = self._session_token()
+            if not token:
+                return None, False
+            try:
+                return app.user_from_token(token), False
+            except DbError:
+                return None, True
+
+        def _is_https(self) -> bool:
+            forwarded = (self.headers.get("X-Forwarded-Proto") or "")
+            return forwarded.split(",")[0].strip().lower() == "https"
+
+        def _session_cookie_header(self, token: str) -> str:
+            max_age = SESSION_TTL_DAYS * 24 * 60 * 60
+            header = (
+                f"{SESSION_COOKIE}={token}; HttpOnly; SameSite=Lax; "
+                f"Path=/; Max-Age={max_age}"
+            )
+            if self._is_https():
+                header += "; Secure"
+            return header
+
+        def _clear_cookie_header(self) -> str:
+            header = (
+                f"{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; "
+                "Path=/; Max-Age=0"
+            )
+            if self._is_https():
+                header += "; Secure"
+            return header
+
+        def _csrf_ok(self, user: dict | None, path: str) -> bool:
+            """Authed mutations need X-DocuMind-Request: 1.
+
+            Signup/login are exempt (no session exists yet to ride);
+            guest ask/upload keep working without the header, exactly
+            as before v6. SameSite=Lax is the first line, this custom
+            header (which cross-origin forms cannot set) the second.
+            """
+            if user is None:
+                return True
+            if path in ("/api/auth/signup", "/api/auth/login"):
+                return True
+            return (self.headers.get(CSRF_HEADER) or "").strip() == "1"
+
+        def _send_csrf_error(self) -> None:
+            self._send_json(403, {
+                "error": f"Missing {CSRF_HEADER} header.",
+                "code": "csrf_required",
+            })
+
+        def _send_db_unavailable(self) -> None:
+            self._send_json(503, {
+                "error": "The database is unavailable right now. "
+                         "Please try again in a moment.",
+                "code": "db_unavailable",
+            })
+
+        @staticmethod
+        def _path_id(path: str, prefix: str) -> str | None:
+            """Id segment of /api/chats/{id} style paths, or None."""
+            if not path.startswith(prefix):
+                return None
+            rest = unquote(path[len(prefix):])
+            if rest and "/" not in rest and len(rest) <= 64 \
+                    and re.fullmatch(r"[A-Za-z0-9-]+", rest):
+                return rest
+            return None
+
         # -- routes ------------------------------------------------------
 
         def do_GET(self):  # noqa: N802 - stdlib handler API
@@ -980,16 +1963,54 @@ def make_handler(app: RagWebApp):
                 self.end_headers()
                 if self.command != "HEAD":
                     self.wfile.write(body)
-            elif path == "/api/health":
+                return
+            if path == "/api/health":
                 self._send_json(200, app.health())
-            elif path == "/api/sources":
+                return
+            user, db_down = self._current_user()
+            if path == "/api/sources":
                 session_id = parse_qs(parsed.query).get("session_id", [None])[0]
                 if session_id is not None and not valid_session_id(session_id):
                     self._send_json(400, {"error": "Invalid session_id."})
                     return
-                self._send_json(200, app.sources(session_id))
-            else:
-                self._send_json(404, {"error": f"Not found: {path}"})
+                self._send_json(200, app.sources(session_id, user))
+                return
+            if path == "/api/auth/me":
+                if db_down:
+                    self._send_db_unavailable()
+                    return
+                status, body = app.auth_me(user)
+                self._send_json(status, body)
+                return
+            if path == "/api/stats":
+                # Guests get corpus counts + zeros, even if DB is down.
+                status, body = app.stats(None if db_down else user)
+                self._send_json(status, body)
+                return
+            chat_id = self._path_id(path, "/api/chats/")
+            if path == "/api/chats" or chat_id is not None:
+                if db_down:
+                    self._send_db_unavailable()
+                    return
+                status, body = (app.list_chats(user) if chat_id is None
+                                else app.get_chat(user, chat_id))
+                self._send_json(status, body)
+                return
+            if path == "/api/documents":
+                if db_down:
+                    self._send_db_unavailable()
+                    return
+                status, body = app.list_documents(user)
+                self._send_json(status, body)
+                return
+            if path == "/api/memory":
+                if db_down:
+                    self._send_db_unavailable()
+                    return
+                status, body = app.list_memories(user)
+                self._send_json(status, body)
+                return
+            self._send_json(404, {"error": f"Not found: {path}"})
 
         def do_HEAD(self):  # noqa: N802 - stdlib handler API
             self.do_GET()
@@ -998,12 +2019,40 @@ def make_handler(app: RagWebApp):
             if self._rate_limited():
                 return
             parsed = urlparse(self.path)
-            if parsed.path == "/api/session":
-                session_id = parse_qs(parsed.query).get("session_id", [None])[0]
-                status, body = app.clear_session(session_id)
-                self._send_json(status, body)
-            else:
-                self._send_json(404, {"error": f"Not found: {parsed.path}"})
+            path = parsed.path
+            try:
+                if path == "/api/session":
+                    user, _db_down = self._current_user()
+                    if not self._csrf_ok(user, path):
+                        self._send_csrf_error()
+                        return
+                    session_id = parse_qs(parsed.query).get(
+                        "session_id", [None])[0]
+                    status, body = app.clear_session(session_id)
+                    self._send_json(status, body)
+                    return
+                for prefix, deleter in (
+                    ("/api/chats/", app.delete_chat),
+                    ("/api/documents/", app.delete_document),
+                    ("/api/memory/", app.delete_memory),
+                ):
+                    item_id = self._path_id(path, prefix)
+                    if item_id is not None:
+                        user, db_down = self._current_user()
+                        if db_down:
+                            self._send_db_unavailable()
+                            return
+                        if not self._csrf_ok(user, path):
+                            self._send_csrf_error()
+                            return
+                        status, body = deleter(user, item_id)
+                        self._send_json(status, body)
+                        return
+                self._send_json(404, {"error": f"Not found: {path}"})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:
+                self._send_json(500, {"error": "Internal error. Please try again."})
 
         def _method_not_allowed(self) -> None:
             # Includes OPTIONS: same-origin only, so no CORS
@@ -1022,29 +2071,75 @@ def make_handler(app: RagWebApp):
             bucket = (
                 "ask" if path in ("/api/ask", "/api/ask/stream")
                 else "upload" if path == "/api/upload"
+                else "auth" if path in ("/api/auth/signup",
+                                        "/api/auth/login")
                 else None
             )
             if self._rate_limited(bucket):
                 return
-            routes = {
-                "/api/ask": (MAX_ASK_BODY_BYTES, app.ask),
-                "/api/upload": (MAX_UPLOAD_BODY_BYTES, app.upload),
-                "/api/session/clear": (
-                    MAX_ASK_BODY_BYTES,
-                    lambda payload: app.clear_session(
-                        payload.get("session_id") if isinstance(payload, dict) else None
-                    ),
-                ),
-            }
+            try:
+                self._handle_post(path)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception:  # never leak stack traces (or keys)
+                self._send_json(500, {"error": "Internal error. Please try again."})
+
+        def _handle_post(self, path: str) -> None:
+            # Auth endpoints: no CSRF header needed (no session yet);
+            # they still accept it. Logout clears the cookie always.
+            if path in ("/api/auth/signup", "/api/auth/login"):
+                payload, error = self._read_json(MAX_SMALL_BODY_BYTES)
+                if error:
+                    self._send_json(*error)
+                    return
+                handler = (app.auth_signup if path.endswith("signup")
+                           else app.auth_login)
+                status, body, token = handler(payload)
+                headers = {}
+                if token:
+                    headers["Set-Cookie"] = self._session_cookie_header(token)
+                self._send_json(status, body, headers)
+                return
+            if path == "/api/auth/logout":
+                user, _db_down = self._current_user()
+                if not self._csrf_ok(user, path):
+                    self._send_csrf_error()
+                    return
+                # Body is optional for logout; drain it if present so
+                # keep-alive connections stay in sync.
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = 0
+                if 0 < length <= MAX_SMALL_BODY_BYTES:
+                    self.rfile.read(length)
+                status, body = app.auth_logout(self._session_token())
+                self._send_json(
+                    status, body,
+                    {"Set-Cookie": self._clear_cookie_header()})
+                return
+
+            user, db_down = self._current_user()
+            if db_down and self._session_token():
+                # A session cookie exists but the DB cannot verify it:
+                # fail closed instead of silently downgrading to guest
+                # (which would lose chat persistence / leak uploads
+                # into a guest session).
+                self._send_db_unavailable()
+                return
+            if not self._csrf_ok(user, path):
+                self._send_csrf_error()
+                return
+
             if path == "/api/ask/stream":
                 payload, error = self._read_json(MAX_ASK_BODY_BYTES)
                 if error:
                     self._send_json(*error)
                     return
                 # Peek at the first event so validation failures
-                # (e.g. model coming soon) are real HTTP 400s, not
+                # (e.g. model coming soon) are real HTTP errors, not
                 # 200s with an SSE error event.
-                events = app.ask_stream(payload)
+                events = app.ask_stream(payload, user)
                 try:
                     first = next(events)
                 except StopIteration:
@@ -1053,7 +2148,9 @@ def make_handler(app: RagWebApp):
                     self._send_json(500, {"error": "Internal error. Please try again."})
                     return
                 if first is not None and first.get("event") == "error":
-                    self._send_json(400, first["data"])
+                    data = dict(first["data"])
+                    status = data.pop("_http_status", 400)
+                    self._send_json(status, data)
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -1077,18 +2174,37 @@ def make_handler(app: RagWebApp):
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 return
+
+            routes = {
+                "/api/ask": (MAX_ASK_BODY_BYTES,
+                             lambda payload: app.ask(payload, user)),
+                "/api/upload": (MAX_UPLOAD_BODY_BYTES,
+                                lambda payload: app.upload(payload, user)),
+                "/api/session/clear": (
+                    MAX_ASK_BODY_BYTES,
+                    lambda payload: app.clear_session(
+                        payload.get("session_id") if isinstance(payload, dict) else None
+                    ),
+                ),
+                "/api/chats": (MAX_SMALL_BODY_BYTES,
+                               lambda payload: app.create_chat(user, payload)),
+                "/api/memory": (MAX_SMALL_BODY_BYTES,
+                                lambda payload: app.create_memory(user, payload)),
+            }
             if path not in routes:
                 self._send_json(404, {"error": f"Not found: {path}"})
                 return
             max_bytes, handler = routes[path]
             payload, error = self._read_json(max_bytes)
             if error:
-                self._send_json(*error)
-                return
-            try:
-                status, body = handler(payload)
-            except Exception:  # never leak stack traces (or keys) to the client
-                status, body = 500, {"error": "Internal error. Please try again."}
+                # Creating a chat with no body is fine (default title).
+                if path == "/api/chats" and error[0] == 400 and \
+                        not (self.headers.get("Content-Length") or "0").strip("0"):
+                    payload = {}
+                else:
+                    self._send_json(*error)
+                    return
+            status, body = handler(payload)
             self._send_json(status, body)
 
     return Handler

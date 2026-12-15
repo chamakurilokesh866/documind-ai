@@ -1,5 +1,10 @@
 """Embedded single-page app UI for DocuMind AI (Documind-1B).
 
+v6: dark dashboard shell (Home/Chat/Documents/Knowledge Base/
+Templates/Projects/Settings views, top Ctrl+K search, right model
+panel, composer chips, auth modal, server chats/documents/memory/
+stats when signed in, guest localStorage fallback).
+
 v4 reference design: dark charcoal/purple ChatGPT-style layout with
 sidebar search, prompt templates, discover topics, settings and a
 profile footer; intent routing is automatic (greetings chat back,
@@ -247,6 +252,15 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
 #attach-menu{left:0;top:auto;bottom:calc(100% + 10px)}
 .hint{font-size:12px;color:var(--muted);margin:9px 4px 0;line-height:1.55;text-align:center}
 .backdrop{display:none}
+.mobile-nav{display:none}
+@media(max-width:860px){
+  .mobile-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;
+    background:#171717;border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .mobile-nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
+    font-size:10.5px;color:var(--muted);padding:5px 2px;border-radius:9px}
+  .mobile-nav button.active{color:var(--ink);background:rgba(255,255,255,.08)}
+  .main{padding-bottom:58px}
+}
 .drop-overlay{position:fixed;inset:0;z-index:90;background:rgba(3,10,24,.82);
   display:none;place-items:center;padding:24px}
 .drop-overlay.show{display:grid}
@@ -262,7 +276,7 @@ details.cites summary{cursor:pointer;font-weight:700;font-size:13px;color:var(--
   .backdrop{display:block;position:fixed;inset:0;z-index:65;background:rgba(2,8,20,.6);
     opacity:0;pointer-events:none;transition:opacity .25s}
   .backdrop.show{opacity:1;pointer-events:auto}
-  .menu-btn{display:grid;place-items:center}
+  .menu-btn{display:none!important}
   .chat{padding:18px 14px 12px}
   .composer{padding:6px 10px 10px}
   .topbar{padding:10px 12px}
@@ -460,17 +474,120 @@ body.agent-codemind .logo-mark{background:#2c5c38}
   .auto-toggle{margin-left:auto}
   #auto-label{display:none}
 }
+
+/* ---------- v6 dark dashboard shell ---------- */
+.dash-nav{display:flex;flex-direction:column;gap:2px}
+.dash-nav .nav-btn{font-size:13.5px}
+.dash-nav .nav-btn.active{background:rgba(167,139,250,.16);color:#fff}
+.dash-nav .nav-ico{width:18px;text-align:center;flex:0 0 auto;color:var(--muted)}
+.dash-nav .nav-btn.active .nav-ico{color:var(--purple)}
+.usage-card{margin-top:auto;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:rgba(255,255,255,.03)}
+.usage-card strong{font-size:13px;display:block}
+.usage-card small{color:var(--muted);font-size:12px;line-height:1.5;display:block;margin-top:3px}
+.usage-card .row{margin-top:8px}
+.profile{flex-wrap:wrap;margin-top:0}
+.profile .profile-main{flex:1;min-width:0}
+.profile .profile-main strong,.profile .profile-main small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-search{position:relative;flex:1 1 280px;max-width:460px}
+.top-search .search-box{width:100%}
+.search-results{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:80;background:#2a2a2a;
+  border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.5);padding:6px;max-height:340px;overflow-y:auto}
+.search-results button{display:flex;gap:9px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;align-items:baseline}
+.search-results button:hover{background:rgba(255,255,255,.07)}
+.search-results .sr-kind{color:var(--purple);font-size:11px;font-weight:700;text-transform:uppercase;flex:0 0 auto}
+.search-results .sr-empty{color:var(--muted);font-size:13px;padding:9px 10px}
+.view{flex:1;overflow-y:auto;padding:22px 20px}
+.view-inner{max-width:1120px;margin:0 auto}
+.view h2.view-title{font-size:20px;margin:0 0 4px;font-weight:650}
+.view .view-sub{color:var(--muted);font-size:13px;margin:0 0 16px;line-height:1.55}
+.home-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.hero{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:16px;
+  padding:24px 24px 20px;background:linear-gradient(135deg,rgba(124,58,237,.20),rgba(255,255,255,.02) 55%)}
+.hero-orb{position:absolute;right:-50px;top:-70px;width:220px;height:220px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,rgba(196,181,253,.55),rgba(124,58,237,.28) 55%,transparent 72%);pointer-events:none}
+.hero h2{font-size:25px;margin:0 0 6px;font-weight:700;position:relative}
+.hero p{color:var(--muted);margin:0;font-size:14px;line-height:1.6;position:relative;max-width:560px}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:11px;margin-top:14px}
+.dash-card{border:1px solid var(--line);border-radius:14px;padding:15px;background:rgba(255,255,255,.02)}
+.dash-card h3{margin:0 0 10px;font-size:14px;font-weight:650}
+.dash-card .helper{margin:0 0 8px}
+.activity-list,.list-rows{display:flex;flex-direction:column;gap:6px}
+.list-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:11px;
+  padding:10px 12px;font-size:13.5px;background:rgba(255,255,255,.02);text-align:left;width:100%}
+button.list-row:hover{border-color:rgba(255,255,255,.3)}
+.list-row .lr-main{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list-row small{color:var(--muted);white-space:nowrap;font-size:12px}
+.list-row .lr-kind{color:var(--purple);font-size:11px;font-weight:700;text-transform:uppercase;flex:0 0 auto}
+.model-radio{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:11px;
+  padding:10px 12px;margin-top:8px;cursor:pointer;font-size:13.5px}
+.model-radio:hover{border-color:rgba(255,255,255,.3)}
+.model-radio input{margin-top:3px;accent-color:var(--purple)}
+.model-radio small{display:block;color:var(--muted);font-size:12px;margin-top:2px;line-height:1.45}
+.rec-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#c4b5fd;
+  border:1px solid rgba(167,139,250,.5);border-radius:999px;padding:1px 7px;margin-left:6px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.stat-box{border:1px solid var(--line);border-radius:11px;padding:10px 12px}
+.stat-box strong{font-size:19px;display:block;font-weight:700}
+.stat-box small{color:var(--muted);font-size:11.5px}
+.composer-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 2px 0;justify-content:center}
+.composer-chips .chip{font-size:12px;padding:4px 11px}
+.composer-chips .chip[aria-pressed="true"]{background:rgba(167,139,250,.18);border-color:rgba(167,139,250,.55);color:#e9e2ff}
+.composer-chips .chip:disabled{opacity:.45;cursor:not-allowed}
+.modal-overlay{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.62);display:grid;place-items:center;padding:18px}
+.modal{width:min(400px,94vw);background:#262626;border:1px solid var(--line);border-radius:16px;padding:22px}
+.modal h2{margin:0 0 4px;font-size:19px}
+.modal .helper{margin:0 0 12px}
+.auth-tabs{display:flex;gap:6px;margin-bottom:14px}
+.auth-tabs button{flex:1;padding:8px;border-radius:9px;border:1px solid var(--line);font-weight:650;font-size:13.5px;color:var(--muted)}
+.auth-tabs button[aria-pressed="true"]{background:rgba(167,139,250,.18);color:#fff;border-color:rgba(167,139,250,.5)}
+.modal label.f{margin-top:10px}
+.modal input{width:100%;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.auth-error{color:#ffb3b3;font-size:13px;line-height:1.5;margin:10px 0 0;white-space:pre-wrap}
+.auth-error:empty{display:none}
+.modal .btn{width:100%;margin-top:16px}
+.modal-close{float:right;color:var(--muted);font-size:18px;width:30px;height:30px;border-radius:8px}
+.modal-close:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;align-items:start}
+.memory-add{display:flex;gap:7px;margin-top:9px}
+.memory-add input{flex:1;min-width:0;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:13.5px}
+.project-group h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:16px 0 8px}
+.gallery figcaption .img-kind{font-weight:800;text-transform:uppercase;font-size:10px;letter-spacing:.05em;color:var(--purple)}
+.gallery figcaption a.dl{display:inline-block;margin-top:4px;font-weight:650}
+body.light{--bg:#f4f2fa;--bg2:#f4f2fa;--panel:#fff;--panel2:#fff;--line:rgba(30,20,60,.14);
+  --ink:#211d33;--muted:#5f5a75;--teal:#6d28d9;--composer:#fff;--purple:#7c3aed}
+body.light .sidebar{background:#ece8f7}
+body.light .search-results,body.light .modal,body.light #model-menu,body.light #attach-menu{background:#fff}
+body.light select,body.light input[type=text],body.light textarea{background:#fff}
+body.light .msg.user{background:#e6defc;color:var(--ink)}
+body.light .dash-nav .nav-btn.active{color:var(--ink)}
+body.light .modal input,body.light .memory-add input{background:#fff}
+body.light .code-block{color:#ececec}
+@media(max-width:1080px){.home-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.top-agent{display:none}}
+@media(max-width:860px){
+  .view{padding:16px 13px}
+  .top-search{max-width:none}
+  #upload-doc-btn .up-label{display:none}
+  .hero{padding:18px}
+}
 </style>
 </head>
 <body>
 <div class="app">
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button type="button" data-view="home" aria-label="Home">⌂<span>Home</span></button>
+    <button type="button" data-view="chat" aria-label="Chat">💬<span>Chat</span></button>
+    <button type="button" data-view="documents" aria-label="Documents">🗂<span>Docs</span></button>
+    <button type="button" data-view="knowledge" aria-label="Knowledge Base">📚<span>Knowledge</span></button>
+    <button type="button" data-view="settings" aria-label="Settings">⚙<span>Settings</span></button>
+  </nav>
   <div class="backdrop" id="backdrop" aria-hidden="true"></div>
   <aside class="sidebar" id="sidebar" aria-label="Chats, documents and settings">
     <div class="logo">
       <div class="logo-mark" aria-hidden="true"></div>
       <div>
         <h1>Documind <span>AI</span></h1>
-        <p>Ask your documents and the world.<br>English · Deutsch · with citations.</p>
+        <p>Think · Analyze · Create<br>English · Deutsch · with citations.</p>
       </div>
     </div>
 
@@ -487,9 +604,19 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       <span>⊕ New Chat</span><span class="kbd" aria-hidden="true">⌘N</span>
     </button>
 
+
+    <nav class="dash-nav" aria-label="Dashboard">
+      <button class="nav-btn active" type="button" data-view="home" aria-current="page" title="Home dashboard" aria-label="Home"><span class="nav-ico" aria-hidden="true">⌂</span> Home</button>
+      <button class="nav-btn" type="button" data-view="chat" title="Chat with Documind-1B / CodeMind-1B" aria-label="Chat"><span class="nav-ico" aria-hidden="true">💬</span> Chat</button>
+      <button class="nav-btn" type="button" data-view="documents" title="Your uploaded documents" aria-label="Documents"><span class="nav-ico" aria-hidden="true">🗂</span> Documents</button>
+      <button class="nav-btn" type="button" data-view="knowledge" title="Built-in knowledge sources" aria-label="Knowledge Base"><span class="nav-ico" aria-hidden="true">📚</span> Knowledge Base</button>
+      <button class="nav-btn" type="button" data-view="templates" title="Prompt templates and discover topics" aria-label="Templates"><span class="nav-ico" aria-hidden="true">🔖</span> Templates</button>
+      <button class="nav-btn" type="button" data-view="projects" title="Your saved chats grouped by date" aria-label="Projects"><span class="nav-ico" aria-hidden="true">▦</span> Projects</button>
+      <button class="nav-btn" type="button" data-view="settings" title="Language, images, sources, memory and account" aria-label="Settings view"><span class="nav-ico" aria-hidden="true">⚙</span> Settings</button>
+    </nav>
     <section class="side-section" aria-label="Chat history">
       <h2>Chats</h2>
-      <p class="helper">Saved in this browser only. Click a chat to reopen it, × to delete it.</p>
+      <p class="helper" id="chats-helper">Saved in this browser only. Click a chat to reopen it, × to delete it.</p>
       <div class="chat-list" id="chat-list"></div>
       <p class="helper" id="chat-empty-note">No chats yet — ask your first question below.</p>
       <button class="nav-btn" id="view-all-history" type="button"
@@ -566,7 +693,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       </div>
     </nav>
 
-    <section class="side-section" aria-label="Your uploaded documents">
+    <section class="side-section" id="section-documents" aria-label="Your uploaded documents">
       <h2>Your documents</h2>
       <p class="helper">Uploads stay in server memory for this session only
         (auto-deleted after ~2 hours, never saved to disk). Use the + button
@@ -594,7 +721,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       </div>
     </section>
 
-    <section class="side-section" aria-label="CV guidance">
+    <section class="side-section" id="section-cv" aria-label="CV guidance">
       <h2>CV guidance</h2>
       <p class="helper" id="cv-helper">Upload your CV first — these buttons then ask about it for you.</p>
       <div class="quick">
@@ -617,7 +744,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       </div>
     </section>
 
-    <section class="side-section" aria-label="Built-in knowledge">
+    <section class="side-section" id="section-knowledge" aria-label="Built-in knowledge">
       <h2>Built-in knowledge</h2>
       <details class="sources">
         <summary id="src-summary">Built-in sources<small>Loading source list…</small></summary>
@@ -627,7 +754,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
         Not legal, tax or medical advice.</p>
     </section>
 
-    <section class="side-section" aria-label="Answer options">
+    <section class="side-section" id="section-answers" aria-label="Answer options">
       <h2>Answer options</h2>
       <label class="f" for="topk">Passages to search (top-k)</label>
       <select id="topk" title="How many document passages each answer is grounded in"
@@ -642,7 +769,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       </label>
     </section>
 
-    <section class="side-section" aria-label="AI status">
+    <section class="side-section" id="section-ai" aria-label="AI status">
       <h2>AI status</h2>
       <div class="row"><span class="pill off" id="ai-pill"><span class="dot"></span><span class="pill-text">AI: checking…</span></span></div>
       <p class="helper" id="ai-status-note" style="margin-top:9px">Checking server AI status…</p>
@@ -651,30 +778,271 @@ body.agent-codemind .logo-mark{background:#2c5c38}
         Without it, answers stay extractive, cited and offline-capable.</p>
     </section>
 
-    <div class="profile" aria-label="Profile">
-      <span class="avatar-l" aria-hidden="true">L</span>
-      <span><strong>Lokesh Chamakuri</strong><small>Builder · Berlin</small></span>
+    <div class="usage-card" aria-label="Usage">
+      <strong>Free Plan</strong>
+      <small id="usage-counts">Counting your chats, documents and sources…</small>
+      <div class="row">
+        <button class="btn ghost small" type="button" disabled
+          title="Pro coming soon — no payment is taken today"
+          aria-label="Go Pro, coming soon">Go Pro · coming soon</button>
+      </div>
     </div>
-    <p class="footnote">Documind-1B is our retrieval + server AI engine.
+    <div class="profile" aria-label="Profile">
+      <span class="avatar-l" id="profile-avatar" aria-hidden="true">G</span>
+      <span class="profile-main"><strong id="profile-name">Guest</strong><small id="profile-sub">Chats saved in this browser</small></span>
+      <button class="btn ghost small" id="profile-auth-btn" type="button"
+        title="Sign in to sync chats, documents and memory"
+        aria-label="Sign in">Sign in</button>
+    </div>
+    <p class="footnote">Built by Lokesh Chamakuri · Builder · Berlin.<br>
+      Documind-1B is our retrieval + server AI engine.
       Answers cite their sources and say so when the documents do not
       contain the answer, instead of guessing.</p>
   </aside>
 
   <main class="main">
     <div class="topbar">
-      <button class="menu-btn" id="menu-btn" type="button"
-        title="Open sidebar — chats, documents and settings"
-        aria-label="Open sidebar" aria-expanded="false">☰</button>
       <div class="top-agent" aria-label="Current agent">
         <span class="top-agent-name" id="top-agent-name">Auto</span>
         <span class="top-agent-sub" id="top-agent-sub">Auto-switches Documind-1B / CodeMind-1B</span>
       </div>
+      <div class="top-search">
+        <div class="search-box">
+          <span aria-hidden="true">⌕</span>
+          <input type="text" id="global-search" placeholder="Search chats, documents, sources…"
+            title="Search chats, documents and knowledge sources (Ctrl+K)"
+            aria-label="Search chats, documents and sources">
+          <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </div>
+        <div class="search-results" id="search-results" hidden role="listbox"
+          aria-label="Search results"></div>
+      </div>
       <div class="spacer"></div>
+      <button class="icon-btn" id="theme-btn" type="button"
+        title="Toggle light / dark theme" aria-label="Toggle light or dark theme">☾</button>
+      <button class="btn small" id="upload-doc-btn" type="button"
+        title="Upload a document (CV, PDF, DOCX, text or image for OCR)"
+        aria-label="Upload Document">⬆ <span class="up-label">Upload Document</span></button>
       <span class="pill off" id="ai-pill-top" title="Whether server AI generation is configured">
         <span class="dot"></span><span class="pill-text">AI: checking…</span></span>
     </div>
 
-    <div class="chat" id="chat" aria-live="polite">
+
+    <section class="view" id="view-home" aria-label="Home dashboard">
+      <div class="view-inner home-grid">
+        <div>
+          <div class="hero">
+            <div class="hero-orb" aria-hidden="true"></div>
+            <h2 id="hero-title">Welcome to Documind AI</h2>
+            <p>How can I help? Ask your documents and the world in English
+              or German — grounded answers with citations, code with
+              CodeMind-1B, and images when you want them.</p>
+          </div>
+          <div class="feature-grid">
+            <button class="card-btn" type="button" data-feature="analyze"
+              title="Upload a document and get a summary with citations"
+              aria-label="Analyze Document">
+              <span class="ci" aria-hidden="true">🗂</span>
+              <strong>Analyze Document</strong>
+              <small>Upload a CV or PDF, get key points with citations</small>
+            </button>
+            <button class="card-btn" type="button" data-feature="chat-docs"
+              title="Chat with your uploaded documents"
+              aria-label="Chat with Documents">
+              <span class="ci" aria-hidden="true">💬</span>
+              <strong>Chat with Documents</strong>
+              <small>Ask questions grounded in your uploads</small>
+            </button>
+            <button class="card-btn" type="button" data-feature="knowledge"
+              title="Browse the built-in knowledge sources"
+              aria-label="Build Knowledge Base">
+              <span class="ci" aria-hidden="true">📚</span>
+              <strong>Build Knowledge Base</strong>
+              <small>Browse sources, pick one, ask against it</small>
+            </button>
+            <button class="card-btn" type="button" data-feature="create"
+              title="Create content — writing, code or an image prompt"
+              aria-label="Create Content">
+              <span class="ci" aria-hidden="true">✎</span>
+              <strong>Create Content</strong>
+              <small>Draft writing, code and ideas with AI</small>
+            </button>
+          </div>
+          <div class="dash-card" style="margin-top:14px">
+            <h3>Recent Activity</h3>
+            <div class="activity-list" id="recent-activity"></div>
+            <p class="helper" id="recent-empty">Nothing yet — ask your first question below.</p>
+          </div>
+        </div>
+        <aside aria-label="Models and quick stats">
+          <div class="dash-card">
+            <h3>Powerful AI Models</h3>
+            <label class="model-radio">
+              <input type="radio" name="model-radio" value="documind-1b"
+                aria-label="Documind-1B model">
+              <span><strong>Documind-1B</strong><span class="rec-badge">Recommended</span>
+              <small>Documents, world knowledge and chat</small></span>
+            </label>
+            <label class="model-radio">
+              <input type="radio" name="model-radio" value="codemind-1b"
+                aria-label="CodeMind-1B model">
+              <span><strong>CodeMind-1B</strong>
+              <small>Coding agent — write, debug, explain code</small></span>
+            </label>
+            <label class="model-radio">
+              <input type="radio" name="model-radio" value="auto"
+                aria-label="Auto Mode">
+              <span><strong>Auto Mode</strong>
+              <small>Switches Documind-1B / CodeMind-1B per message</small></span>
+            </label>
+          </div>
+          <div class="dash-card" style="margin-top:14px">
+            <h3>Quick Stats</h3>
+            <div class="stat-grid">
+              <div class="stat-box"><strong id="stat-chats">–</strong><small>Chats</small></div>
+              <div class="stat-box"><strong id="stat-documents">–</strong><small>Documents</small></div>
+              <div class="stat-box"><strong id="stat-sources">–</strong><small>Knowledge sources</small></div>
+              <div class="stat-box"><strong id="stat-messages">–</strong><small>Messages</small></div>
+            </div>
+            <p class="helper" id="stat-note" style="margin-top:9px">Real counts from your account or this browser — no made-up numbers.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="view" id="view-documents" aria-label="Documents" hidden>
+      <div class="view-inner">
+        <h2 class="view-title">Documents</h2>
+        <p class="view-sub" id="documents-sub">Your uploaded documents for this session.</p>
+        <div class="row" style="margin-bottom:14px">
+          <button class="btn small" id="docs-upload-btn" type="button"
+            title="Upload a CV, PDF, DOCX, text file or image for OCR"
+            aria-label="Upload a document">⬆ Upload Document</button>
+          <button class="btn ghost small" id="docs-chat-btn" type="button"
+            title="Go to chat and ask about your documents"
+            aria-label="Chat with documents">Chat with documents</button>
+        </div>
+        <div class="list-rows" id="documents-list"></div>
+        <p class="helper" id="documents-empty">No documents yet. Upload your CV or a PDF to get started.</p>
+        <div class="settings-grid" style="margin-top:16px">
+          <div class="dash-card" id="docs-slot"></div>
+          <div class="dash-card" id="cv-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-knowledge" aria-label="Knowledge Base" hidden>
+      <div class="view-inner">
+        <h2 class="view-title">Knowledge Base</h2>
+        <p class="view-sub">Built-in sources Documind-1B can cite. Click a
+          source to limit answers to it and jump into chat.</p>
+        <div class="list-rows" id="knowledge-list"></div>
+        <p class="helper" id="knowledge-empty">Loading sources…</p>
+        <div class="dash-card" id="kb-slot" style="margin-top:16px"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-templates" aria-label="Templates" hidden>
+      <div class="view-inner">
+        <h2 class="view-title">Templates</h2>
+        <p class="view-sub">Ready-made prompts. Pick one and it fills the
+          composer or asks straight away.</p>
+        <div class="feature-grid" id="templates-grid">
+          <button class="card-btn" type="button" data-template="cv-summary" aria-label="Template: CV summary"><strong>CV summary</strong><small>Summarise my uploaded CV</small></button>
+          <button class="card-btn" type="button" data-template="job-match" aria-label="Template: job match"><strong>Job match</strong><small>Match my CV to a job description</small></button>
+          <button class="card-btn" type="button" data-template="explain" aria-label="Template: explain simply"><strong>Explain simply</strong><small>Explain a topic like I'm new to it</small></button>
+          <button class="card-btn" type="button" data-template="german" aria-label="Template: German translation"><strong>German translation</strong><small>Translate and explain a German word</small></button>
+          <button class="card-btn" type="button" data-template="debug-code" aria-label="Template: debug my code"><strong>Debug my code</strong><small>Find and fix the bug (CodeMind-1B)</small></button>
+          <button class="card-btn" type="button" data-template="explain-code" aria-label="Template: explain code"><strong>Explain code</strong><small>What does this code do?</small></button>
+          <button class="card-btn" type="button" data-template="sql-query" aria-label="Template: SQL query"><strong>SQL query</strong><small>Write a query for my table</small></button>
+          <button class="card-btn" type="button" data-template="python-function" aria-label="Template: Python function"><strong>Python function</strong><small>Write a function that…</small></button>
+          <button class="card-btn" type="button" data-template="interview" aria-label="Template: interview prep"><strong>Interview prep</strong><small>Practice questions for Werkstudent roles</small></button>
+        </div>
+        <h2 class="view-title" style="margin-top:22px">Discover</h2>
+        <p class="view-sub">Explore world topics with one click.</p>
+        <div class="feature-grid">
+          <button class="card-btn" type="button" data-discover="geography" aria-label="Discover geography"><strong>🌍 Geography</strong><small>Capitals, rivers, countries</small></button>
+          <button class="card-btn" type="button" data-discover="science" aria-label="Discover science"><strong>🔬 Science</strong><small>Space, physics, how things work</small></button>
+          <button class="card-btn" type="button" data-discover="history" aria-label="Discover history"><strong>🏛 History</strong><small>Empires, inventions, turning points</small></button>
+          <button class="card-btn" type="button" data-discover="berlin" aria-label="Discover Berlin life"><strong>🐻 Berlin life</strong><small>Anmeldung, transport, Werkstudent rules</small></button>
+          <button class="card-btn" type="button" data-discover="careers" aria-label="Discover careers"><strong>💼 Careers</strong><small>CVs, interviews, job skills</small></button>
+          <button class="card-btn" type="button" data-discover="money" aria-label="Discover money and taxes"><strong>💶 Money</strong><small>Salary, tax and insurance in Germany</small></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-projects" aria-label="Projects" hidden>
+      <div class="view-inner">
+        <h2 class="view-title">Projects</h2>
+        <p class="view-sub">Your saved chats, grouped by date. Open one to
+          continue it, × to delete it.</p>
+        <div id="projects-list"></div>
+        <p class="helper" id="projects-empty">No saved chats yet.</p>
+      </div>
+    </section>
+
+    <section class="view" id="view-settings" aria-label="Settings" hidden>
+      <div class="view-inner">
+        <h2 class="view-title">Settings</h2>
+        <p class="view-sub">Language, images, sources, memory and your account.</p>
+        <div class="settings-grid">
+          <div class="dash-card">
+            <h3>Preferences</h3>
+            <label class="f" for="settings-source">Source filter</label>
+            <select id="settings-source" title="Limit answers to one source, or search everything"
+              aria-label="Settings source filter">
+              <option value="">Auto — pick sources for me</option>
+            </select>
+            <label class="toggle-line">
+              <input type="checkbox" id="settings-images" checked>
+              <span>Images in answers<small>Include credited pictures when relevant (Web Search chip).</small></span>
+            </label>
+            <div class="row" style="margin-top:12px">
+              <span class="helper" style="margin:0">Language</span>
+              <span class="lang" role="group" aria-label="Settings language">
+                <button type="button" id="settings-lang-en" aria-pressed="true" aria-label="Settings language English">EN</button>
+                <button type="button" id="settings-lang-de" aria-pressed="false" aria-label="Settings language German">DE</button>
+              </span>
+              <button class="btn ghost small" id="settings-theme-btn" type="button"
+                title="Toggle light / dark theme" aria-label="Toggle theme in settings">☾ Theme</button>
+            </div>
+            <div class="row" style="margin-top:14px">
+              <button class="btn ghost small" id="settings-clear-chats" type="button"
+                title="Delete all saved chats" aria-label="Clear all chats in settings">Clear chats</button>
+              <button class="btn danger small" id="settings-clear-uploads" type="button"
+                title="Remove uploaded documents" aria-label="Clear uploads in settings">Clear uploads</button>
+            </div>
+          </div>
+          <div class="dash-card">
+            <h3>Memory</h3>
+            <p class="helper" id="memory-note">Sign in to save facts Documind-1B should remember about you.</p>
+            <div class="list-rows" id="memory-list"></div>
+            <div class="memory-add">
+              <input type="text" id="memory-input" maxlength="500"
+                placeholder="e.g. I am a Werkstudent in Berlin"
+                title="A fact to remember" aria-label="New memory fact">
+              <button class="btn small" id="memory-add-btn" type="button"
+                title="Save this fact to memory" aria-label="Add memory">Add</button>
+            </div>
+          </div>
+          <div class="dash-card">
+            <h3>Account</h3>
+            <p class="helper" id="account-info">You are browsing as a guest. Chats stay in this browser.</p>
+            <p class="helper" id="account-db"></p>
+            <div class="row">
+              <button class="btn small" id="account-auth-btn" type="button"
+                title="Sign in or create an account" aria-label="Sign in from settings">Sign in</button>
+            </div>
+            <p class="helper" style="margin-top:10px">Free Plan · Pro coming soon.
+              No API key is asked for in this browser; AI is configured on the server.</p>
+          </div>
+          <div class="dash-card" id="answers-slot"></div>
+          <div class="dash-card" id="ai-slot"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="chat" id="chat" aria-live="polite" hidden>
       <div class="chat-inner" id="chat-inner">
         <div class="empty" id="empty">
           <div class="logo-mark" aria-hidden="true"></div>
@@ -732,7 +1100,7 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       </div>
     </div>
 
-    <div class="composer">
+    <div class="composer" id="composer">
       <div class="composer-inner">
         <p class="status" id="composer-status" aria-live="polite"></p>
         <div class="progress" id="progress" role="progressbar" aria-label="Upload or OCR progress"
@@ -896,6 +1264,23 @@ body.agent-codemind .logo-mark{background:#2c5c38}
         </form>
         <input type="file" id="file" hidden
           accept=".pdf,.docx,.txt,.md,.csv,.json,.jsonl,.png,.jpg,.jpeg,.webp">
+
+        <div class="composer-chips" aria-label="Composer tools">
+          <button class="chip" type="button" id="chip-attach"
+            title="Attach a file — CV, PDF, DOCX or image for OCR"
+            aria-label="Attach File">📎 Attach File</button>
+          <button class="chip" type="button" id="chip-web" aria-pressed="true"
+            title="Web Search — include credited images in answers"
+            aria-label="Web Search images toggle">🌐 Web Search</button>
+          <button class="chip" type="button" id="chip-code" aria-pressed="false"
+            title="Code Mode — lock to CodeMind-1B coding agent"
+            aria-label="Code Mode toggle">⌨ Code Mode</button>
+          <button class="chip" type="button" id="chip-voice" disabled
+            title="Voice coming soon" aria-label="Voice Input, voice coming soon">🎙 Voice Input</button>
+          <button class="chip" type="button" id="chip-image"
+            title="Generate an image — prefixes your prompt"
+            aria-label="Generate Image">🖼 Generate Image</button>
+        </div>
         <p class="hint">Documind-1B can make mistakes. Document answers
           cite sources; check important info. · Enter to send ·
           Shift+Enter for a new line ·
@@ -903,6 +1288,36 @@ body.agent-codemind .logo-mark{background:#2c5c38}
       </div>
     </div>
   </main>
+</div>
+
+<div class="modal-overlay" id="auth-modal" hidden role="dialog" aria-modal="true"
+  aria-label="Sign in or create an account">
+  <div class="modal">
+    <button class="modal-close" id="auth-close" type="button"
+      title="Close" aria-label="Close sign in">×</button>
+    <h2 id="auth-title">Welcome back</h2>
+    <p class="helper">Sign in to sync chats, documents and memory across
+      devices. Guests keep working with chats in this browser.</p>
+    <div class="auth-tabs" role="group" aria-label="Login or sign up">
+      <button type="button" id="auth-tab-login" aria-pressed="true">Log in</button>
+      <button type="button" id="auth-tab-signup" aria-pressed="false">Sign up</button>
+    </div>
+    <form id="auth-form">
+      <div id="auth-name-row" hidden>
+        <label class="f" for="auth-name">Name</label>
+        <input type="text" id="auth-name" autocomplete="name" maxlength="120"
+          placeholder="Your name" aria-label="Your name">
+      </div>
+      <label class="f" for="auth-email">Email</label>
+      <input type="email" id="auth-email" autocomplete="email" required maxlength="254"
+        placeholder="you@example.com" aria-label="Email">
+      <label class="f" for="auth-password">Password</label>
+      <input type="password" id="auth-password" autocomplete="current-password" required
+        minlength="6" maxlength="200" placeholder="Your password" aria-label="Password">
+      <p class="auth-error" id="auth-error" aria-live="polite"></p>
+      <button class="btn" id="auth-submit" type="submit">Log in</button>
+    </form>
+  </div>
 </div>
 <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
   <div class="drop-box">
@@ -973,6 +1388,7 @@ function applyAgentMode() {
     if (check) check.style.visibility = selected ? "visible" : "hidden";
   });
   q.placeholder = agentPlaceholder();
+  if (typeof syncModelRadios === "function") syncModelRadios();
   localStorage.setItem("documind_agent", agentMode);
   localStorage.setItem("documind_selected_agent", selectedAgent);
   localStorage.setItem("documind_auto_switch", autoSwitch ? "1" : "0");
@@ -991,6 +1407,13 @@ if (!sessionId) {
   localStorage.setItem("documind_session", sessionId);
 }
 let uploads = [];
+/* v6 dashboard state */
+let currentUser = null;
+let builtInSources = [];
+let serverDocuments = [];
+let serverStats = null;
+let healthFeatures = {};
+let currentView = "home";
 let lastUploadName = null;
 let pendingAfterUpload = null; /* "summarise" after the Summarise-a-PDF card */
 let asking = false;
@@ -1002,6 +1425,9 @@ function applyLang() {
   $("lang-de").setAttribute("aria-pressed", String(lang === "de"));
   q.placeholder = agentPlaceholder();
   document.documentElement.lang = lang;
+  const _sle = $("settings-lang-en"), _sld = $("settings-lang-de");
+  if (_sle) _sle.setAttribute("aria-pressed", String(lang === "en"));
+  if (_sld) _sld.setAttribute("aria-pressed", String(lang === "de"));
   localStorage.setItem("documind_lang", lang);
 }
 $("lang-en").addEventListener("click", () => { lang = "en"; applyLang(); q.focus(); });
@@ -1061,14 +1487,8 @@ $("auto-toggle").addEventListener("change", e => {
 function closeSidebar() {
   $("sidebar").classList.remove("open");
   $("backdrop").classList.remove("show");
-  $("menu-btn").setAttribute("aria-expanded", "false");
 }
-$("menu-btn").addEventListener("click", () => {
-  const open = !$("sidebar").classList.contains("open");
-  $("sidebar").classList.toggle("open", open);
-  $("backdrop").classList.toggle("show", open);
-  $("menu-btn").setAttribute("aria-expanded", String(open));
-});
+
 $("backdrop").addEventListener("click", closeSidebar);
 
 /* ---------- AI status (server-configured; no key in browser) ---------- */
@@ -1085,6 +1505,8 @@ async function refreshAiStatus() {
     const res = await fetch("/api/health");
     const data = await res.json();
     const features = data.features || {};
+    healthFeatures = features;
+    applyHealthFeatures();
         if (features.images === false) {
       $("images").checked = false;
       $("images").disabled = true;
@@ -1121,6 +1543,7 @@ async function refreshSources() {
     const data = await res.json();
     uploads = data.uploads || [];
     const sources = data.sources || [];
+    builtInSources = sources;
     const totalChunks = sources.reduce((sum, s) => sum + (s.chunks || 0), 0);
     const summary = $("src-summary");
     summary.replaceChildren();
@@ -1157,6 +1580,10 @@ async function refreshSources() {
     sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
     renderDocs();
     refreshCvButtons();
+    renderKnowledge();
+    syncSettingsSourceOptions();
+    renderDocumentsView();
+    updateStatsUI();
   } catch (e) { /* server briefly unavailable; UI still usable */ }
 }
 function renderDocs() {
@@ -1203,7 +1630,8 @@ function fileToBase64(file) {
 }
 async function postUpload(payload) {
   const res = await fetch("/api/upload", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
     body: JSON.stringify(Object.assign({ session_id: sessionId }, payload))
   });
   const data = await res.json();
@@ -1214,6 +1642,7 @@ async function afterUpload(filename, message) {
   lastUploadName = filename;
   uploadStatus(message + " Ask about it below, or use CV guidance in the sidebar.", true);
   await refreshSources();
+  refreshDocuments(); refreshStats();
   if (pendingAfterUpload === "summarise") {
     pendingAfterUpload = null;
     ask("Summarise the uploaded document " + filename +
@@ -1379,7 +1808,8 @@ $("paste-add").addEventListener("click", async () => {
 $("clear-docs").addEventListener("click", async () => {
   try {
     await fetch("/api/session/clear", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
       body: JSON.stringify({ session_id: sessionId })
     });
     uploads = [];
@@ -1398,11 +1828,11 @@ document.querySelectorAll("[data-attach]").forEach(item => {
     if (kind === "doc") pickFile(ACCEPT_DOC);
     else if (kind === "image") pickFile("image/*");
     else if (kind === "jd") {
-      if (window.innerWidth <= 860) $("menu-btn").click();
+      showView("documents");
       $("jd").focus();
       uploadStatus(uploads.length
-        ? "Paste the job description in the sidebar, then “Match my CV to this job”."
-        : "Paste the job description in the sidebar — and upload your CV first so it can be matched.");
+        ? "Paste the job description in Documents, then “Match my CV to this job”."
+        : "Paste the job description in Documents — and upload your CV first so it can be matched.");
     }
   });
 });
@@ -1439,6 +1869,7 @@ function historyTurns() {
 }
 function saveChats() {
   chats = chats.slice(0, 40);
+  if (currentUser) return; /* server chats live in the DB, not localStorage */
   localStorage.setItem("documind_chats", JSON.stringify(chats));
   if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId);
 }
@@ -1468,6 +1899,8 @@ function renderChatList() {
     list.appendChild(row);
   });
   $("chat-empty-note").hidden = chats.length > 0;
+  if (typeof renderProjects === "function") renderProjects();
+  if (typeof renderRecent === "function") renderRecent();
 }
 function showEmpty(show) { $("empty").hidden = !show; }
 function renderTurns() {
@@ -1476,19 +1909,38 @@ function renderTurns() {
   showEmpty(!turns.length);
   turns.forEach(turn => {
     if (turn.role === "user") chatInner.appendChild(el("div", "msg user", turn.content));
-    else chatInner.appendChild(botShell(turn.content).box);
+    else {
+      const shell = botShell(turn.content);
+      chatInner.appendChild(shell.box);
+      if (turn.generated_images && turn.generated_images.length)
+        addGallery(shell.col, turn.generated_images, "generated");
+      if (turn.images && turn.images.length)
+        addGallery(shell.col, turn.images, "retrieved");
+    }
   });
   scrollChat();
 }
-function openChat(id) {
+async function openChat(id) {
   activeChatId = id;
   saveChats();
   renderChatList();
+  showView("chat");
+  const c = activeChat();
+  if (currentUser && c && c.serverId && !c.loaded) {
+    renderTurns();
+    await loadServerChatMessages(c);
+  }
   renderTurns();
   closeSidebar();
   q.focus();
 }
-function deleteChat(id) {
+async function deleteChat(id) {
+  const target = chats.find(c => c.id === id);
+  if (currentUser && target && target.serverId) {
+    try { await apiFetch("/api/chats/" + encodeURIComponent(target.serverId),
+      { method: "DELETE" }); } catch (e) {}
+    refreshStats();
+  }
   chats = chats.filter(c => c.id !== id);
   if (activeChatId === id) {
     activeChatId = chats.length ? chats[0].id : null;
@@ -1516,6 +1968,7 @@ $("new-chat").addEventListener("click", () => {
   }
   renderChatList();
   renderTurns();
+  showView("chat");
   closeSidebar();
   q.focus();
 });
@@ -1541,6 +1994,7 @@ EXAMPLES.forEach(t => {
   $("chips").appendChild(b);
 });
 function fillComposer(text) {
+  showView("chat");
   q.value = text;
   autoGrow();
   updateSend();
@@ -1740,24 +2194,29 @@ function modeLabel(data) {
   if (data.mode === "error") return ["error", "Error"];
   return ["extractive", "Extractive answer · documents"];
 }
-function addGallery(col, images) {
+function addGallery(col, images, kind) {
   if (!images || !images.length) return;
   const gallery = el("div", "gallery");
-  gallery.setAttribute("aria-label", "Images with attribution");
+  gallery.setAttribute("aria-label", kind === "generated"
+    ? "Generated images" : "Images with attribution");
   images.forEach(im => {
+    if (typeof im === "string") im = { url: im };
     const fig = el("figure");
+    const fullUrl = im.url || im.image || im.thumbnail || "";
     const link = el("a");
-    link.href = im.source_page || im.image;
+    link.href = im.source_page || fullUrl;
     link.target = "_blank"; link.rel = "noopener noreferrer";
-    link.title = "Open image source page";
+    link.title = kind === "generated" ? "Open generated image" : "Open image source page";
     const img = document.createElement("img");
-    img.src = im.thumbnail;
-    img.alt = im.title || "Retrieved image";
+    img.src = im.thumbnail || fullUrl;
+    img.alt = im.title || im.prompt || (kind === "generated" ? "Generated image" : "Retrieved image");
     img.loading = "lazy";
     link.appendChild(img);
     fig.appendChild(link);
     const cap = el("figcaption");
-    cap.appendChild(el("strong", "", im.title || "Image"));
+    cap.appendChild(el("div", "img-kind",
+      kind === "generated" ? "Generated" : "Retrieved"));
+    cap.appendChild(el("strong", "", im.title || im.prompt || "Image"));
     const credit = [im.attribution, im.license, im.provider].filter(Boolean).join(" · ");
     if (credit) cap.appendChild(el("div", "", credit));
     if (im.source_page) {
@@ -1765,6 +2224,15 @@ function addGallery(col, images) {
       src.href = im.source_page;
       src.target = "_blank"; src.rel = "noopener noreferrer";
       cap.appendChild(src);
+    }
+    if (kind === "generated" && fullUrl) {
+      const dl = el("a", "dl", "⬇ Download image");
+      dl.href = fullUrl;
+      dl.download = "documind-generated.png";
+      dl.target = "_blank"; dl.rel = "noopener noreferrer";
+      dl.title = "Download this generated image";
+      dl.setAttribute("aria-label", "Download generated image");
+      cap.appendChild(dl);
     }
     fig.appendChild(cap);
     gallery.appendChild(fig);
@@ -1810,8 +2278,14 @@ function finalizeBot(shell, data, question, sourceOverride) {
     meter.appendChild(fill);
     meta.appendChild(meter);
   }
+  if (data.memory_used) {
+    meta.appendChild(el("span", "route-chip",
+      "Memory used" + (typeof data.memory_used === "number"
+        ? " (" + data.memory_used + ")" : "")));
+  }
   col.appendChild(meta);
-  addGallery(col, data.images);
+  addGallery(col, data.generated_images, "generated");
+  addGallery(col, data.images, "retrieved");
   if (data.citations && data.citations.length) {
     const det = el("details", "cites");
     det.open = true;
@@ -1903,7 +2377,10 @@ async function ask(question, sourceOverride, isRegenerate) {
   question = (question || "").trim();
   if (!question || asking) return;
   asking = true;
+  showView("chat");
   const chatRecord = ensureChat();
+  if (currentUser && !chatRecord.serverId && !isRegenerate)
+    await ensureServerChat(chatRecord, question);
   if (!isRegenerate) addUser(question);
   sendBtn.disabled = true;
   sendBtn.title = "Documind-1B is answering…";
@@ -1925,12 +2402,15 @@ async function ask(question, sourceOverride, isRegenerate) {
     history: historyTurns().slice(-12),
     images: $("images").checked
   };
+  if (chatRecord.serverId) payload.chat_id = chatRecord.serverId;
+  if (isRegenerate) payload.regenerate = true;
   if (payload.images === undefined) delete payload.images;
   let streamedText = "";
   let finalData = null;
   try {
     const res = await fetch("/api/ask/stream", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
       body: JSON.stringify(payload)
     });
     if (!res.ok || !res.body) throw new Error("stream unavailable");
@@ -1976,7 +2456,8 @@ async function ask(question, sourceOverride, isRegenerate) {
     if (!streamedText) {
       try {
         const res = await fetch("/api/ask", {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-DocuMind-Request": "1" },
           body: JSON.stringify(payload)
         });
         const data = await res.json();
@@ -1998,16 +2479,23 @@ async function ask(question, sourceOverride, isRegenerate) {
       };
     }
   }
+  if (finalData && finalData.chat_id) {
+    chatRecord.serverId = finalData.chat_id;
+    chatRecord.loaded = true;
+  }
   finalizeBot(shell, finalData, question, sourceOverride);
   applyAgentMode(); /* restore pill/accent after any auto-switch */
   if (!isRegenerate) {
     chatRecord.turns.push({ role: "user", content: question });
-    chatRecord.turns.push({ role: "assistant", content: finalData.answer || "" });
+    chatRecord.turns.push({ role: "assistant", content: finalData.answer || "",
+      generated_images: finalData.generated_images || [],
+      images: finalData.images || [] });
     chatRecord.turns = chatRecord.turns.slice(-60);
     chatRecord.title = chatTitle(chatRecord.turns);
     chatRecord.updated = Date.now();
     saveChats();
     renderChatList();
+    if (currentUser) refreshStats();
   }
   asking = false;
   sendBtn.title = "Send message (Enter)";
@@ -2042,6 +2530,10 @@ form.addEventListener("submit", e => {
 });
 function syncImagesState() {
   $("images-state").textContent = $("images").checked ? "on" : "off";
+  const chip = $("chip-web");
+  if (chip) chip.setAttribute("aria-pressed", String($("images").checked));
+  const si = $("settings-images");
+  if (si) si.checked = $("images").checked;
 }
 $("images").addEventListener("change", syncImagesState);
 syncImagesState();
@@ -2097,7 +2589,7 @@ $("chat-search").addEventListener("input", renderChatList);
 $("view-all-history").addEventListener("click", () => {
   $("chat-search").value = "";
   renderChatList();
-  $("chat-list").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  showView("projects");
 });
 function togglePanel(btnId, panelId) {
   const btn = $(btnId), panel = $(panelId);
@@ -2122,14 +2614,8 @@ function openSettings() {
   $("backdrop").classList.add("show");
   $("panel-settings").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
-$("settings-gear").addEventListener("click", openSettings);
-$("clear-chats").addEventListener("click", () => {
-  chats = [];
-  activeChatId = null;
-  saveChats();
-  renderChatList();
-  renderTurns();
-});
+$("settings-gear").addEventListener("click", () => showView("settings"));
+$("clear-chats").addEventListener("click", () => clearAllChats());
 $("clear-uploads-settings").addEventListener("click", () => $("clear-docs").click());
 const TEMPLATES = {
   "cv-summary": () => uploads.length
@@ -2179,10 +2665,770 @@ document.addEventListener("keydown", e => {
     $("sidebar").classList.add("open");
     $("chat-search").focus();
   }
-  else if (key === "t") { e.preventDefault(); $("nav-templates").click(); }
-  else if (key === "d") { e.preventDefault(); $("nav-discover").click(); }
-  else if (key === "g") { e.preventDefault(); openSettings(); }
+  else if (key === "t") { e.preventDefault(); showView("templates"); }
+  else if (key === "d") { e.preventDefault(); showView("templates"); }
+  else if (key === "g") { e.preventDefault(); showView("settings"); }
 });
+/* ---------- v6 dashboard: views, auth, server data ---------- */
+async function apiFetch(path, options) {
+  options = options || {};
+  const method = (options.method || "GET").toUpperCase();
+  const headers = Object.assign({}, options.headers || {});
+  if (method !== "GET" && method !== "HEAD") {
+    headers["X-DocuMind-Request"] = "1";
+    if (options.body && !headers["Content-Type"])
+      headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(path, Object.assign({}, options, {
+    method: method, headers: headers, credentials: "same-origin"
+  }));
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = {}; }
+  if (!res.ok) throw new Error(data.error || data.message ||
+    ("Request failed (" + res.status + ")"));
+  return data;
+}
+function pickList(data, keys) {
+  if (Array.isArray(data)) return data;
+  for (const k of keys) if (data && Array.isArray(data[k])) return data[k];
+  return [];
+}
+function parseTime(v) {
+  if (typeof v === "number") return v < 1e12 ? v * 1000 : v;
+  const t = Date.parse(v || "");
+  return isNaN(t) ? Date.now() : t;
+}
+function fmtDate(v) {
+  const d = new Date(parseTime(v));
+  return d.toLocaleDateString(undefined,
+    { day: "numeric", month: "short", year: "numeric" });
+}
+const VIEW_IDS = ["home", "chat", "documents", "knowledge", "templates",
+                  "projects", "settings"];
+function showView(name) {
+  if (!VIEW_IDS.includes(name)) name = "home";
+  currentView = name;
+  VIEW_IDS.forEach(v => {
+    if (v === "chat") { $("chat").hidden = name !== "chat"; return; }
+    const section = $("view-" + v);
+    if (section) section.hidden = name !== v;
+  });
+  $("composer").hidden = !(name === "home" || name === "chat");
+  document.querySelectorAll("[data-view]").forEach(btn => {
+    const active = btn.dataset.view === name;
+    btn.classList.toggle("active", active);
+    if (active) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  });
+  closeSidebar();
+  if (name === "documents") { renderDocumentsView(); refreshDocuments(); }
+  if (name === "knowledge") renderKnowledge();
+  if (name === "projects") renderProjects();
+  if (name === "settings") { renderMemory(); syncSettingsSourceOptions(); }
+  if (name === "home") { renderRecent(); updateStatsUI(); }
+}
+document.querySelectorAll("[data-view]").forEach(btn =>
+  btn.addEventListener("click", () => showView(btn.dataset.view)));
+document.querySelectorAll("[data-feature]").forEach(btn =>
+  btn.addEventListener("click", () => {
+    const f = btn.dataset.feature;
+    if (f === "analyze") pickFile(ACCEPT_ALL, "summarise");
+    else if (f === "chat-docs") {
+      if (uploads.length || serverDocuments.length)
+        ask("Summarise my uploaded documents: key points and important details.",
+            "__uploads__");
+      else { showView("documents"); }
+    }
+    else if (f === "knowledge") showView("knowledge");
+    else if (f === "create")
+      fillComposer(lang === "de" ? "Schreib einen Text über "
+                                 : "Write a piece of content about ");
+  }));
+$("upload-doc-btn").addEventListener("click", () => pickFile(ACCEPT_ALL));
+$("docs-upload-btn").addEventListener("click", () => pickFile(ACCEPT_ALL));
+$("docs-chat-btn").addEventListener("click", () => { showView("chat"); q.focus(); });
+
+/* theme (dark default, moon toggles light) */
+function applyTheme(light) {
+  document.body.classList.toggle("light", !!light);
+  $("theme-btn").textContent = light ? "☀" : "☾";
+  localStorage.setItem("documind_theme", light ? "light" : "dark");
+}
+function toggleTheme() {
+  applyTheme(!document.body.classList.contains("light"));
+}
+$("theme-btn").addEventListener("click", toggleTheme);
+$("settings-theme-btn").addEventListener("click", toggleTheme);
+applyTheme(localStorage.getItem("documind_theme") === "light");
+
+/* model radios (right panel) + composer chips stay in sync */
+function syncModelRadios() {
+  const value = autoSwitch ? "auto" : selectedAgent;
+  document.querySelectorAll('input[name="model-radio"]').forEach(r => {
+    r.checked = r.value === value;
+  });
+  const code = $("chip-code");
+  if (code) code.setAttribute("aria-pressed",
+    String(!autoSwitch && selectedAgent === "codemind-1b"));
+}
+document.querySelectorAll('input[name="model-radio"]').forEach(r =>
+  r.addEventListener("change", () => {
+    if (r.value === "auto") { autoSwitch = true; }
+    else { selectedAgent = r.value; autoSwitch = false; }
+    applyAgentMode();
+  }));
+$("chip-attach").addEventListener("click", () => pickFile(ACCEPT_ALL));
+$("chip-web").addEventListener("click", () => {
+  if ($("images").disabled) {
+    uploadStatus("Images are unavailable on this server.", false);
+    return;
+  }
+  $("images").checked = !$("images").checked;
+  syncImagesState();
+  uploadStatus($("images").checked
+    ? "Web Search on — credited images can appear in answers."
+    : "Web Search off — text answers only.", true);
+});
+$("chip-code").addEventListener("click", () => {
+  if (!autoSwitch && selectedAgent === "codemind-1b") {
+    autoSwitch = true;
+    uploadStatus("Code Mode off — Auto switching restored.", true);
+  } else {
+    selectedAgent = "codemind-1b";
+    autoSwitch = false; /* Code Mode locks CodeMind-1B */
+    uploadStatus("Code Mode on — locked to CodeMind-1B.", true);
+  }
+  applyAgentMode();
+  q.focus();
+});
+$("chip-image").addEventListener("click", () => {
+  const prefix = "Generate an image of ";
+  if (!q.value.startsWith(prefix)) q.value = prefix + q.value;
+  autoGrow(); updateSend(); q.focus();
+  q.setSelectionRange(q.value.length, q.value.length);
+});
+function applyHealthFeatures() {
+  const db = $("account-db");
+  if (db) db.textContent = healthFeatures.db === "supabase"
+    ? "Data stored in Supabase" : "";
+  const chip = $("chip-image");
+  if (chip && healthFeatures.image_generation === false) {
+    chip.disabled = true;
+    chip.title = "Image generation is unavailable on this server";
+  } else if (chip) {
+    chip.disabled = false;
+    chip.title = "Generate an image — prefixes your prompt";
+  }
+}
+
+/* ---------- stats, usage, recent activity ---------- */
+async function refreshStats() {
+  try { serverStats = await apiFetch("/api/stats"); }
+  catch (e) { serverStats = null; }
+  updateStatsUI();
+  renderRecent();
+}
+function localCounts() {
+  return {
+    chats: chats.length,
+    documents: currentUser ? serverDocuments.length : uploads.length,
+    messages: chats.reduce((n, c) => n + (c.turns ? c.turns.length : 0), 0),
+    sources: builtInSources.length,
+    chunks: builtInSources.reduce((n, s) => n + (s.chunks || 0), 0)
+  };
+}
+function updateStatsUI() {
+  const local = localCounts();
+  const st = serverStats || {};
+  const counts = {
+    chats: currentUser && typeof st.chats === "number" ? st.chats : local.chats,
+    documents: currentUser && typeof st.documents === "number"
+      ? st.documents : local.documents,
+    messages: currentUser && typeof st.messages === "number"
+      ? st.messages : local.messages,
+    sources: typeof st.sources === "number" && st.sources ? st.sources : local.sources,
+    chunks: typeof st.chunks === "number" && st.chunks ? st.chunks : local.chunks
+  };
+  $("stat-chats").textContent = counts.chats;
+  $("stat-documents").textContent = counts.documents;
+  $("stat-sources").textContent = counts.sources;
+  $("stat-messages").textContent = counts.messages;
+  $("usage-counts").textContent = counts.chats + " chats · " +
+    counts.documents + " documents · " + counts.sources + " sources" +
+    (counts.chunks ? " (" + counts.chunks + " passages)" : "");
+  $("stat-note").textContent = currentUser
+    ? "Real counts from your account."
+    : "Real counts from this browser + the built-in knowledge base.";
+}
+function renderRecent() {
+  const box = $("recent-activity");
+  if (!box) return;
+  box.replaceChildren();
+  let items = [];
+  if (serverStats && Array.isArray(serverStats.recent) && serverStats.recent.length)
+    items = serverStats.recent.slice(0, 6).map(r => ({
+      kind: r.type || "activity", title: r.title || "Untitled",
+      when: r.created_at, id: r.id || r.chat_id || null
+    }));
+  else
+    items = [...chats].sort((a, b) => b.updated - a.updated).slice(0, 6)
+      .map(c => ({ kind: "chat", title: c.title || "New chat",
+                   when: c.updated, id: c.id }));
+  items.forEach(item => {
+    const row = el("button", "list-row");
+    row.type = "button";
+    row.title = "Open: " + item.title;
+    row.setAttribute("aria-label", "Recent " + item.kind + ": " + item.title);
+    row.appendChild(el("span", "lr-kind", item.kind));
+    row.appendChild(el("span", "lr-main", item.title));
+    if (item.when) row.appendChild(el("small", "", fmtDate(item.when)));
+    row.addEventListener("click", () => {
+      if (item.kind === "document") { showView("documents"); return; }
+      const target = chats.find(c => c.id === item.id ||
+        String(c.serverId) === String(item.id));
+      if (target) openChat(target.id);
+      else showView("projects");
+    });
+    box.appendChild(row);
+  });
+  $("recent-empty").hidden = items.length > 0;
+}
+
+/* ---------- documents view ---------- */
+async function refreshDocuments() {
+  if (!currentUser) { renderDocumentsView(); return; }
+  try {
+    const data = await apiFetch("/api/documents");
+    serverDocuments = pickList(data, ["documents", "items"]);
+  } catch (e) { /* keep last known list */ }
+  renderDocumentsView();
+  updateStatsUI();
+}
+function docName(d) {
+  return d.filename || d.name || d.source || d.title || "Document";
+}
+function renderDocumentsView() {
+  const box = $("documents-list");
+  if (!box) return;
+  const docs = currentUser ? serverDocuments : uploads;
+  $("documents-sub").textContent = currentUser
+    ? "Documents saved to your account. Ask about them in chat."
+    : "Session uploads (server memory, auto-deleted after ~2 hours). " +
+      "Sign in to keep documents in your account.";
+  box.replaceChildren();
+  docs.forEach(d => {
+    const row = el("div", "list-row");
+    row.appendChild(el("span", "lr-kind", "doc"));
+    row.appendChild(el("span", "lr-main", docName(d)));
+    const meta = [];
+    if (d.chunks) meta.push(d.chunks + " chunks");
+    if (d.created_at) meta.push(fmtDate(d.created_at));
+    if (meta.length) row.appendChild(el("small", "", meta.join(" · ")));
+    const askBtn = el("button", "btn ghost small", "Ask");
+    askBtn.type = "button";
+    askBtn.title = "Ask about " + docName(d);
+    askBtn.setAttribute("aria-label", "Ask about " + docName(d));
+    askBtn.addEventListener("click", () =>
+      ask("Summarise the document " + docName(d) +
+          ": key points, important details and conclusions.",
+          currentUser ? null : "__uploads__"));
+    row.appendChild(askBtn);
+    const del = el("button", "chat-del", "×");
+    del.type = "button";
+    del.title = currentUser && d.id !== undefined
+      ? "Delete this document from your account"
+      : "Clear session uploads (guest uploads are cleared together)";
+    del.setAttribute("aria-label", "Delete document: " + docName(d));
+    del.addEventListener("click", () => deleteDocument(d));
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+  $("documents-empty").hidden = docs.length > 0;
+}
+async function deleteDocument(d) {
+  if (currentUser && d.id !== undefined && d.id !== null) {
+    try {
+      await apiFetch("/api/documents/" + encodeURIComponent(d.id),
+        { method: "DELETE" });
+      serverDocuments = serverDocuments.filter(x => x.id !== d.id);
+      uploadStatus("Deleted " + docName(d) + ".", true);
+    } catch (e) {
+      uploadStatus(e.message || "Could not delete that document.", false);
+    }
+    renderDocumentsView(); refreshStats(); refreshSources();
+  } else {
+    $("clear-docs").click();
+    setTimeout(() => { renderDocumentsView(); refreshStats(); }, 400);
+  }
+}
+
+/* ---------- knowledge base view ---------- */
+function renderKnowledge() {
+  const box = $("knowledge-list");
+  if (!box) return;
+  box.replaceChildren();
+  builtInSources.forEach(s => {
+    const row = el("button", "list-row");
+    row.type = "button";
+    row.title = "Limit answers to " + s.source + " and open chat";
+    row.setAttribute("aria-label", "Use source " + s.source + " in chat");
+    row.appendChild(el("span", "lr-kind", s.kind || "source"));
+    row.appendChild(el("span", "lr-main", s.source));
+    row.appendChild(el("small", "", (s.chunks || 0) + " chunks"));
+    row.addEventListener("click", () => {
+      $("source").value = s.source;
+      syncSettingsSourceOptions();
+      showView("chat");
+      uploadStatus("Answers limited to " + s.source +
+        ". Change it in Settings → Source filter.", true);
+      q.focus();
+    });
+    box.appendChild(row);
+  });
+  $("knowledge-empty").hidden = builtInSources.length > 0;
+  if (!builtInSources.length)
+    $("knowledge-empty").textContent = "Loading sources…";
+}
+
+/* ---------- projects view (chats grouped by date) ---------- */
+function renderProjects() {
+  const box = $("projects-list");
+  if (!box) return;
+  box.replaceChildren();
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  const groups = [["Today", []], ["Yesterday", []],
+                  ["Previous 7 days", []], ["Older", []]];
+  [...chats].sort((a, b) => b.updated - a.updated).forEach(c => {
+    const age = now.getTime() - parseTime(c.updated);
+    const idx = age < 0 || age < 864e5 ? 0 : age < 2 * 864e5 ? 1
+      : age < 8 * 864e5 ? 2 : 3;
+    groups[idx][1].push(c);
+  });
+  groups.forEach(([label, list]) => {
+    if (!list.length) return;
+    const group = el("div", "project-group");
+    group.appendChild(el("h3", "", label));
+    const rows = el("div", "list-rows");
+    list.forEach(c => {
+      const row = el("div", "list-row");
+      row.appendChild(el("span", "lr-kind", "chat"));
+      const open = el("button", "lr-main", c.title || "New chat");
+      open.type = "button";
+      open.style.textAlign = "left";
+      open.title = "Open chat: " + (c.title || "New chat");
+      open.setAttribute("aria-label", "Open project chat: " + (c.title || "New chat"));
+      open.addEventListener("click", () => openChat(c.id));
+      row.appendChild(open);
+      row.appendChild(el("small", "", fmtDate(c.updated)));
+      const del = el("button", "chat-del", "×");
+      del.type = "button";
+      del.title = "Delete this chat";
+      del.setAttribute("aria-label", "Delete chat: " + (c.title || "New chat"));
+      del.addEventListener("click", () => deleteChat(c.id));
+      row.appendChild(del);
+      rows.appendChild(row);
+    });
+    group.appendChild(rows);
+    box.appendChild(group);
+  });
+  $("projects-empty").hidden = chats.length > 0;
+}
+
+/* ---------- memory ---------- */
+let memoryItems = [];
+async function loadMemory() {
+  if (!currentUser) { memoryItems = []; renderMemory(); return; }
+  try {
+    const data = await apiFetch("/api/memory");
+    memoryItems = pickList(data, ["memory", "memories", "items"]);
+  } catch (e) { memoryItems = []; }
+  renderMemory();
+}
+function renderMemory() {
+  const box = $("memory-list");
+  if (!box) return;
+  $("memory-note").textContent = currentUser
+    ? "Facts Documind-1B remembers about you in answers."
+    : "Sign in to save facts Documind-1B should remember about you.";
+  box.replaceChildren();
+  memoryItems.forEach(m => {
+    const text = typeof m === "string" ? m
+      : (m.content || m.text || m.fact || "");
+    const row = el("div", "list-row");
+    row.appendChild(el("span", "lr-main", text));
+    const del = el("button", "chat-del", "×");
+    del.type = "button";
+    del.title = "Forget this";
+    del.setAttribute("aria-label", "Delete memory: " + text);
+    del.addEventListener("click", async () => {
+      if (m && m.id !== undefined) {
+        try {
+          await apiFetch("/api/memory/" + encodeURIComponent(m.id),
+            { method: "DELETE" });
+        } catch (e) { uploadStatus(e.message, false); return; }
+      }
+      memoryItems = memoryItems.filter(x => x !== m);
+      renderMemory();
+    });
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+async function addMemory() {
+  const input = $("memory-input");
+  const text = input.value.trim();
+  if (!currentUser) { openAuth("signup"); return; }
+  if (!text) { uploadStatus("Type a fact to remember first.", false); return; }
+  try {
+    await apiFetch("/api/memory", { method: "POST",
+      body: JSON.stringify({ content: text, text: text }) });
+    input.value = "";
+    await loadMemory();
+    uploadStatus("Saved to memory.", true);
+  } catch (e) {
+    uploadStatus(e.message || "Could not save that memory.", false);
+  }
+}
+$("memory-add-btn").addEventListener("click", addMemory);
+$("memory-input").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); addMemory(); }
+});
+
+/* ---------- settings sync ---------- */
+function syncSettingsSourceOptions() {
+  const sel = $("settings-source");
+  if (!sel) return;
+  const keep = $("source").value;
+  sel.replaceChildren();
+  const all = el("option", "", "Auto — pick sources for me"); all.value = "";
+  sel.appendChild(all);
+  if (uploads.length || serverDocuments.length) {
+    const mine = el("option", "", "★ My uploads only");
+    mine.value = "__uploads__";
+    sel.appendChild(mine);
+  }
+  builtInSources.forEach(s => {
+    const o = el("option", "", s.source + " (" + (s.kind || "source") + ")");
+    o.value = s.source;
+    sel.appendChild(o);
+  });
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : "";
+}
+$("settings-source").addEventListener("change", e => {
+  $("source").value = e.target.value;
+});
+$("source").addEventListener("change", syncSettingsSourceOptions);
+$("settings-images").addEventListener("change", e => {
+  if ($("images").disabled) { e.target.checked = false; return; }
+  $("images").checked = e.target.checked;
+  syncImagesState();
+});
+$("settings-lang-en").addEventListener("click", () => { lang = "en"; applyLang(); });
+$("settings-lang-de").addEventListener("click", () => { lang = "de"; applyLang(); });
+$("settings-clear-chats").addEventListener("click", () => clearAllChats());
+$("settings-clear-uploads").addEventListener("click", () => {
+  $("clear-docs").click();
+  setTimeout(() => { renderDocumentsView(); refreshStats(); }, 400);
+});
+
+/* ---------- server chats ---------- */
+function normalizeServerChat(c) {
+  const messages = pickList(c, ["messages", "turns"]);
+  return {
+    id: "srv-" + c.id, serverId: c.id,
+    title: c.title || "New chat",
+    updated: parseTime(c.updated_at || c.created_at || c.updated),
+    turns: messages.map(normalizeMessage),
+    loaded: messages.length > 0
+  };
+}
+function normalizeMessage(m) {
+  return {
+    role: (m.role || m.sender || "assistant") === "user" ? "user" : "assistant",
+    content: m.content || m.text || m.message || "",
+    generated_images: m.generated_images || [],
+    images: m.images || []
+  };
+}
+async function loadServerChats() {
+  const data = await apiFetch("/api/chats");
+  chats = pickList(data, ["chats", "items"]).map(normalizeServerChat)
+    .sort((a, b) => b.updated - a.updated);
+  activeChatId = chats.length ? chats[0].id : null;
+  renderChatList();
+  if (chats.length && !chats[0].loaded)
+    await loadServerChatMessages(chats[0]);
+  renderTurns();
+}
+async function loadServerChatMessages(chatRecord) {
+  try {
+    const data = await apiFetch("/api/chats/" +
+      encodeURIComponent(chatRecord.serverId));
+    const messages = pickList(data, ["messages", "turns"]);
+    const nested = data.chat ? pickList(data.chat, ["messages", "turns"]) : [];
+    chatRecord.turns = (messages.length ? messages : nested)
+      .map(normalizeMessage);
+    if (data.chat && data.chat.title) chatRecord.title = data.chat.title;
+    if (data.title) chatRecord.title = data.title;
+    chatRecord.loaded = true;
+    renderChatList();
+  } catch (e) { /* keep placeholder turns */ }
+}
+async function ensureServerChat(chatRecord, question) {
+  try {
+    const data = await apiFetch("/api/chats", { method: "POST",
+      body: JSON.stringify({ title: question.slice(0, 80) }) });
+    const created = data.chat || data;
+    if (created && created.id !== undefined) {
+      chatRecord.serverId = created.id;
+      chatRecord.loaded = true;
+    }
+  } catch (e) {
+    uploadStatus("Could not create a saved chat (" + e.message +
+      "); answering without saving.", false);
+  }
+}
+async function clearAllChats() {
+  if (currentUser) {
+    const ids = chats.filter(c => c.serverId).map(c => c.serverId);
+    await Promise.all(ids.map(id =>
+      apiFetch("/api/chats/" + encodeURIComponent(id), { method: "DELETE" })
+        .catch(() => {})));
+  }
+  chats = [];
+  activeChatId = null;
+  saveChats();
+  renderChatList();
+  renderTurns();
+  refreshStats();
+  uploadStatus("All chats cleared.", true);
+}
+
+/* ---------- auth ---------- */
+let authMode = "login";
+function openAuth(mode) {
+  setAuthMode(mode || "login");
+  $("auth-error").textContent = "";
+  $("auth-modal").hidden = false;
+  $("auth-email").focus();
+}
+function closeAuth() { $("auth-modal").hidden = true; }
+function setAuthMode(mode) {
+  authMode = mode;
+  const signup = mode === "signup";
+  $("auth-tab-login").setAttribute("aria-pressed", String(!signup));
+  $("auth-tab-signup").setAttribute("aria-pressed", String(signup));
+  $("auth-name-row").hidden = !signup;
+  $("auth-title").textContent = signup ? "Create your account" : "Welcome back";
+  $("auth-submit").textContent = signup ? "Sign up" : "Log in";
+  $("auth-password").autocomplete = signup ? "new-password" : "current-password";
+}
+$("auth-tab-login").addEventListener("click", () => setAuthMode("login"));
+$("auth-tab-signup").addEventListener("click", () => setAuthMode("signup"));
+$("auth-close").addEventListener("click", closeAuth);
+$("auth-modal").addEventListener("click", e => {
+  if (e.target === $("auth-modal")) closeAuth();
+});
+function renderProfile() {
+  const name = currentUser
+    ? (currentUser.name || currentUser.email || "Account") : "Guest";
+  $("profile-name").textContent = name;
+  $("profile-sub").textContent = currentUser
+    ? (currentUser.email || "Signed in") : "Chats saved in this browser";
+  $("profile-avatar").textContent = name.trim().charAt(0).toUpperCase() || "G";
+  const btn = $("profile-auth-btn");
+  btn.textContent = currentUser ? "Log out" : "Sign in";
+  btn.title = currentUser ? "Log out" : "Sign in to sync chats, documents and memory";
+  btn.setAttribute("aria-label", currentUser ? "Log out" : "Sign in");
+  $("account-info").textContent = currentUser
+    ? "Signed in as " + name + (currentUser.email
+        ? " (" + currentUser.email + ")" : "") +
+      ". Chats, documents and memory sync to your account."
+    : "You are browsing as a guest. Chats stay in this browser.";
+  $("account-auth-btn").textContent = currentUser ? "Log out" : "Sign in";
+  $("chats-helper").textContent = currentUser
+    ? "Saved to your account. Click a chat to reopen it, × to delete it."
+    : "Saved in this browser only. Click a chat to reopen it, × to delete it.";
+  const hero = $("hero-title");
+  if (hero) hero.textContent = currentUser && currentUser.name
+    ? "Welcome, " + currentUser.name.split(" ")[0]
+    : "Welcome to Documind AI";
+  applyHealthFeatures();
+}
+async function reloadAccountData() {
+  renderProfile();
+  await Promise.allSettled([
+    loadServerChats(), refreshDocuments(), loadMemory(), refreshStats(),
+    refreshSources()
+  ]);
+  renderChatList(); renderTurns(); renderDocumentsView();
+  renderMemory(); updateStatsUI(); renderRecent();
+}
+async function logout() {
+  try { await apiFetch("/api/auth/logout", { method: "POST", body: "{}" }); }
+  catch (e) {}
+  currentUser = null;
+  serverDocuments = []; serverStats = null; memoryItems = [];
+  try { chats = JSON.parse(localStorage.getItem("documind_chats") || "[]"); }
+  catch (e) { chats = []; }
+  if (!Array.isArray(chats)) chats = [];
+  activeChatId = chats.length ? chats[0].id : null;
+  renderProfile(); renderChatList(); renderTurns();
+  renderDocumentsView(); renderMemory(); updateStatsUI(); renderRecent();
+  refreshStats();
+  uploadStatus("Logged out. Guest chats in this browser are back.", true);
+}
+$("profile-auth-btn").addEventListener("click", () =>
+  currentUser ? logout() : openAuth("login"));
+$("account-auth-btn").addEventListener("click", () =>
+  currentUser ? logout() : openAuth("login"));
+$("auth-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const email = $("auth-email").value.trim();
+  const password = $("auth-password").value;
+  const name = $("auth-name").value.trim();
+  const err = $("auth-error");
+  err.textContent = "";
+  if (!email || !password) {
+    err.textContent = "Enter your email and password.";
+    return;
+  }
+  if (authMode === "signup" && password.length < 6) {
+    err.textContent = "Password must be at least 6 characters.";
+    return;
+  }
+  $("auth-submit").disabled = true;
+  try {
+    const payload = { email: email, password: password };
+    if (authMode === "signup" && name) payload.name = name;
+    const data = await apiFetch(
+      authMode === "signup" ? "/api/auth/signup" : "/api/auth/login", {
+      method: "POST", body: JSON.stringify(payload)
+    });
+    currentUser = data.user || data;
+    $("auth-password").value = "";
+    closeAuth();
+    await reloadAccountData();
+    uploadStatus("Signed in as " +
+      (currentUser.email || currentUser.name || "your account") + ".", true);
+    showView("home");
+  } catch (ex) {
+    err.textContent = ex.message || "Sign in failed. Please try again.";
+  } finally {
+    $("auth-submit").disabled = false;
+  }
+});
+async function initAuth() {
+  try {
+    const data = await apiFetch("/api/auth/me");
+    if (data && data.user) {
+      currentUser = data.user;
+      await reloadAccountData();
+      return;
+    }
+  } catch (e) { /* guest mode */ }
+  currentUser = null;
+  renderProfile();
+  refreshStats();
+}
+
+/* ---------- top search (Ctrl+K) ---------- */
+function searchItems(query) {
+  const ql = query.toLowerCase();
+  const items = [];
+  chats.forEach(c => {
+    if ((c.title || "").toLowerCase().includes(ql))
+      items.push({ kind: "chat", label: c.title || "New chat",
+                   action: () => openChat(c.id) });
+  });
+  (currentUser ? serverDocuments : uploads).forEach(d => {
+    if (docName(d).toLowerCase().includes(ql))
+      items.push({ kind: "document", label: docName(d),
+                   action: () => showView("documents") });
+  });
+  builtInSources.forEach(s => {
+    if (s.source.toLowerCase().includes(ql))
+      items.push({ kind: "source", label: s.source + " (" + (s.chunks || 0) + " chunks)",
+                   action: () => {
+                     $("source").value = s.source;
+                     syncSettingsSourceOptions();
+                     showView("chat"); q.focus();
+                   } });
+  });
+  return items.slice(0, 10);
+}
+function renderSearchResults() {
+  const input = $("global-search");
+  const box = $("search-results");
+  const query = input.value.trim();
+  box.replaceChildren();
+  if (!query) { box.hidden = true; return; }
+  const items = searchItems(query);
+  if (!items.length) {
+    box.appendChild(el("div", "sr-empty",
+      "No chats, documents or sources match “" + query + "”."));
+  }
+  items.forEach(item => {
+    const btn = el("button");
+    btn.type = "button";
+    btn.setAttribute("role", "option");
+    btn.appendChild(el("span", "sr-kind", item.kind));
+    btn.appendChild(el("span", "", item.label));
+    btn.addEventListener("click", () => {
+      box.hidden = true;
+      input.value = "";
+      item.action();
+    });
+    box.appendChild(btn);
+  });
+  box.hidden = false;
+  return items;
+}
+$("global-search").addEventListener("input", renderSearchResults);
+$("global-search").addEventListener("focus", renderSearchResults);
+$("global-search").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const items = searchItems($("global-search").value.trim());
+    if (items.length) {
+      $("search-results").hidden = true;
+      $("global-search").value = "";
+      items[0].action();
+    }
+  }
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest(".top-search")) $("search-results").hidden = true;
+});
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    $("global-search").focus();
+    $("global-search").select();
+  }
+  if (e.key === "Escape") {
+    closeAuth();
+    $("search-results").hidden = true;
+  }
+});
+
+/* ---------- v6 init: relocate legacy sections into views ---------- */
+$("docs-slot").appendChild($("section-documents"));
+$("cv-slot").appendChild($("section-cv"));
+$("kb-slot").appendChild($("section-knowledge"));
+$("answers-slot").appendChild($("section-answers"));
+$("ai-slot").appendChild($("section-ai"));
+renderProfile();
+renderKnowledge();
+renderDocumentsView();
+renderProjects();
+renderRecent();
+updateStatsUI();
+syncModelRadios();
+syncImagesState();
+showView("home");
+initAuth();
+
 </script>
 </body>
 </html>
