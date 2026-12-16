@@ -61,6 +61,24 @@ class IndiaUiMarkupTest(unittest.TestCase):
         self.assertIn("Not fully sure", INDIA_JS)
         self.assertIn("LOW_CONFIDENCE", INDIA_JS)
 
+    def test_chat_style_palette_and_layout(self):
+        # ChatGPT-style neutrals (own branding, no third-party marks).
+        for token in ("#ffffff", "#f9f9f9", "#f4f4f4", "#0d0d0d", "#5d5d5d",
+                      "#e5e5e5", "#212121", "#171717", "#303030", "#ececec",
+                      "#b4b4b4", "#424242", "#10a37f"):
+            self.assertIn(token, INDIA_CSS, token)
+        self.assertIn("ui-sans-serif", INDIA_CSS)
+        self.assertNotIn("gradient", INDIA_CSS)
+        for needle in ("What can I help with?", 'id="new-chat"', 'id="chat-search"',
+                       'id="agent"', 'id="share-btn"', 'id="theme-btn"',
+                       'id="collapse-btn"', 'id="menu-btn"', 'class="composer"',
+                       "can make mistakes"):
+            self.assertIn(needle, INDIA_HTML, needle)
+        for group in ("Today", "Yesterday", "Previous 7 days"):
+            self.assertIn(group, INDIA_JS, group)
+        for brand in ("openai", "chatgpt", "gpt-4"):
+            self.assertNotIn(brand, (INDIA_HTML + INDIA_CSS + INDIA_JS).lower(), brand)
+
     def test_default_page_switch(self):
         with mock.patch.dict(os.environ, {"DOCUMIND_UI": ""}):
             self.assertIs(web._default_page(), INDIA_HTML)
