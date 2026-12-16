@@ -555,7 +555,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v14.3",
+            "version": "v16",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -627,7 +627,7 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v14.3",
+                "version": "v16",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
