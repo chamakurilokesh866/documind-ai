@@ -30,7 +30,7 @@ class TestV121ModelAudit(unittest.TestCase):
         self.assertEqual(vis["training"]["eval"]["clipscore_lora"], 0.3354)
         self.assertEqual(
             [p["provider"] for p in reg["provider_priority"]],
-            ["documind", "llm", "nvidia", "openai", "deepseek-hf"])
+            ["documind", "llm", "nvidia", "openai", "deepseek-hf", "gpt-oss-hf"])
 
     def test_dataset_registry(self):
         data = json.loads((ROOT / "training" / "dataset_registry.json")
@@ -111,18 +111,3 @@ class TestV121ModelAudit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-def setUpModule():
-    # v14.4: unit tests must never call real fallback image
-    # providers; tests for the fallbacks enable them with mocks.
-    global _dm_saved_fallbacks
-    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
-    os.environ["IMAGE_FALLBACKS"] = "off"
-
-
-def tearDownModule():
-    if _dm_saved_fallbacks is None:
-        os.environ.pop("IMAGE_FALLBACKS", None)
-    else:
-        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks
