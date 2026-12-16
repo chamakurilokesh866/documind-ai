@@ -188,6 +188,7 @@ from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
 from .ui_india import INDIA_CSS, INDIA_HTML, INDIA_JS
 from . import core_features  # v16: voice, OCR, history/share, links, study
+from .studio import webhooks as studio_web  # v16 document studio
 from .uploads import (
     IMAGE_SUFFIXES,
     SUPPORTED_SUFFIXES,
@@ -3326,8 +3327,10 @@ def make_handler(app: RagWebApp):
             # single-file UI stays at /classic (DOCUMIND_UI=classic
             # restores it as the default).
             static = {
-                "/": (_default_page(), "text/html; charset=utf-8"),
-                "/index.html": (_default_page(), "text/html; charset=utf-8"),
+                "/": (studio_web.inject(_default_page()),
+                      "text/html; charset=utf-8"),
+                "/index.html": (studio_web.inject(_default_page()),
+                                "text/html; charset=utf-8"),
                 "/classic": (INDEX_HTML, "text/html; charset=utf-8"),
                 "/static/india.css": (INDIA_CSS, "text/css; charset=utf-8"),
                 "/static/india.js": (INDIA_JS,
@@ -3355,6 +3358,9 @@ def make_handler(app: RagWebApp):
                 return
             if path == "/api/learning/stats":
                 self._send_json(200, app.learning_stats())
+                return
+            # v16: document studio (static assets, downloads, meta).
+            if studio_web.handle_get(self, path, parsed.query):
                 return
             user, db_down = self._current_user()
             if path == "/api/sources":
@@ -3490,6 +3496,7 @@ def make_handler(app: RagWebApp):
                                   "/api/poster", "/api/xray",
                                   "/api/cv-match", "/api/exam",
                                   "/api/export")
+                or path in studio_web.HEAVY_PATHS
                 else "upload" if path == "/api/upload"
                 else "auth" if path in ("/api/auth/signup",
                                         "/api/auth/login")
@@ -3648,6 +3655,7 @@ def make_handler(app: RagWebApp):
                     MAX_SMALL_BODY_BYTES,
                     lambda payload: app.whatsapp_webhook(payload)),
             }
+            routes.update(studio_web.post_routes(app, user))  # v16 studio
             if path not in routes:
                 self._send_json(404, {"error": f"Not found: {path}"})
                 return
