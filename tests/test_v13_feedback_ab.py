@@ -1,3 +1,4 @@
+import os
 import os, tempfile, unittest
 from rag.feedback import record_feedback, record_preference, export_training
 from rag.images import filter_relevant
@@ -53,3 +54,18 @@ class ScriptFix(unittest.TestCase):
             .read_text(encoding="utf-8").splitlines() if l.strip()]
         self.assertGreaterEqual(len(rows), 50)
         self.assertGreaterEqual(len({r["language"] for r in rows}), 12)
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

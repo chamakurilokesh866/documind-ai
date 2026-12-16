@@ -801,6 +801,13 @@ body.light .studio-card textarea{background:#fff}
 .gallery figure.expanded{width:min(420px,100%);cursor:zoom-out}
 .gallery figure.expanded img{height:auto;max-height:340px;object-fit:contain}
 .gallery figure.expanded .img-credit{display:block}
+/* v14.4: generated images are shown large, like ChatGPT (they were
+   90x64 thumbnails that looked like the image had not loaded). */
+.gallery.generated-gallery{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.gallery.generated-gallery figure,.gallery.generated-gallery figure.expanded{width:min(512px,100%);cursor:zoom-in;background:transparent}
+.gallery.generated-gallery img{width:100%;height:auto;max-height:min(512px,70vh);object-fit:contain;border-radius:12px;background:transparent}
+.gallery.generated-gallery figcaption{padding:6px 2px;font-size:12px}
+.gallery.generated-gallery figcaption strong{white-space:normal;overflow:visible}
 .answer-actions{gap:2px;margin-top:5px}
 .answer-actions button{height:24px;min-width:24px;font-size:11.5px;padding:2px 7px}
 .feedback-reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
@@ -2474,13 +2481,38 @@ function chatTitle(turns) {
 function activeChat() { return chats.find(c => c.id === activeChatId) || null; }
 function historyTurns() {
   const c = activeChat();
-  return c ? c.turns : [];
+  if (!c) return [];
+  /* v14.4: send only role + text. Stored turns also carry
+     generated images as base64 data URIs (hundreds of KB); sending
+     those made every message after an image fail with HTTP 413
+     "Request body is too large". The server only reads role and
+     content anyway. */
+  return c.turns.slice(-12).map(t => ({
+    role: t.role === "user" ? "user" : "assistant",
+    content: String(t.content || "").slice(0, 4000)
+  }));
 }
 function saveChats() {
   chats = chats.slice(0, 40);
   if (currentUser) return; /* server chats live in the DB, not localStorage */
-  localStorage.setItem("documind_chats", JSON.stringify(chats));
-  if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId);
+  /* v14.4: generated images are large base64 data URIs; never let a
+     full localStorage break the chat (drop stored images, then the
+     oldest chats, instead of throwing). */
+  try {
+    localStorage.setItem("documind_chats", JSON.stringify(chats));
+  } catch (e) {
+    try {
+      const slim = chats.map(c => ({ ...c, turns: (c.turns || []).map(t => {
+        const copy = { ...t };
+        if (copy.generated_images) copy.generated_images = [];
+        return copy;
+      }) }));
+      localStorage.setItem("documind_chats", JSON.stringify(slim));
+    } catch (e2) {
+      try { localStorage.setItem("documind_chats", JSON.stringify(chats.slice(0, 5))); } catch (e3) {}
+    }
+  }
+  try { if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId); } catch (e) {}
 }
 function pinnedChatIds() {
   try { return new Set(JSON.parse(localStorage.getItem("documind_pinned_chats") || "[]")); }
@@ -3016,7 +3048,7 @@ function modeLabel(data) {
 }
 function addGallery(col, images, kind) {
   if (!images || !images.length) return;
-  const gallery = el("div", "gallery");
+  const gallery = el("div", "gallery" + (kind === "generated" ? " generated-gallery" : ""));
   gallery.setAttribute("aria-label", kind === "generated"
     ? "Generated images" : "Images with attribution");
   images.forEach(im => {
@@ -3049,7 +3081,9 @@ function addGallery(col, images, kind) {
     if (kind === "generated" && fullUrl) {
       const dl = el("a", "dl", "⬇ Download image");
       dl.href = fullUrl;
-      dl.download = "visionmind-generated.png";
+      const ext = /^data:image\/jpe?g/i.test(fullUrl) ? "jpg"
+        : /^data:image\/webp/i.test(fullUrl) ? "webp" : "png";
+      dl.download = "visionmind-generated." + ext;
       dl.target = "_blank"; dl.rel = "noopener noreferrer";
       dl.title = "Download this generated image";
       dl.setAttribute("aria-label", "Download generated image");

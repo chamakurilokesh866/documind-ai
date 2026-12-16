@@ -127,6 +127,7 @@ class TestVisionFast(Base):
         self.assertEqual(result["size"], 768)
 
     def test_second_timeout_raises(self):
+        os.environ["IMAGE_FALLBACKS"] = "off"  # v14.4: primary provider only
         os.environ["NVIDIA_API_KEY"] = "nv-secret"
         calls = []
 
@@ -139,3 +140,18 @@ class TestVisionFast(Base):
                 generate_image("a cat")
         self.assertEqual(ctx.exception.category, "timeout")
         self.assertEqual(len(calls), 2)
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks
