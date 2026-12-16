@@ -69,6 +69,7 @@ from __future__ import annotations
 
 import base64
 import re
+import time
 import binascii
 import json
 import math
@@ -969,6 +970,39 @@ def _generate_openai_compatible(prompt: str, config: ImageConfig,
 # IMAGE_FALLBACKS optionally restricts/orders them ("hf,pollinations",
 # "pollinations", or "off" to disable). Every result goes through the
 # same magic-byte / black-frame validation as the primary provider.
+# v14.5: realism. Short prompts ("a lion") give flat, illustrated
+# results; a photo-quality suffix steers the models towards realistic
+# photos. Skipped when the user asked for a non-photo style.
+REALISM_SUFFIX = ("photorealistic, highly detailed, natural lighting, "
+                  "sharp focus, high resolution photograph")
+_NON_PHOTO_STYLE_RE = re.compile(
+    r"\b(cartoon|anime|manga|drawing|sketch|paint(?:ing)?|illustration|"
+    r"illustrated|logo|icon|clipart|clip art|pixel(?: art)?|watercolou?r|"
+    r"vector|3d render|render|comic|doodle|line art|pencil|oil|poster|"
+    r"diagram|chart|map|sticker|emoji|chibi|clay|low poly|abstract|"
+    r"minimalist|flat design|blueprint|colou?ring)\b", re.I)
+_ALREADY_REAL_RE = re.compile(
+    r"photoreal|realistic|photo(?:graph)?\b|dslr|cinematic", re.I)
+
+
+def realism_enabled(env: dict | None = None) -> bool:
+    env = os.environ if env is None else env
+    return (env.get("IMAGE_REALISM") or "").strip().lower() not in (
+        "off", "0", "false", "no")
+
+
+def enhance_realism(prompt: str, env: dict | None = None) -> str:
+    """Add photo-quality hints unless the prompt asks for another style."""
+    text = (prompt or "").strip()
+    if not text or not realism_enabled(env):
+        return text
+    if _NON_PHOTO_STYLE_RE.search(text) or _ALREADY_REAL_RE.search(text):
+        return text
+    suffix = ", " + REALISM_SUFFIX
+    room = MAX_PROMPT_CHARS - len(suffix)
+    return text[:room].rstrip(" .,") + suffix
+
+
 HF_INFERENCE_BASE_URL = "https://router.huggingface.co/hf-inference/models"
 HF_IMAGE_MODELS = (
     "black-forest-labs/FLUX.1-schnell",
@@ -976,7 +1010,7 @@ HF_IMAGE_MODELS = (
 )
 POLLINATIONS_BASE_URL = "https://image.pollinations.ai/prompt"
 FALLBACK_TIMEOUT_SECONDS = 45
-_DEFAULT_FALLBACKS = ("hf", "pollinations")
+_DEFAULT_FALLBACKS = ("hf", "nebula", "pollinations")
 _last_fallback_errors: list[dict] = []
 
 
@@ -1114,6 +1148,63 @@ def _generate_hf(prompt: str, timeout: float) -> dict:
     raise last or ImageGenError("provider_error")
 
 
+NEBULA_BASE_URL = "https://nebula.thetempleofdoom.com"
+NEBULA_TIMEOUT_SECONDS = 60
+
+
+def _nebula_json(url: str, *, timeout: float, payload: dict | None = None) -> dict:
+    raw = _get_bytes(url, timeout=timeout, payload=payload)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise ImageGenError("bad_response") from None
+    if not isinstance(data, dict):
+        raise ImageGenError("bad_response")
+    return data
+
+
+def _generate_nebula(prompt: str, timeout: float, *,
+                     photo: bool = True) -> dict:
+    """Nebula (keyless, no watermark, 1024px RealVisXL photo preset).
+
+    POST /api/v1/generate returns a job; poll it until the image is
+    ready or the time budget runs out, then download the PNG.
+    """
+    base = (os.environ.get("NEBULA_BASE_URL") or NEBULA_BASE_URL) \
+        .strip().rstrip("/")
+    if not _valid_base_url(base):
+        raise ImageGenError("not_configured")
+    deadline = time.monotonic() + max(10.0, timeout)
+    body = {"prompt": prompt, "wait": 50}
+    if photo:
+        body["preset"] = "photo"
+    job = _nebula_json(base + "/api/v1/generate",
+                       timeout=min(55.0, max(10.0, timeout)),
+                       payload=body)
+    polls = 0
+    while job.get("status") != "done" and polls < 4:
+        if job.get("status") in ("failed", "error", "rejected", "blocked"):
+            raise ImageGenError("provider_error")
+        job_id = str(job.get("job_id") or "")
+        remaining = deadline - time.monotonic()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id) or remaining < 3:
+            raise ImageGenError("timeout")
+        job = _nebula_json(
+            f"{base}/api/v1/jobs/{job_id}?wait={int(min(50, remaining))}",
+            timeout=remaining + 5)
+        polls += 1
+    if job.get("status") != "done":
+        raise ImageGenError("timeout")
+    image_url = str(job.get("image_url") or "")
+    # Only download from the same Nebula host.
+    if not image_url.startswith(base + "/"):
+        raise ImageGenError("bad_response")
+    raw = _get_bytes(image_url, timeout=30)
+    return {"url": _bytes_to_data_uri(raw), "prompt": prompt,
+            "generated": True, "provider": "nebula",
+            "model": "nebula/" + str(job.get("preset") or "default")}
+
+
 def _generate_primary(prompt: str, config: ImageConfig,
                       timeout: float) -> dict:
     if config.provider == "nvidia-nim":
@@ -1145,6 +1236,19 @@ def generate_image(prompt: str, *, timeout: float = TIMEOUT_SECONDS,
     prompt = (prompt or "").strip()[:MAX_PROMPT_CHARS]
     if not prompt:
         raise ImageGenError("bad_request")
+    original_prompt = prompt
+    prompt = enhance_realism(prompt)
+    try:
+        result = _generate_chain(prompt, config, explicit, timeout)
+    except ImageGenError:
+        raise
+    # Keep the user's own prompt (used by the UI and reply follow-ups).
+    result["prompt"] = original_prompt
+    return result
+
+
+def _generate_chain(prompt: str, config: ImageConfig | None,
+                    explicit: bool, timeout: float) -> dict:
     if config is not None:
         try:
             return _generate_primary(prompt, config, timeout)
@@ -1159,6 +1263,10 @@ def generate_image(prompt: str, *, timeout: float = TIMEOUT_SECONDS,
             if name == "hf":
                 result = _generate_hf(prompt, max(
                     timeout, FALLBACK_TIMEOUT_SECONDS))
+            elif name == "nebula":
+                result = _generate_nebula(
+                    prompt, NEBULA_TIMEOUT_SECONDS,
+                    photo=prompt.endswith(REALISM_SUFFIX))
             else:
                 result = _generate_pollinations(prompt, max(
                     timeout, FALLBACK_TIMEOUT_SECONDS))

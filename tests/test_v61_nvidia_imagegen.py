@@ -151,7 +151,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
                         fake_urlopen):
             result = generate_image("a cat")
         # 400 retry uses minimal payload.
-        self.assertEqual(calls[1], {"prompt": "a cat"})
+        self.assertTrue(calls[1]["prompt"].startswith("a cat, photorealistic"))  # v14.5 realism
         self.assertTrue(result["generated"])
 
     def test_fallback_to_next_slug_on_provider_error(self):

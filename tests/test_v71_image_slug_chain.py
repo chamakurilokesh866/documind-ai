@@ -146,7 +146,7 @@ class TestSlugChain(SlugChainBase):
             result = generate_image("a cat")
         self.assertEqual(urls, EXPECTED_CHAIN)
         self.assertEqual(result["model"], "black-forest-labs/flux_1-dev")
-        self.assertEqual(payloads["qwen/qwen-image"]["prompt"], "a cat")
+        self.assertTrue(payloads["qwen/qwen-image"]["prompt"].startswith("a cat, photorealistic"))  # v14.5
         self.assertEqual(
             payloads["black-forest-labs/flux_1-schnell"]["cfg_scale"], 0)
         self.assertEqual(
