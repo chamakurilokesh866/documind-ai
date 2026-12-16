@@ -1,0 +1,18 @@
+{
+ "id": "chamakurilokesh/codemind-1b-qlora",
+ "title": "codemind-1b-qlora",
+ "code_file": "codemind_1b_qlora.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": true,
+ "dataset_sources": [
+  "chamakurilokesh/codemind-1b-data",
+  "chamakurilokesh/codemind-1b-ckpt"
+ ],
+ "competition_sources": [],
+ "kernel_sources": [],
+ "model_sources": [],
+ "machine_shape": "NvidiaTeslaT4"
+}

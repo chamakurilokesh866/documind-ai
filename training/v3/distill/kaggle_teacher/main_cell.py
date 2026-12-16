@@ -9,7 +9,25 @@ def sh(cmd):
     print("$", cmd, flush=True); r = subprocess.run(cmd, shell=True); return r.returncode
 
 # 1) deps (vLLM 0.8.5 still has the V0 engine that runs on T4 / sm75; supports Qwen3 + Mistral)
-sh("pip install -q 'vllm==0.8.5.post1' 'bitsandbytes>=0.45.3' 2>&1 | tail -3")
+# Kaggle's image now ships Python 3.13, and vllm 0.8.5.post1 needs Python < 3.13, so install it into a
+# separate Python 3.12 environment (created with uv) and run every gen.py phase with that interpreter.
+PY = sys.executable
+if sys.version_info >= (3, 13):
+    VENV = W + "/py312"
+    sh("pip install -q uv 2>&1 | tail -2")
+    sh(f"uv venv --python 3.12 {VENV} 2>&1 | tail -3")
+    if os.path.exists(VENV + "/bin/python"):
+        PY = VENV + "/bin/python"
+        sh(f"uv pip install --python {PY} 'vllm==0.8.5.post1' 'transformers>=4.51.1,<5' 'bitsandbytes>=0.45.3' 2>&1 | tail -3")
+    else:
+        print("could not create the Python 3.12 env; falling back to the default interpreter", flush=True)
+if PY == sys.executable:
+    sh(f"{PY} -m pip install -q 'vllm==0.8.5.post1' 'transformers>=4.51.1,<5' 'bitsandbytes>=0.45.3' 2>&1 | tail -3")
+_chk = subprocess.run([PY, "-c", "import sys, vllm; print('gen python', sys.version.split()[0], '| vllm', vllm.__version__)"],
+                      capture_output=True, text=True)
+print(_chk.stdout.strip() or _chk.stderr.strip()[-800:], flush=True)
+if _chk.returncode != 0:
+    raise RuntimeError("vllm could not be installed/imported - stopping so the failure is visible")
 sh("nvidia-smi --query-gpu=name,memory.total --format=csv")
 
 # 2) inputs
@@ -40,7 +58,7 @@ def phase(name, model, prompts_path, frac_end, quant="", tp=2, role="teacher", e
     dl = min(DEADLINE, START + frac_end * TOTAL_BUDGET_H * 3600)
     if time.time() > dl - 600:
         print(f"skip {name}: no time", flush=True); return 1
-    cmd = (f"cd {W} && python gen.py --phase {name} --model {model} --tp {tp} --prompts {prompts_path} "
+    cmd = (f"cd {W} && {PY} gen.py --phase {name} --model {model} --tp {tp} --prompts {prompts_path} "
            f"--out {OUT}/{name}.jsonl --deadline {dl} --role {role} {extra}" + (f" --quant {quant}" if quant else ""))
     rc = sh(cmd); print(f"phase {name} rc={rc}", flush=True); return rc
 
