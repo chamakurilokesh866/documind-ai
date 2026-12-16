@@ -31,6 +31,30 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
 - **World knowledge corpus** — 22 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, India & Telangana, Berlin/Germany life and admin, jobs, money & taxes, study skills, psychology, mathematics, programming & data science, German learning, Werkstudent/CV/interviews) plus 10 datasets (CSV/JSONL Q&A and vocabulary): **32 sources, 643 chunks** (as reported by `/api/health`).
 
+## What's new in v15.1 — faster answers, learning from users
+
+**Speed** (`rag/perf/`, details and benchmark in [docs/SPEED.md](docs/SPEED.md)):
+hedged provider calls (if the own ZeroGPU model is silent for
+`AI_HEDGE_AFTER_SECONDS`, default 6 s, the next provider is raced in parallel),
+an LRU + TTL answer cache keyed on the normalized question and document set,
+a retrieval cache with start-up warm-up, an instant fast path for maths,
+date/time, "who are you" and small talk, prompt/history trimming and
+configurable `max_tokens`, and a new **llama.cpp provider** (`LLAMACPP_BASE_URL`)
+for the GGUF copy of Documind-1B on a free CPU Space
+([deploy/llamacpp-space/](deploy/llamacpp-space/README.md)). Mocked benchmark:
+cold own model 15.8 s → 6.9 s to first token, small talk 1.6 s → instant,
+re-asked questions 2.4 s → 0.6 s on average.
+
+**Learning from users** (`rag/learning/`, [docs/LEARNING.md](docs/LEARNING.md)):
+👍/👎 with an optional correction on every answer, consent-gated (off by
+default, clear notice, privacy mode always off) and PII-scrubbed (emails,
+phones, Aadhaar/PAN, cards, addresses). Upvoted and approved answers become
+boosted "learned answers" in retrieval and downvoted ones are demoted, live,
+without retraining. `scripts/export_feedback_dataset.py` turns feedback into
+SFT rows and DPO pairs for the next Kaggle fine-tune; corrections are reviewed
+first (`scripts/review_feedback.py`). Supabase tables:
+`supabase/migrations/20261216_learning_feedback.sql`.
+
 ## What's new in v14.3 — reliable AI, honest health, better sources
 
 > Production at the time of writing still runs v14.1; these fixes ship with the next Render deploy.

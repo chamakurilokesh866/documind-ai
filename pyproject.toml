@@ -16,4 +16,4 @@ dependencies = []
 documind-ai = "rag.cli:main"
 
 [tool.setuptools]
-packages = ["rag"]
+packages = ["rag", "rag.perf", "rag.learning"]
