@@ -272,6 +272,29 @@ def _content_words(text: str) -> set[str]:
             if w not in _STOP and len(w) > 2}
 
 
+def _aspect_missing(question: str, answer: str) -> str:
+    """Quantity/date questions must carry the actual value.
+
+    Screenshot regression: "How many hours can a Werkstudent work?"
+    answered with a definition and no number passed relevance.
+    """
+    q = (question or "").lower()
+    if re.search(r"\b(how many|how much|wie viele|wie viel|"
+                 r"hours?|stunden|cost|price|salary|pay|fee|"
+                 r"percentage|percent)\b", q):
+        if not re.search(r"\d", answer or ""):
+            return ("Question asks for a quantity but the answer "
+                    "gives no number")
+    if re.search(r"\b(when|wann|which year|what year|date)\b", q):
+        if not re.search(r"\d{4}|\d{1,2}[./-]\d{1,2}|"
+                         r"january|february|march|april|may|june|"
+                         r"july|august|september|october|november|"
+                         r"december", (answer or "").lower()):
+            return ("Question asks when but the answer gives "
+                    "no date/year")
+    return ""
+
+
 def verify_answer(*, question: str, answer: str, language: str = "en",
                   mode: str = "general-ai", citations: list | None = None,
                   abstained: bool = False,
@@ -321,6 +344,8 @@ def verify_answer(*, question: str, answer: str, language: str = "en",
     elif task in ("transliteration", "translation") or len(q_words) <= 2:
         record("relevance", "pass",
                "Language task — answered directly")
+    elif _aspect_missing(question, text):
+        record("relevance", "fail", _aspect_missing(question, text))
     elif q_words & a_words:
         record("relevance", "pass",
                "Answer addresses the question's topic")
@@ -404,7 +429,10 @@ def regen_instruction(question: str, verification: Verification,
         "Your previous answer failed verification: "
         + ", ".join(verification.failures) + ".",
         f"Original request: {question}",
-        "Answer it again correctly and directly. Begin exactly "
+        "Answer it again correctly and in detail: direct answer "
+            "first, explanation, example, key points, caveats and "
+            "next steps, with the actual number/date when asked. "
+            "Begin exactly "
         "with this natural apology, then the corrected answer: "
         + repr(apology_text(
             language,
