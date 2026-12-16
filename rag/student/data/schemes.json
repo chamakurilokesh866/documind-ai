@@ -1,0 +1,288 @@
+{
+ "note": "Seed list. Only fields marked verified=true were checked on an official page on last_verified. Amounts and deadlines change every year: always check the portal.",
+ "schemes": [
+  {
+   "id": "post_matric_sc",
+   "name": "Post Matric Scholarship for SC students",
+   "level": "central",
+   "state": null,
+   "categories": [
+    "SC"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": 2.5,
+   "income_rule": "below",
+   "portal": "https://scholarships.gov.in/",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=1806160",
+   "verified": true,
+   "last_verified": "2026-12-16",
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "Centrally sponsored scholarship for SC students after Class 10 with annual parental income below Rs 2.5 lakh."
+  },
+  {
+   "id": "pm_yasasvi",
+   "name": "PM YASASVI (OBC, EBC, DNT scholarships)",
+   "level": "central",
+   "state": null,
+   "categories": [
+    "OBC",
+    "EBC",
+    "DNT"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class9",
+    "class10",
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": 2.5,
+   "income_rule": "upto",
+   "portal": "https://scholarships.gov.in/",
+   "source": "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2067373",
+   "verified": true,
+   "last_verified": "2026-12-16",
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "Umbrella scheme (pre-matric, post-matric, top class school and college) for OBC, EBC and DNT students with family income up to Rs 2.5 lakh. Apply on the National Scholarship Portal."
+  },
+  {
+   "id": "nsp_all",
+   "name": "National Scholarship Portal (all central schemes)",
+   "level": "central",
+   "state": null,
+   "categories": [
+    "any"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class9",
+    "class10",
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://scholarships.gov.in/",
+   "source": "https://scholarships.gov.in/",
+   "verified": true,
+   "last_verified": "2026-12-16",
+   "amount": "varies by scheme",
+   "deadline": "check portal",
+   "summary": "One portal for central, UGC/AICTE and many state scholarships. Use it to check every scheme you qualify for."
+  },
+  {
+   "id": "aicte_pragati",
+   "name": "AICTE Pragati (girls in technical education)",
+   "level": "central",
+   "state": null,
+   "categories": [
+    "any"
+   ],
+   "gender": "female",
+   "disability": false,
+   "levels": [
+    "diploma",
+    "ug"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://www.aicte-india.org/schemes/students-development-schemes/Pragati",
+   "source": "https://www.aicte-india.org/schemes/students-development-schemes/Pragati",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "For girl students in AICTE-approved degree/diploma courses. Income limit, amount and seats: check the AICTE page."
+  },
+  {
+   "id": "aicte_saksham",
+   "name": "AICTE Saksham (students with disability)",
+   "level": "central",
+   "state": null,
+   "categories": [
+    "any"
+   ],
+   "gender": "any",
+   "disability": true,
+   "levels": [
+    "diploma",
+    "ug"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://www.aicte-india.org/schemes/students-development-schemes/Saksham",
+   "source": "https://www.aicte-india.org/schemes/students-development-schemes/Saksham",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "For specially-abled students in AICTE-approved technical courses. Disability %, income limit and amount: check the AICTE page."
+  },
+  {
+   "id": "post_matric_st",
+   "name": "Post Matric Scholarship for ST students",
+   "level": "central",
+   "state": null,
+   "categories": [
+    "ST"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://scholarships.gov.in/",
+   "source": "https://scholarships.gov.in/",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "Central scholarship for ST students after Class 10 (Ministry of Tribal Affairs). Income limit: check the portal."
+  },
+  {
+   "id": "ts_epass",
+   "name": "Telangana ePASS (post-matric scholarship & fee reimbursement)",
+   "level": "state",
+   "state": "TS",
+   "categories": [
+    "SC",
+    "ST",
+    "OBC",
+    "EBC",
+    "Minority"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://telanganaepass.cgg.gov.in/",
+   "source": "https://telanganaepass.cgg.gov.in/",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "Telangana's scholarship and fee-reimbursement portal for SC, ST, BC, EBC, minority and disabled students. Check the portal for income limits."
+  },
+  {
+   "id": "ap_fee_reimbursement",
+   "name": "Andhra Pradesh fee reimbursement & scholarships (Jnanabhumi; formerly Jagananna Vidya Deevena)",
+   "level": "state",
+   "state": "AP",
+   "categories": [
+    "SC",
+    "ST",
+    "OBC",
+    "EBC",
+    "Minority",
+    "EWS"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://jnanabhumi.ap.gov.in/",
+   "source": "https://jnanabhumi.ap.gov.in/",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "AP's scholarship and fee-reimbursement portal. The scheme name has changed with governments: check Jnanabhumi for the current name and rules."
+  },
+  {
+   "id": "ka_ssp",
+   "name": "Karnataka State Scholarship Portal (SSP)",
+   "level": "state",
+   "state": "KA",
+   "categories": [
+    "SC",
+    "ST",
+    "OBC",
+    "Minority",
+    "any"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://ssp.postmatric.karnataka.gov.in/",
+   "source": "https://ssp.postmatric.karnataka.gov.in/",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "Karnataka post-matric scholarships and fee concessions from several departments in one portal."
+  },
+  {
+   "id": "mh_mahadbt",
+   "name": "Maharashtra MahaDBT scholarships",
+   "level": "state",
+   "state": "MH",
+   "categories": [
+    "any"
+   ],
+   "gender": "any",
+   "disability": false,
+   "levels": [
+    "class11",
+    "class12",
+    "diploma",
+    "ug",
+    "pg",
+    "phd"
+   ],
+   "income_max_lakh": null,
+   "portal": "https://mahadbt.maharashtra.gov.in/",
+   "source": "https://mahadbt.maharashtra.gov.in/",
+   "verified": false,
+   "last_verified": null,
+   "amount": "check portal",
+   "deadline": "check portal",
+   "summary": "Maharashtra's direct-benefit portal for scholarships across departments (SC, OBC, minority, EBC/open and more)."
+  }
+ ]
+}
