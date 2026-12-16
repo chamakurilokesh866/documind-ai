@@ -288,9 +288,20 @@ def readable_text(body: bytes, content_type: str = "text/html") -> tuple[str, st
     return title, out[:MAX_TEXT_CHARS]
 
 
-def source_name(url: str) -> str:
+def source_name(url: str, title: str = "") -> str:
+    """Readable session filename for a web page (shown in citations).
+
+    "PM Kisan Yojana - Eligibility (gov.example).md" when the page has a
+    Latin-script title, otherwise "web-<host>-<hash>.md". The upload
+    filename sanitiser only allows a small character set, so non-Latin
+    titles fall back to the host form (the title is still in the text).
+    """
     host = (urlsplit(url).hostname or "page").lower()
     host = re.sub(r"^www\.", "", host)
+    clean = re.sub(r"[^A-Za-z0-9 ()-]+", " ", title or "")
+    clean = re.sub(r"\s+", " ", clean).strip(" -")[:70].strip(" -")
+    if len(re.sub(r"[^A-Za-z]", "", clean)) >= 4:
+        return f"{clean} ({host[:40]}).md"
     slug = re.sub(r"[^a-z0-9]+", "-", host).strip("-")[:40] or "page"
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:8]
     return f"web-{slug}-{digest}.md"
@@ -313,4 +324,4 @@ def build_document(page: dict) -> tuple[str, str, str]:
     final = page["final_url"]
     title = title or (urlsplit(final).hostname or "Web page")
     doc = f"Source URL: {final}\nTitle: {title}\n\n{text}"
-    return source_name(final), title, doc
+    return source_name(final, title), title, doc

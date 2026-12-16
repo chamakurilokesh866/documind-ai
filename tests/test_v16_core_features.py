@@ -144,7 +144,8 @@ class WebLinkSafetyTest(unittest.TestCase):
         page = weblink.fetch_page("https://gov.example/old", resolver=resolver, opener=opener)
         self.assertEqual(page["final_url"], "https://gov.example/new")
         name, title, doc = weblink.build_document(page)
-        self.assertTrue(name.startswith("web-gov-example-") and name.endswith(".md"))
+        self.assertEqual(name, "PM Kisan Yojana - Eligibility (gov.example).md")
+        self.assertTrue(weblink.source_name("https://gov.example/x", "\u0c06\u0c30\u0c41").startswith("web-gov-example-"))
         self.assertEqual(title, "PM Kisan Yojana - Eligibility")
         self.assertIn("6000 rupees", doc)
         self.assertIn("ఆరు వేల", doc)
@@ -180,7 +181,7 @@ class AppFlowTest(unittest.TestCase):
             status, body = cf.link_to_session(self.app, None, {
                 "url": "https://gov.example/new", "session_id": SESSION})
         self.assertEqual(status, 200, body)
-        self.assertTrue(body["source"].startswith("web-gov-example"))
+        self.assertIn("gov.example", body["source"])
         status, answer = self.app.ask({"question": "How much money does a farmer family get per year?",
                                        "session_id": SESSION, "source": body["source"]})
         self.assertEqual(status, 200)
