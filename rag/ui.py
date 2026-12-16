@@ -822,6 +822,19 @@ body.light .studio-card textarea{background:#fff}
 .gallery.generated-gallery img{width:100%;height:auto;max-height:min(512px,70vh);object-fit:contain;border-radius:12px;background:transparent}
 .gallery.generated-gallery figcaption{padding:6px 2px;font-size:12px}
 .gallery.generated-gallery figcaption strong{white-space:normal;overflow:visible}
+
+/* v14.5: overlay actions on generated images */
+.gen-figure{position:relative}
+.img-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .15s ease;z-index:2}
+.gen-figure:hover .img-actions,.gen-figure:focus-within .img-actions{opacity:1}
+@media (hover:none),(max-width:768px){.img-actions{opacity:1}}
+.img-act{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;padding:0;text-decoration:none;backdrop-filter:blur(4px)}
+.img-act:hover,.img-act:focus-visible{background:rgba(0,0,0,.8);outline:2px solid #fff;outline-offset:1px}
+.reply-image-chip{display:flex;align-items:center;gap:8px;margin:6px 8px 2px;padding:6px 8px;border:1px solid var(--line);border-radius:12px;font-size:12.5px;max-width:100%}
+.reply-image-chip[hidden]{display:none}
+.reply-image-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+.reply-image-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.reply-image-x{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
 .answer-actions{gap:2px;margin-top:5px}
 .answer-actions button{height:24px;min-width:24px;font-size:11.5px;padding:2px 7px}
 .feedback-reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
@@ -3862,6 +3875,7 @@ form.addEventListener("submit", e => {
   if (!question) return;
   if (!asking && replyImage) question = replyQuestion(question);
   if (asking) { toast("Still answering — your text is kept, send again in a moment."); return; }
+  if (replyImage) question = replyQuestion(question);
   q.value = "";
   autoGrow();
   updateSend();
