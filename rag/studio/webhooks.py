@@ -34,7 +34,7 @@ def inject(page: str) -> str:
     if "/static/india.js" not in page or "/static/studio.js" in page:
         return page
     page = page.replace("</head>", '<link rel="stylesheet" href="/static/studio.css">\n</head>', 1)
-    return page.replace("</body>", '<script src="/static/studio.js" defer><\/script>\n</body>', 1)
+    return page.replace("</body>", '<script src="/static/studio.js" defer></script>\n</body>', 1)
 
 
 def _disposition(filename: str, inline: bool) -> str:
