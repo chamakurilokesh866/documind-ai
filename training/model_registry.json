@@ -7,12 +7,12 @@
    "display_name": "Documind-1B",
    "family": "Documind",
    "id": "documind-1b",
-   "in_app_today": "Retrieval + calibration artefact data/model/documind-1b.json plus server AI provider; the neural checkpoint is not hosted in the app yet.",
+   "in_app_today": "Served from the Hugging Face Space LokeshUE/documind-1b-api (ZeroGPU, A10G) via DOCUMIND_BASE_URL; retrieval + calibration artefact data/model/documind-1b.json. ZeroGPU gives anonymous callers almost no quota, so set DOCUMIND_API_KEY (or HF_TOKEN) to a Hugging Face token; NVIDIA_API_KEY is the automatic fallback.",
    "kind": "language",
    "method": "QLoRA (4-bit base + LoRA adapters), merge after training",
    "parameter_note": "Product name says 1B; actual base checkpoint is 1.5B parameters. It is NOT a Qwen 3B checkpoint and NOT trained from scratch.",
-   "serving": "Merge LoRA -> GGUF Q4/Q8 (Ollama) or AWQ (vLLM) -> OpenAI-compatible endpoint -> DOCUMIND_BASE_URL / DOCUMIND_MODEL=documind-1b (or legacy LLM_*).",
-   "status": "training",
+   "serving": "Current: merged 4-bit (bitsandbytes) safetensors on HF Space ZeroGPU behind FastAPI /v1/chat/completions. Production-grade options: move the Space to dedicated GPU hardware, or merge LoRA -> GGUF Q4/Q8 (Ollama) / AWQ (vLLM). Wire with DOCUMIND_BASE_URL=https://lokeshue-documind-1b-api.hf.space/v1, DOCUMIND_MODEL=documind-1b, DOCUMIND_API_KEY=<hf token>.",
+   "status": "hosted_zerogpu",
    "training": {
     "composition": {
      "cv_templates": 150,
@@ -24,18 +24,19 @@
     "eval": null,
     "examples": 28150,
     "kaggle_notebook": "https://www.kaggle.com/code/chamakurilokesh/documind-1b-finetune",
-    "loss": null,
+    "loss": 0.9998,
     "max_length": 1024,
     "notebook": "training/kaggle_finetune_documind_1b.ipynb",
     "platform": "Kaggle GPU T4 x2 (free tier)",
-    "progress_snapshot": "Running at last check 2026-12-15 ~20:53 CET (started 17:31 CET); step/loss not flushed to Kaggle log view; output 0 B at that check. ETA was ~22:15 CET, auto-check 22:30 CET.",
+    "progress_snapshot": "Finished 2026-12-15 (Kaggle T4 x2, ~4h); merged model pushed to Hugging Face 2026-12-15 22:30 UTC.",
     "skipped": "GermanQuAD skipped in v1 (dataset scripts no longer supported)"
    },
    "versions": [
     {
      "data": "SQuAD v2 20k + Dolly 8k + CV templates 150",
-     "status": "training",
-     "version": "v1"
+     "status": "trained_hosted",
+     "version": "v1",
+     "hf_model": "LokeshUE/documind-1b"
     },
     {
      "data": "v1 mix + training/data/documind_instruction.jsonl (1,361 examples, upweighted x3) + optional coding set capped 4k",
@@ -59,7 +60,13 @@
      "plan": "training/DEEPSEEK_V2.md",
      "data": "SQuAD 12k + Dolly 6k + instruction x3 + Indian-script x10 + feedback/teacher if attached"
     }
-   ]
+   ],
+   "hf_model": "LokeshUE/documind-1b",
+   "hf_model_url": "https://huggingface.co/LokeshUE/documind-1b",
+   "hf_space": "LokeshUE/documind-1b-api",
+   "hf_space_url": "https://huggingface.co/spaces/LokeshUE/documind-1b-api",
+   "endpoint": "https://lokeshue-documind-1b-api.hf.space/v1 (OpenAI-compatible /v1/chat/completions)",
+   "known_limits": "Good for short grounded English answers; weak on free-form German and not reliable in Indian languages (v1 data had no Indic examples - see v3 plan). ZeroGPU latency 3-36s incl. queue."
   },
   {
    "base_licence": "CreativeML OpenRAIL-M",
@@ -176,5 +183,6 @@
   }
  ],
  "schema_version": 1,
- "updated": "2026-12-16"
+ "updated": "2026-12-16",
+ "fallback_chain": "v14.3: every configured provider is tried in order (DOCUMIND -> LLM -> NVIDIA -> OPENAI) with a per-provider circuit breaker; ZeroGPU quota errors skip the own model for AI_QUOTA_COOLDOWN_SECONDS."
 }

@@ -465,6 +465,12 @@ _CV_PHRASES = (
 # v11: only these explicit own-document references may ask for an
 # upload.  Generic career/CV advice ("improve my CV", "how do I
 # write a resume?", "match my skills to a job") answers directly.
+_OWN_UPLOAD_HINTS = (
+    "my cv", "my resume", "my résumé", "my lebenslauf", "my file",
+    "my pdf", "mein lebenslauf", "meinen lebenslauf", "summarise",
+    "summarize", "summary", "zusammenfass",
+)
+
 _OWN_DOCUMENT_PHRASES = (
     "summarise my cv", "summarize my cv", "summarise my resume",
     "summarize my resume", "summarise my document",
@@ -660,6 +666,7 @@ class Route:
     document_only: bool = False
     use_uploads: bool = False
     needs_upload: bool = False
+    uploads_only: bool = False
     # v14: general | document | hybrid knowledge routing, and the
     # separated language/script/task analysis.
     knowledge_mode: str = "hybrid"
@@ -871,6 +878,13 @@ def _classify_impl(
     # --- v6: image generation (before coding/creative: "create an
     # image..." is not code, "draw a cat" is not a story) -------------
     gen_prompt = image_generation_prompt(raw)
+    indic_request = False
+    if gen_prompt is None and indic_image_generation_request(raw):
+        # v14.4: Indian languages / Hinglish. The (untranslated)
+        # subject is kept here; rag/web.py translates it to English
+        # before calling the image model.
+        gen_prompt = raw.strip(" ?.!…।") or raw
+        indic_request = True
     if gen_prompt is not None:
         route.intent = "image_generate"
         route.image_prompt = gen_prompt
@@ -953,7 +967,17 @@ def _classify_impl(
                            for p in _OWN_DOCUMENT_PHRASES)
         route.needs_upload = not has_uploads and own_document
         route.document_only = route.document_only or own_document
-        if has_uploads:
+        # v14.3: with an upload, "my CV / my resume / this document"
+        # means THE UPLOAD only - built-in CV-advice docs must not
+        # outrank it ("summarise my CV" returned generic Lebenslauf
+        # tips instead of summarising the uploaded file).
+        own_upload = own_document or any(
+            p in lowered for p in _OWN_UPLOAD_HINTS)
+        route.uploads_only = bool(has_uploads and own_upload)
+        if route.uploads_only:
+            route.sources = ["__uploads__"]
+            route.source_labels = ["Your uploaded documents"]
+        elif has_uploads:
             route.sources = ["__uploads__"] + [
                 s for s in route.sources if s != "__uploads__"
             ]
@@ -988,3 +1012,188 @@ def classify(text: str, *, has_uploads: bool = False,
     else:
         route.knowledge_mode = "hybrid"
     return route
+
+
+# --- v14.4: Indian-language / Hinglish image generation requests ------
+# "एक शेर की तस्वीर बनाओ", "పులి చిత్రాన్ని గీయండి", "tiger ka image
+# banao" were routed as document questions ("I don't have reliable
+# evidence"). Detection: an image noun + a creation verb in an Indian
+# language or Roman Hindi, and no "show/find" verb (those stay image
+# *retrieval*). The prompt handed to the image model is translated to
+# English (rag/imageprompt.py) because diffusion models misread
+# non-English prompts.
+_INDIC_IMAGE_NOUNS = (
+    # Devanagari (Hindi, Marathi, Sanskrit)
+    "तस्वीरें", "तस्वीर", "तस्विर", "चित्रं", "चित्र", "फ़ोटो", "फोटो",
+    "इमेज", "छवि", "पोस्टर",
+    # Bengali / Assamese
+    "ছবি", "চিত্র", "ফটো", "পোস্টার",
+    # Gurmukhi
+    "ਤਸਵੀਰਾਂ", "ਤਸਵੀਰ", "ਚਿੱਤਰ", "ਫੋਟੋ",
+    # Gujarati
+    "ચિત્ર", "તસવીર", "ફોટો", "છબી", "પોસ્ટર",
+    # Odia
+    "ଛବି", "ଚିତ୍ର", "ଫଟୋ", "ପୋଷ୍ଟର",
+    # Tamil
+    "புகைப்படம்", "படத்தை", "படம்", "ஓவியத்தை", "ஓவியம்", "சித்திரம்",
+    "போஸ்டர்",
+    # Telugu
+    "చిత్రాన్ని", "చిత్రాలు", "చిత్రం", "బొమ్మను", "బొమ్మ", "ఫోటో",
+    "పోస్టర్",
+    # Kannada
+    "ಚಿತ್ರವನ್ನು", "ಚಿತ್ರ", "ಫೋಟೋ", "ಪೋಸ್ಟರ್",
+    # Malayalam
+    "ചിത്രത്തിന്റെ", "ചിത്രം", "ഫോട്ടോ", "പോസ്റ്റർ",
+    # Urdu
+    "تصویر", "فوٹو", "پوسٹر",
+    # Roman Hindi / Hinglish
+    "tasveerein", "tasveeren", "tasveer", "tasvir", "tasweer", "chitra",
+    "photo", "image", "picture", "poster", "pic",
+)
+_INDIC_CREATE_VERBS = (
+    "बनाइए", "बनाइये", "बनाएं", "बनायें", "बनाओ", "बना दो", "बनाना",
+    "बनावा", "बनवून", "काढा", "काढ", "तयार", "जनरेट", "तयार करा",
+    "বানাও", "বানান", "আঁকো", "আঁকুন", "তৈরি", "বনাওক", "আঁকক", "আঁকা",
+    "ਬਣਾਓ", "ਬਣਾ ਦਿਓ", "ਬਣਾਉ",
+    "બનાવો", "બનાવ", "દોરો", "દોર", "તૈયાર",
+    "ବନାନ୍ତୁ", "ବନାଅ", "ଆଙ୍କନ୍ତୁ", "ଆଙ୍କ", "ତିଆରି",
+    "வரையுங்கள்", "வரையவும்", "உருவாக்குங்கள்", "உருவாக்கவும்",
+    "உருவாக்கு", "வரைக", "வரை",
+    "గీయండి", "గీయి", "గీయు", "రూపొందించండి", "రూపొందించు", "తయారు",
+    "సృష్టించండి", "సృష్టించు", "వేయండి",
+    "ಬರೆಯಿರಿ", "ರಚಿಸಿ", "ರಚಿಸು", "ಬಿಡಿಸಿ", "ಬಿಡಿಸು", "ಮಾಡಿ",
+    "വരയ്ക്കുക", "വരയ്ക്കൂ", "വരയ്ക്ക്", "ഉണ്ടാക്കുക", "ഉണ്ടാക്കൂ",
+    "സൃഷ്ടിക്കുക",
+    "بنائیں", "بنائیے", "بناؤ", "بنا دو",
+    "रचयतु", "रचय", "निर्मातु",
+    "banao", "bana do", "banado", "banaye", "banaiye", "banaao",
+    "banana hai", "bana kar do", "generate karo", "generate",
+)
+_INDIC_RETRIEVE_WORDS = (
+    "दिखाओ", "दिखाइए", "दिखाना", "दिखा", "दाखवा", "देখাও", "দেখাও",
+    "দেখান", "ਦਿਖਾਓ", "બતાવો", "ଦେଖାନ୍ତୁ", "காட்டுங்கள்", "காட்டு",
+    "చూపించండి", "చూపించు", "ತೋರಿಸಿ", "കാണിക്കുക", "കാണിക്കൂ",
+    "دکھاؤ", "دکھائیں", "dikhao", "dikhaye", "dikha", "show", "find",
+    "search", "dhundo", "dhundho",
+)
+_INDIC_SCRIPT_RE = re.compile(
+    r"[\u0600-\u06ff\u0900-\u0d7f]")
+
+
+def _contains_phrase(text: str, phrases) -> bool:
+    low = text.lower()
+    return any(p.lower() in low for p in phrases)
+
+
+def indic_image_generation_request(text: str) -> bool:
+    """True for Indian-language / Hinglish "create an image" requests."""
+    raw = (text or "").strip()
+    if not raw or len(raw) > 400:
+        return False
+    has_indic = bool(_INDIC_SCRIPT_RE.search(raw))
+    if not has_indic:
+        # Roman Hindi needs a Roman-Hindi marker so plain English
+        # ("show image banao"?) is handled by its own rules.
+        low = raw.lower()
+        marker = re.search(
+            r"\b(banao|bana|banado|banaye|banaiye|banaao|karo|kar do|"
+            r"chahiye|ki|ka|ke|tasveer|tasvir|tasweer|chitra)\b", low)
+        if not marker:
+            return False
+    if not _contains_phrase(raw, _INDIC_IMAGE_NOUNS):
+        return False
+    if not _contains_phrase(raw, _INDIC_CREATE_VERBS):
+        return False
+    if _contains_phrase(raw, _INDIC_RETRIEVE_WORDS):
+        return False
+    # How-to / explanation questions about images are not requests
+    # to create one ("photo editing kaise karte hain").
+    if re.search(r"\b(kaise|kese|kaisa|how|why|kya hai|kyun)\b",
+                 raw.lower()) or any(
+            w in raw for w in ("कैसे", "कैसा", "क्यों", "क्या है",
+                               "কীভাবে", "কেন", "ఎలా", "எப்படி")):
+        return False
+    return True
+
+# --- v14.4: image follow-ups ------------------------------------------
+# After a generated image the UI suggests "Create a variation in a
+# different style", "Make it more realistic and detailed" and "Turn
+# this into a poster". Those were answered as document questions.
+_IMAGE_ANSWER_RE = re.compile(
+    r"(?:VisionMind-1B image of|image of|Bild von)\s+(.+?)\s*[.!]?\s*$",
+    re.IGNORECASE | re.DOTALL)
+_IMAGE_FOLLOWUP_RE = re.compile(
+    r"^(?:please\s+|now\s+|ok\s+|okay\s+)?"
+    r"(?:"
+    r"(?:create|make|generate|give me|show me|do)\s+(?:a\s+|an\s+|another\s+)*"
+    r"(?:variation|variant|version|one|style)"
+    r"|make\s+(?:it|this|that)"
+    r"|change\s+(?:it|this|the style|the background|the colou?rs?)"
+    r"|turn\s+(?:it|this|that)\s+into"
+    r"|(?:add|remove)\s+"
+    r"|(?:another|different)\s+(?:style|version|variation)"
+    r"|same\s+(?:image|picture)\s+(?:but|with|in)"
+    r"|variation"
+    r"|erstelle\s+eine\s+variante|mache\s+es|mach\s+es"
+    r")"
+    r"(?:.*)?$",
+    re.IGNORECASE)
+_CAPTION_RE = re.compile(r"\b(caption|describe|explain|unterschrift)\b",
+                         re.IGNORECASE)
+MAX_FOLLOWUP_PROMPT = 600
+
+
+def _previous_image_subject(history) -> str | None:
+    """Subject of the most recent generated image in history."""
+    if not history:
+        return None
+    turns = [t for t in history if isinstance(t, dict)]
+    for index in range(len(turns) - 1, -1, -1):
+        turn = turns[index]
+        if turn.get("role") != "assistant":
+            continue
+        content = str(turn.get("content") or "")
+        # Drop the v14.4 backup-provider note.
+        content = content.split(" (The main image service")[0]
+        if "VisionMind-1B image of" in content or \
+                "generated image" in content.lower():
+            match = _IMAGE_ANSWER_RE.search(content.strip())
+            if match and match.group(1).strip():
+                subject = match.group(1).strip()
+                if subject.lower() in ("generate an image",
+                                       "generate image"):
+                    return None
+                return subject[:300]
+        # fall back to the user turn right before it
+        if index > 0 and turns[index - 1].get("role") == "user":
+            prev = str(turns[index - 1].get("content") or "")
+            prompt = image_generation_prompt(prev)
+            if prompt is None and indic_image_generation_request(prev):
+                prompt = prev
+            if prompt:
+                return prompt[:300]
+        return None
+    return None
+
+
+def image_followup_prompt(question: str, history) -> str | None:
+    """New image prompt when ``question`` edits the last image."""
+    raw = (question or "").strip()
+    if not raw or len(raw) > 200 or _CAPTION_RE.search(raw):
+        return None
+    if not _IMAGE_FOLLOWUP_RE.match(raw):
+        return None
+    subject = _previous_image_subject(history)
+    if not subject:
+        return None
+    low = raw.lower().rstrip(" ?.!")
+    if "poster" in low:
+        return f"{subject}, poster style, vibrant poster design"
+    if "variation" in low or "variant" in low or "variante" in low \
+            or "different style" in low or "another style" in low:
+        return f"{subject}, a creative variation in a different art style"
+    if "realistic" in low or "realistisch" in low:
+        detail = ", highly detailed" if "detail" in low else ""
+        return f"{subject}, photorealistic{detail}"
+    edit = re.sub(r"^(?:please\s+|now\s+)", "", raw, flags=re.I)
+    return f"{subject}. Edit: {edit}"[:MAX_FOLLOWUP_PROMPT]

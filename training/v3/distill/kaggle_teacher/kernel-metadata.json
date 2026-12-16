@@ -1,0 +1,16 @@
+{
+ "id": "chamakurilokesh/documind-teacher-distill",
+ "title": "documind-teacher-distill",
+ "code_file": "documind_teacher_distill.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": false,
+ "enable_internet": true,
+ "dataset_sources": [
+  "chamakurilokesh/documind-distill-prompts"
+ ],
+ "competition_sources": [],
+ "kernel_sources": [],
+ "model_sources": []
+}

@@ -27,6 +27,7 @@ from .languages import (apology_text, has_apology, language_name,
     suggestions_for, template, script_ok, script_instruction,
     transliterate_name, mentioned_language)
 from .model import calibrated_threshold
+from .code_templates import match_template
 from .retrieval import HybridRetriever, SearchResult
 from .router import (
     AI_LABELS,
@@ -88,6 +89,13 @@ DEEPSEEK_HF_DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
 DEEPSEEK_NVIDIA_MODEL = "deepseek-ai/deepseek-v4.1-flash"
 _requested_provider: contextvars.ContextVar[str | None] = \
     contextvars.ContextVar("documind_requested_provider", default=None)
+
+from .perf.hedge import hedge_after_seconds as _hedge_after_seconds
+from .perf.hedge import hedged_call as _hedged_call
+from .perf.hedge import hedged_stream as _hedged_stream
+from .perf.prompt import max_tokens_for as _max_tokens_for
+from .perf.prompt import trim_messages as _trim_messages
+
 
 def set_requested_provider(name: str | None):
     """Request-scoped provider override (e.g. "deepseek")."""
@@ -219,8 +227,12 @@ def confidence_score(question: str, results: list[SearchResult]) -> float:
     top = results[:3]
     matched_original: set[str] = set()
     matched_expanded: set[str] = set()
+    matched_any: set[str] = set()
     for result in top:
         matched = set(result.matched_terms)
+        # Only the retriever's own typo corrections (fuzzy_terms)
+        # that actually matched may vouch for a typo'd query term.
+        matched_any |= matched & set(getattr(result, "fuzzy_terms", ()) or ())
         matched_original |= original_terms & matched
         matched_expanded |= expanded & matched
     coverage = len(matched_original) / len(original_terms)
@@ -238,7 +250,16 @@ def confidence_score(question: str, results: list[SearchResult]) -> float:
         # A typo'd term counts as covered when a matched term is its
         # fuzzy correction (e.g. "anmeldng" -> "anmeldung"), mirroring
         # the retriever's fuzzy expansion.
-        return any(is_fuzzy_match(term, matched) for matched in matched_expanded)
+        # v14.3: compare against every matched term - the retriever's
+        # fuzzy corrections are not part of expand_query(), so the old
+        # check never saw them ("Werkstudnet hours" abstained).
+        if any(is_fuzzy_match(term, matched) for matched in matched_expanded):
+            return True
+        # Retriever typo corrections vouch only for longer words
+        # (>= 7 chars): short ones are usually a different word form
+        # ("regnen" -> "regnet"), not a typo of the same word.
+        return len(term) >= 7 and any(
+            is_fuzzy_match(term, matched) for matched in matched_any)
 
     covered = sum(1 for term in original_terms if _covered(term))
     effective_coverage = covered / len(original_terms)
@@ -298,6 +319,16 @@ def _select_sentences(
             if len(overlap_terms) >= 2 and (rank == 0 or density >= 0.30):
                 scored.append(entry)
     pool = scored or fallback
+    # v14.3 citation precision: when some candidate sentences contain
+    # the user's own words, drop candidates that only match through
+    # synonym expansion ("what is photosynthesis" used to quote a
+    # greenhouse-gas sentence that merely shared "carbon dioxide").
+    def _anchored(entries):
+        return [entry for entry in entries
+                if original_terms & set(tokenize(entry[2]))]
+    anchored = _anchored(pool) or _anchored(fallback)
+    if anchored:
+        pool = anchored
     pool.sort(key=lambda item: -item[0])
     chosen: list[tuple[str, SearchResult]] = []
     seen: set[str] = set()
@@ -416,22 +447,40 @@ class LLMConfig:
 # fallbacks only. See docs/MASTER_PROMPT.md / MODEL_AUDIT.md.
 _ENV_PROVIDERS = (
     ("DOCUMIND", "http://localhost:11434/v1", "documind-1b"),
+    # v15.1: own model as GGUF on a llama.cpp server (CPU, no GPU quota),
+    # e.g. a free Hugging Face CPU Space - see deploy/llamacpp-space/.
+    ("LLAMACPP", "http://localhost:8080/v1", "documind-1b"),
     ("LLM", "https://api.openai.com/v1", "gpt-4o-mini"),
     ("NVIDIA", "https://integrate.api.nvidia.com/v1", NVIDIA_DEFAULT_MODEL),
     ("OPENAI", "https://api.openai.com/v1", "gpt-4o-mini"),
 )
 
 
+def _is_hf_host(url: str) -> bool:
+    host = (urllib.parse.urlparse(url.strip()).hostname or "").lower()
+    return (host.endswith(".hf.space") or host.endswith("huggingface.co")
+            or host.endswith(".huggingface.cloud"))
+
+
 def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig | None:
     api_key = os.environ.get(f"{prefix}_API_KEY", "").strip()
     if len(api_key) > 500:
         return None
-    if prefix == "DOCUMIND":
+    if prefix in ("DOCUMIND", "LLAMACPP"):
         # Own model: endpoint must be explicit (hosted or Ollama);
         # key optional (local Ollama needs none). A stray key alone
         # must never hijack the external fallback to localhost.
-        if not os.environ.get("DOCUMIND_BASE_URL", "").strip():
+        if not os.environ.get(f"{prefix}_BASE_URL", "").strip():
             return None
+        if not api_key and _is_hf_host(
+                os.environ.get(f"{prefix}_BASE_URL", "")):
+            # v14.3: a Hugging Face Space on ZeroGPU gives anonymous
+            # callers almost no quota. Authenticate with the server's
+            # HF token when no dedicated DOCUMIND_API_KEY is set.
+            api_key = (os.environ.get("HF_TOKEN", "").strip()
+                       or os.environ.get("HUGGINGFACE_API_KEY", "").strip())
+            if len(api_key) > 500:
+                api_key = ""
     elif not api_key:
         return None
     base_url = (
@@ -511,6 +560,28 @@ def env_llm_config() -> LLMConfig | None:
     return None
 
 
+def env_llm_configs() -> list[LLMConfig]:
+    """Every configured provider, in precedence order (v14.3).
+
+    env_llm_config() keeps returning the first one (back-compat);
+    call_ai / stream_chat_text walk this list so a failing own model
+    (e.g. ZeroGPU quota) falls through to NVIDIA/OpenAI instead of
+    straight to extractive answers.
+    """
+    configs: list[LLMConfig] = []
+    seen: set = set()
+    for prefix, default_base, default_model in _ENV_PROVIDERS:
+        config = _env_config(prefix, default_base, default_model)
+        if config is None:
+            continue
+        key = (config.base_url, config.model, config.api_key)
+        if key in seen:
+            continue
+        seen.add(key)
+        configs.append(config)
+    return configs
+
+
 def _normalise_base_url(base_url: str) -> str:
     """Canonicalise an OpenAI-compatible base URL (v4.1).
 
@@ -547,18 +618,22 @@ def _provider_request(config: LLMConfig, path: str, payload: dict | None):
         if path == "/chat/completions"
         else f"{_normalise_base_url(config.base_url)}{path}"
     )
+    headers = {
+        "Content-Type": "application/json",
+        # Explicit Accept + a real User-Agent: some provider
+        # gateways reject urllib's default Python-urllib agent or
+        # requests without an Accept header.
+        "Accept": "application/json",
+        "User-Agent": "DocuMind-AI/4.1",
+    }
+    if config.api_key:
+        # v14.3: never send an empty "Bearer " (local Ollama / open
+        # Spaces need no key; some gateways 401 on an empty bearer).
+        headers["Authorization"] = f"Bearer {config.api_key}"
     return urllib.request.Request(
         url,
         data=data,
-        headers={
-            "Content-Type": "application/json",
-            # Explicit Accept + a real User-Agent: some provider
-            # gateways reject urllib's default ``Python-urllib/x.y``
-            # agent or requests without an Accept header.
-            "Accept": "application/json",
-            "User-Agent": "DocuMind-AI/4.1",
-            "Authorization": f"Bearer {config.api_key}",
-        },
+        headers=headers,
         method="POST" if payload is not None else "GET",
     )
 
@@ -594,6 +669,147 @@ NVIDIA_FALLBACK_MODELS = (
 AI_TIMEOUT_SECONDS = 18  # v10.2: was 30; chains must not stack into minutes
 
 
+def _env_float(name: str, default: float, low: float, high: float) -> float:
+    try:
+        value = float(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        value = default
+    return max(low, min(high, value))
+
+
+def _provider_timeout(config: LLMConfig, requested: float) -> float:
+    """Per-provider request timeout (v14.3).
+
+    External APIs keep the fast budget (AI_TIMEOUT_SECONDS env, 5-60s,
+    default 18s). The own model (DOCUMIND_* endpoint, typically a
+    Hugging Face Space on ZeroGPU) needs longer: cold start + GPU
+    queue measured 3-36s, so it gets DOCUMIND_TIMEOUT_SECONDS
+    (default 50s, 5-120s). Tiny budgets (< 8s: suggestions, probes)
+    are respected as-is.
+    """
+    if requested < 8:
+        return requested
+    external = _env_float("AI_TIMEOUT_SECONDS", AI_TIMEOUT_SECONDS, 5, 60)
+    base = requested if requested > AI_TIMEOUT_SECONDS else min(requested, external)
+    if requested == AI_TIMEOUT_SECONDS:
+        base = external
+    if config.provider == "llamacpp":
+        # CPU llama.cpp: slower prefill, no quota; own budget.
+        return max(base, _env_float("LLAMACPP_TIMEOUT_SECONDS", 60, 5, 180))
+    if config.provider == "documind" or (
+            config.provider == "llm" and _is_hf_host(config.base_url)):
+        return max(base, _env_float("DOCUMIND_TIMEOUT_SECONDS", 50, 5, 120))
+    return base
+
+
+# ---------------------------------------------------------------------------
+# v14.3 provider circuit breaker
+#
+# A provider that keeps failing (ZeroGPU quota, 5xx, timeouts) is
+# skipped for a cooldown so every question does not burn 4-50s on a
+# dead endpoint before falling back. Quota errors open the circuit
+# at once (AI_QUOTA_COOLDOWN_SECONDS, default 300s); other failures
+# after AI_BREAKER_THRESHOLD (default 2) consecutive failures, with
+# exponential backoff 30s .. 10 min. In-process state, exposed
+# (names/categories only, never keys or URLs) via /api/health.
+# ---------------------------------------------------------------------------
+_BREAKER_CATEGORIES = frozenset(
+    {"quota_exceeded", "provider_error", "timeout", "network",
+     "rate_limited", "auth"})
+_provider_state: dict = {}
+
+
+def _breaker_key(config: LLMConfig) -> str:
+    host = (urllib.parse.urlparse(config.base_url).hostname or "").lower()
+    return f"{config.provider or 'custom'}@{host}"
+
+
+def _breaker_entry(config: LLMConfig) -> dict:
+    key = _breaker_key(config)
+    entry = _provider_state.get(key)
+    if entry is None:
+        entry = {"provider": config.provider or "custom",
+                 "model": config.model, "failures": 0, "open_until": 0.0,
+                 "last_error": None, "last_http_status": None,
+                 "last_success": None, "last_failure": None,
+                 "last_latency_s": None}
+        _provider_state[key] = entry
+    return entry
+
+
+def _breaker_open(config: LLMConfig) -> float:
+    """Seconds until the provider may be retried (0 = closed)."""
+    with _ai_state_lock:
+        entry = _provider_state.get(_breaker_key(config))
+        if not entry:
+            return 0.0
+        return max(0.0, entry["open_until"] - time.time())
+
+
+def _breaker_success(config: LLMConfig, latency: float | None = None) -> None:
+    with _ai_state_lock:
+        entry = _breaker_entry(config)
+        entry.update(failures=0, open_until=0.0, last_success=time.time(),
+                     last_error=None, last_http_status=None)
+        if latency is not None:
+            entry["last_latency_s"] = round(latency, 2)
+        _ai_state["provider_in_use"] = config.provider or "custom"
+
+
+def _breaker_failure(config: LLMConfig, exc: "AIError") -> None:
+    with _ai_state_lock:
+        entry = _breaker_entry(config)
+        entry["last_error"] = exc.category
+        entry["last_http_status"] = exc.http_status
+        entry["last_failure"] = time.time()
+        if exc.category not in _BREAKER_CATEGORIES:
+            return
+        entry["failures"] += 1
+        threshold = int(_env_float("AI_BREAKER_THRESHOLD", 2, 1, 10))
+        if exc.category == "quota_exceeded":
+            cooldown = _env_float("AI_QUOTA_COOLDOWN_SECONDS", 300, 10, 3600)
+        elif entry["failures"] >= threshold:
+            cooldown = min(600.0, 30.0 * (2 ** (entry["failures"] - threshold)))
+        else:
+            return
+        entry["open_until"] = time.time() + cooldown
+
+
+def provider_states() -> list[dict]:
+    """Per-provider reachability for /api/health (no keys/URLs)."""
+    now = time.time()
+    out = []
+    for config in env_llm_configs():
+        with _ai_state_lock:
+            entry = dict(_provider_state.get(_breaker_key(config)) or {})
+        retry_in = max(0.0, entry.get("open_until", 0.0) - now)
+        if not entry or (entry.get("last_success") is None
+                         and entry.get("last_failure") is None):
+            state = "untested"
+        elif retry_in > 0:
+            state = "circuit_open"
+        elif entry.get("last_error") is None:
+            state = "ok"
+        else:
+            state = "failing"
+        out.append({
+            "provider": config.provider,
+            "model": config.model,
+            "own_model": config.provider in ("documind", "llamacpp", "llm"),
+            "authenticated": bool(config.api_key),
+            "state": state,
+            "last_error": entry.get("last_error"),
+            "last_http_status": entry.get("last_http_status"),
+            "consecutive_failures": entry.get("failures", 0),
+            "retry_in_s": int(retry_in),
+            "last_success_age_s": (int(now - entry["last_success"])
+                                   if entry.get("last_success") else None),
+            "last_latency_s": entry.get("last_latency_s"),
+            "timeout_s": _provider_timeout(config, AI_TIMEOUT_SECONDS),
+        })
+    return out
+
+
 class AIError(Exception):
     """Provider failure reduced to a safe category (+ HTTP status).
 
@@ -613,7 +829,8 @@ class AIError(Exception):
 
 _ai_state_lock = threading.Lock()
 _ai_state: dict = {"last_error": None, "last_error_detail": None,
-                   "model_in_use": None, "dead_models": set()}
+                   "model_in_use": None, "dead_models": set(),
+                   "provider_in_use": None}
 
 
 def _record_ai_success(model: str) -> None:
@@ -653,6 +870,8 @@ def reset_ai_state() -> None:
         _ai_state["last_error_detail"] = None
         _ai_state["model_in_use"] = None
         _ai_state["dead_models"] = set()
+        _ai_state["provider_in_use"] = None
+        _provider_state.clear()
 
 
 def ai_status() -> dict:
@@ -671,14 +890,40 @@ def ai_status() -> dict:
             "ai_model": None,
             "ai_provider": None,
             "own_model": False,
+            "ai_reachable": None,
+            "ai_providers": [],
+            "ai_provider_in_use": None,
+            "ai_fallback_chain": [],
             **deepseek_status(),
         }
     chain = _model_chain(config)
+    providers = provider_states()
+    states = [p["state"] for p in providers]
+    with _ai_state_lock:
+        provider_in_use = _ai_state.get("provider_in_use")
+    # v14.3 honest status: "configured" only means nothing was tried
+    # yet in this process. After calls: "working" (primary ok),
+    # "degraded" (primary failing but a fallback answered / is still
+    # untested) or "failing" (every provider failing or circuit open,
+    # so answers drop to extractive retrieval).
+    if not states or all(st == "untested" for st in states):
+        status = "configured"
+    elif states[0] == "ok":
+        status = "working"
+    elif any(st in ("ok", "untested") for st in states):
+        status = "degraded"
+    else:
+        status = "failing"
     return {
         "ai_configured": True,
-        "ai_status": "configured",
+        "ai_status": status,
+        "ai_reachable": (None if status == "configured"
+                         else status in ("working", "degraded")),
+        "ai_providers": providers,
+        "ai_provider_in_use": provider_in_use,
+        "ai_fallback_chain": [p["provider"] for p in providers],
         "ai_provider": config.provider,
-        "own_model": config.provider in ("documind", "llm"),
+        "own_model": config.provider in ("documind", "llamacpp", "llm"),
         "last_ai_error": last_error,
         "last_ai_error_detail": last_error_detail,
         # First live (non-retired) model that would be tried next.
@@ -721,8 +966,6 @@ def _categorise_http_error(exc: urllib.error.HTTPError) -> str:
         return "auth"
     if exc.code == 404:
         return "model_not_found"
-    if exc.code == 429:
-        return "rate_limited"
     if exc.code == 400:
         # Some providers return 400 for an unknown model id. Read a
         # bounded slice of the body only to classify; never echo it.
@@ -733,7 +976,18 @@ def _categorise_http_error(exc: urllib.error.HTTPError) -> str:
         if "model" in body:
             return "model_not_found"
         return "bad_request"
-    if exc.code >= 500:
+    if exc.code >= 500 or exc.code == 429:
+        # v14.3: Hugging Face ZeroGPU reports an exhausted GPU quota
+        # as HTTP 500 (traceback ends in ZeroGPUQuotaExceeded) or 429.
+        # Read a bounded slice only to classify; never echo it.
+        try:
+            body = exc.read(4096).decode("utf-8", errors="replace").lower()
+        except Exception:
+            body = ""
+        if "zerogpu" in body or "quota" in body:
+            return "quota_exceeded"
+        if exc.code == 429:
+            return "rate_limited"
         return "provider_error"
     return "provider_error"
 
@@ -828,14 +1082,22 @@ def _direct_messages(messages: list[dict]) -> list[dict]:
 
 def _chat_payload(model: str, messages: list[dict], *, stream: bool,
                   minimal: bool = False,
-                  max_tokens: int = 1024) -> dict:
+                  max_tokens: int | None = None,
+                  provider: str | None = None) -> dict:
     """OpenAI-compatible chat payload, nothing provider-exotic.
 
     The standard payload is exactly {model, messages, temperature,
     max_tokens, stream}. The ultra-minimal retry payload drops every
     optional field ({model, messages} / +stream) for gateways that
     reject an optional parameter with HTTP 400.
+
+    v15.1: messages are trimmed to the prompt budget (rag/perf/prompt.py)
+    and max_tokens comes from AI_MAX_TOKENS / <PROVIDER>_MAX_TOKENS
+    unless given explicitly.
     """
+    messages = _trim_messages(messages)
+    if max_tokens is None:
+        max_tokens = _max_tokens_for(provider)
     if minimal:
         payload: dict = {"model": model, "messages": messages}
         if stream:
@@ -880,7 +1142,8 @@ def _chat_completion(
 ) -> str:
     try:
         text, _reasoning_only, _finish = _chat_completion_once(
-            config, _chat_payload(model, messages, stream=False),
+            config, _chat_payload(model, messages, stream=False,
+                                  provider=config.provider),
             timeout=timeout,
         )
     except AIError as exc:
@@ -890,7 +1153,8 @@ def _chat_completion(
         if exc.http_status == 400 and exc.category != "model_not_found":
             text, _reasoning_only, _finish = _chat_completion_once(
                 config,
-                _chat_payload(model, messages, stream=False, minimal=True),
+                _chat_payload(model, messages, stream=False, minimal=True,
+                              provider=config.provider),
                 timeout=timeout,
             )
         else:
@@ -922,9 +1186,99 @@ _FALLBACK_CATEGORIES = frozenset(
 )
 
 
+def _fallback_providers(config: LLMConfig) -> list[LLMConfig]:
+    """config followed by every lower-precedence configured provider.
+
+    Only applies when config is one of the env providers (an explicit
+    custom/DeepSeek config is used alone). AI_PROVIDER_FALLBACK=0
+    disables the chain.
+    """
+    if (config.provider.startswith("deepseek")
+            or os.environ.get("AI_PROVIDER_FALLBACK", "1").strip() == "0"):
+        return [config]
+    configs = env_llm_configs()
+    keys = [(c.base_url, c.model, c.api_key, c.provider) for c in configs]
+    key = (config.base_url, config.model, config.api_key, config.provider)
+    if key not in keys:
+        return [config]
+    return [config] + configs[keys.index(key) + 1:]
+
+
+def _skip_error(skipped: list[LLMConfig]) -> "AIError":
+    with _ai_state_lock:
+        reasons = [(_provider_state.get(_breaker_key(c)) or {}).get("last_error")
+                   for c in skipped]
+    if "quota_exceeded" in reasons:
+        return AIError("quota_exceeded")
+    return AIError("circuit_open")
+
+
+def _hedge_failure(config: LLMConfig, exc: BaseException) -> None:
+    if isinstance(exc, AIError):
+        _breaker_failure(config, exc)
+
+
 def call_ai(
     config: LLMConfig, messages: list[dict],
     *, timeout: float = AI_TIMEOUT_SECONDS,
+) -> str:
+    """Chat completion across the provider fallback chain (v14.3).
+
+    Tries config, then every lower-precedence configured provider
+    (DOCUMIND -> LLM -> NVIDIA -> OPENAI), skipping providers whose
+    circuit breaker is open. Each provider gets its own timeout
+    (longer for the ZeroGPU-hosted own model). Raises the last
+    AIError when every provider failed.
+    """
+    providers = _fallback_providers(config)
+    live = [c for c in providers if _breaker_open(c) <= 0]
+    if len(live) >= 2 and _hedge_after_seconds() > 0:
+        # v15.1: hedged - if the first provider is silent for
+        # AI_HEDGE_AFTER_SECONDS, race the next one (rag/perf/hedge.py).
+        return _hedged_call(
+            live,
+            lambda cfg: _call_provider(
+                cfg, messages, timeout=_provider_timeout(cfg, timeout),
+                resolved=True),
+            on_first_token=_breaker_success,
+            on_error=_hedge_failure,
+            empty_error=lambda: AIError("empty_response"))
+    last_error: AIError | None = None
+    skipped: list[LLMConfig] = []
+    # One overall deadline for the whole provider chain so fallbacks
+    # never stack into minutes (AI_TOTAL_BUDGET_SECONDS, default 75s).
+    deadline = time.monotonic() + max(
+        timeout, _env_float("AI_TOTAL_BUDGET_SECONDS", 75, 10, 180))
+    for cfg in providers:
+        if _breaker_open(cfg) > 0:
+            skipped.append(cfg)
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining < 2:
+            last_error = last_error or AIError("timeout")
+            break
+        started = time.monotonic()
+        try:
+            text = _call_provider(
+                cfg, messages,
+                timeout=min(_provider_timeout(cfg, timeout), remaining),
+                resolved=True)
+        except AIError as exc:
+            _breaker_failure(cfg, exc)
+            last_error = exc
+            continue
+        _breaker_success(cfg, time.monotonic() - started)
+        return text
+    if last_error is None:
+        err = _skip_error(skipped)
+        _record_ai_error(err.category, err.http_status)
+        raise err
+    raise last_error
+
+
+def _call_provider(
+    config: LLMConfig, messages: list[dict],
+    *, timeout: float = AI_TIMEOUT_SECONDS, resolved: bool = False,
 ) -> str:
     """Chat completion with model fallback. Raises AIError(category).
 
@@ -941,6 +1295,8 @@ def call_ai(
         _record_ai_error("model_retired", 410)
         raise AIError("model_retired", 410)
     last_error = AIError("provider_error")
+    if not resolved:
+        timeout = _provider_timeout(config, timeout)
     # v10.2 global deadline: fallback chain shares one budget so a
     # slow provider can never stack 18s x N models into minutes.
     deadline = time.monotonic() + max(timeout, 25.0)
@@ -972,7 +1328,7 @@ def call_ai(
             fallback = LLMConfig(
                 base_url=nvidia.base_url, model=DEEPSEEK_NVIDIA_MODEL,
                 api_key=nvidia.api_key, provider="deepseek-nvidia")
-            return call_ai(fallback, messages, timeout=timeout)
+            return _call_provider(fallback, messages, timeout=timeout)
     raise last_error
 
 
@@ -1320,46 +1676,12 @@ def _offline_chat_fallback(question: str, route: Route) -> Answer:
 
 
 def _coding_template(question: str) -> str:
-    """Small correct runnable template for the detected language."""
-    lowered = question.lower()
-    if "sql" in lowered:
-        return (
-            "```sql\n"
-            "SELECT department, COUNT(*) AS employees\n"
-            "FROM employees\n"
-            "WHERE active = 1\n"
-            "GROUP BY department\n"
-            "ORDER BY employees DESC;\n"
-            "```\n"
-            "SELECT picks columns, WHERE filters rows, GROUP BY "
-            "aggregates per group, ORDER BY sorts the result."
-        )
-    elif any(w in lowered for w in ("javascript", "js", "node", "react")):
-        return (
-            "```javascript\n"
-            "function greet(name) {\n"
-            "  return `Hello, ${name}!`;\n"
-            "}\n\n"
-            "console.log(greet(\"Hyderabad\")); // Hello, Hyderabad!\n"
-            "```\n"
-            "A function takes input, returns output; template "
-            "literals (backticks) embed values with ${...}."
-        )
-    else:
-        return (
-            "```python\n"
-            "def is_prime(n: int) -> bool:\n"
-            "    if n < 2:\n"
-            "        return False\n"
-            "    i = 2\n"
-            "    while i * i <= n:\n"
-            "        if n % i == 0:\n"
-            "            return False\n"
-            "        i += 1\n"
-            "    return True\n"
-            "```\n"
-            "Trial division up to sqrt(n): O(sqrt(n)) time, O(1) space."
-        )
+    """Runnable snippet matching the request, or "" (v14.3).
+
+    Never returns unrelated code: the old version answered every
+    Python request with an is_prime() template.
+    """
+    return match_template(question) or ""
 
 
 def _offline_coding_fallback(
@@ -1389,13 +1711,14 @@ def _offline_coding_fallback(
         "gerade nicht verfügbar ist — hier ist, was ich aus meinen "
         "Programmier-Notizen und Vorlagen geben kann:\n\n"
     )
-    if results and confidence >= 0.32:
+    template = _coding_template(question)
+    if results and confidence >= 0.32 and (template or confidence >= 0.5):
         answer = extractive_answer(question, results, confidence)
         answer.text = note + answer.text
-        if "```" not in answer.text:
+        if template and "```" not in answer.text:
             head, sep, tail = answer.text.partition("\n\nSources:")
-            answer.text = head + "\n\n" + _coding_template(question) \
-                + (sep + tail if sep else "")
+            answer.text = head + chr(10) * 2 + template + (
+                sep + tail if sep else "")
         answer.route = route.to_dict()
         answer.sources_used = _sources_used(results, answer.citations)
         answer.suggestions = _suggestions(route.language)
@@ -1404,9 +1727,26 @@ def _offline_coding_fallback(
             answer.ai_error_detail = ai_error_detail
             answer.llm_error = _ai_unavailable_note(ai_error)
         return answer
-    template = _coding_template(question)
+    if not template:
+        text = (
+            "I can't write this exact code right now: full code "
+            "generation needs the server AI, which isn't responding "
+            "at the moment (it may be warming up or out of GPU quota), "
+            "and I don't keep a ready-made snippet for this task. "
+            "Please try again in a minute, or ask for a smaller, common "
+            "piece (e.g. reverse a string, read a CSV, binary search, "
+            "SQL GROUP BY) and I'll give you working code."
+            if route.language != "de" else
+            "Diesen Code kann ich gerade nicht schreiben: Code-"
+            "Generierung braucht die Server-KI, die im Moment nicht "
+            "antwortet, und für diese Aufgabe habe ich keine fertige "
+            "Vorlage. Bitte versuch es gleich noch einmal oder frag "
+            "nach einem kleineren, gängigen Baustein."
+        )
+    else:
+        text = note + template
     return Answer(
-        question=question, text=note + template, confidence=0.5,
+        question=question, text=text, confidence=0.5,
         abstained=False, mode="chat", route=route.to_dict(),
         sources_used=[], suggestions=_suggestions(route.language),
         ai_error=ai_error, ai_error_detail=ai_error_detail,
@@ -1669,6 +2009,17 @@ def _answer_question_impl(
     confidence = confidence_score(retrieval_query or question, results)
     config = env_llm_config() if use_llm else None
 
+    if getattr(route, "uploads_only", False) and allowed_sources:
+        # v14.3: questions about the user's own upload ("summarise my
+        # CV") are answered from the upload itself, even when its
+        # wording does not overlap the question.
+        results = _upload_results(retriever, question, results,
+                                  allowed_sources, top_k)
+        if results:
+            confidence = max(confidence, 0.6)
+            if config is None and _is_summary_request(question):
+                return _upload_summary_answer(question, results, route)
+
     if not results or confidence < confidence_threshold:
         # Local sources do not cover it.  Explicit own-document
         # questions abstain honestly; everything else goes online
@@ -1716,7 +2067,11 @@ def _answer_question_impl(
                 {"role": "user", "content": prompt},
             ])
         except AIError as exc:
-            fallback = extractive_answer(question, results, confidence)
+            if (getattr(route, "uploads_only", False)
+                    and _is_summary_request(question)):
+                fallback = _upload_summary_answer(question, results, route)
+            else:
+                fallback = extractive_answer(question, results, confidence)
             fallback.ai_error = exc.category
             fallback.ai_error_detail = exc.detail
             fallback.llm_error = _ai_unavailable_note(exc.category)
@@ -1736,6 +2091,78 @@ def _answer_question_impl(
     answer.sources_used = _sources_used(results, answer.citations)
     return answer
 
+
+
+_SUMMARY_WORDS = ("summar", "overview", "zusammenfass", "überblick",
+                  "ueberblick", "tl;dr", "tldr", "सारांश", "సారాంశం",
+                  "సంగ్రహ", "சுருக்க", "ಸಾರಾಂಶ", "സംഗ്രഹ", "সারাংশ")
+
+
+def _is_summary_request(question: str) -> bool:
+    lowered = question.lower()
+    return any(w in lowered for w in _SUMMARY_WORDS)
+
+
+def _upload_results(retriever: HybridRetriever, question: str,
+                    results: list[SearchResult], allowed: set[str],
+                    top_k: int) -> list[SearchResult]:
+    """Search hits from the upload, topped up with its opening chunks.
+
+    For summaries the document is read in order (first chunks first);
+    otherwise matching chunks come first and the opening chunks fill
+    up to top_k so a zero-overlap question still sees the document.
+    """
+    chunks = [c for c in getattr(retriever, "chunks", []) or []
+              if c.source in allowed]
+    chunks.sort(key=lambda c: (c.source, c.index))
+    ordered = [] if _is_summary_request(question) else list(results)
+    seen = {r.chunk.chunk_id for r in ordered}
+    for chunk in chunks:
+        if len(ordered) >= max(top_k, 3):
+            break
+        if chunk.chunk_id in seen:
+            continue
+        seen.add(chunk.chunk_id)
+        ordered.append(SearchResult(
+            chunk=chunk, score=0.0, bm25_score=0.0, tfidf_score=0.0,
+            bm25_rank=None, tfidf_rank=None, matched_terms=()))
+    return ordered or results
+
+
+def _upload_summary_answer(question: str, results: list[SearchResult],
+                           route: Route) -> Answer:
+    """No-AI summary of an uploaded document: its key opening lines,
+    cited, clearly labelled as extracted (not AI-written)."""
+    citations: list[Citation] = []
+    lines: list[str] = []
+    for result in results:
+        chunk = result.chunk
+        number = len(citations) + 1
+        citations.append(Citation(
+            number=number, source=chunk.source, heading=chunk.heading,
+            chunk_id=chunk.chunk_id))
+        for sentence in split_sentences(chunk.text):
+            sentence = sentence.strip()
+            if len(sentence) < 3:
+                continue
+            lines.append(f"- {sentence} [{number}]")
+            if len(lines) >= 8:
+                break
+        if len(lines) >= 8:
+            break
+    head = ("Here are the key points from your uploaded document "
+            "(extracted, since the AI writer is unavailable right now):"
+            if route.language != "de" else
+            "Die wichtigsten Punkte aus deinem hochgeladenen Dokument "
+            "(extrahiert, da der KI-Schreiber gerade nicht verfügbar ist):")
+    nl = chr(10)
+    return Answer(
+        question=question,
+        text=head + nl + nl.join(lines) + nl + nl + format_citations(citations),
+        confidence=0.6, abstained=False, citations=citations,
+        results=results, mode="extractive", route=route.to_dict(),
+        sources_used=sorted({c.source for c in citations}),
+    )
 
 
 def _answer_question_routed(
@@ -1945,13 +2372,15 @@ def _grounded_prompt(
 def _stream_once(config: LLMConfig, model: str, messages: list[dict],
                  *, minimal: bool = False):
     """Yield deltas for one streaming attempt; raise AIError."""
-    payload = _chat_payload(model, messages, stream=True, minimal=minimal)
+    payload = _chat_payload(model, messages, stream=True, minimal=minimal,
+                            provider=config.provider)
     request = _provider_request(config, "/chat/completions", payload)
     produced = False
     reasoning_seen = False
     in_think = False
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(
+                request, timeout=_provider_timeout(config, 30)) as response:
             content_type = response.headers.get("Content-Type", "")
             if "text/event-stream" not in content_type:
                 data = json.loads(response.read().decode("utf-8"))
@@ -2041,6 +2470,55 @@ def _stream_once(config: LLMConfig, model: str, messages: list[dict],
 
 
 def stream_chat_text(config: LLMConfig, messages: list[dict]):
+    """Stream across the provider fallback chain (v14.3).
+
+    Providers are tried in precedence order until one produces its
+    first token; open circuits are skipped. Once text has streamed
+    the provider is committed (a mid-stream failure keeps the
+    partial answer, as before).
+    """
+    providers = _fallback_providers(config)
+    live = [c for c in providers if _breaker_open(c) <= 0]
+    if len(live) >= 2 and _hedge_after_seconds() > 0:
+        # v15.1: hedged streaming - first provider to produce a token
+        # wins; the slow one is cancelled (rag/perf/hedge.py).
+        yield from _hedged_stream(
+            live, lambda cfg: _stream_provider(cfg, messages),
+            on_first_token=_breaker_success,
+            on_error=_hedge_failure,
+            empty_error=lambda: AIError("empty_response"))
+        return
+    last_error: AIError | None = None
+    skipped: list[LLMConfig] = []
+    for cfg in providers:
+        if _breaker_open(cfg) > 0:
+            skipped.append(cfg)
+            continue
+        started = time.monotonic()
+        produced = False
+        try:
+            for piece in _stream_provider(cfg, messages):
+                if not produced:
+                    produced = True
+                    _breaker_success(cfg, time.monotonic() - started)
+                yield piece
+        except AIError as exc:
+            if produced:
+                return
+            _breaker_failure(cfg, exc)
+            last_error = exc
+            continue
+        if produced:
+            return
+        last_error = AIError("empty_response")
+    if last_error is None:
+        err = _skip_error(skipped)
+        _record_ai_error(err.category, err.http_status)
+        raise err
+    raise last_error
+
+
+def _stream_provider(config: LLMConfig, messages: list[dict]):
     """Yield text deltas from a streaming chat completion.
 
     Model fallback applies until the first token arrives:
@@ -2068,7 +2546,8 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
                 # direct answer with a larger token budget.
                 try:
                     text = _chat_completion(
-                        config, model, messages)
+                        config, model, messages,
+                        timeout=_provider_timeout(config, AI_TIMEOUT_SECONDS))
                 except AIError as retry_exc:
                     exc = retry_exc
                 else:
@@ -2097,7 +2576,7 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
             fallback = LLMConfig(
                 base_url=nvidia.base_url, model=DEEPSEEK_NVIDIA_MODEL,
                 api_key=nvidia.api_key, provider="deepseek-nvidia")
-            yield from stream_chat_text(fallback, messages)
+            yield from _stream_provider(fallback, messages)
             return
     raise last_error
 
@@ -2195,6 +2674,29 @@ def _correction_answer(retriever, question, correction, *, route,
     inner.correction = True
     inner.language_analysis = analysis.to_dict()
     return inner
+
+
+# v14.3: the honest "no reliable evidence" reply in the user's
+# language (Indian languages first, German last) instead of English.
+_LOCAL_ABSTAIN = {
+    "hi": "इसके लिए मेरे पास अभी भरोसेमंद जानकारी नहीं है, इसलिए मैं अनुमान नहीं लगाऊँगा। कृपया सवाल दूसरे तरीके से पूछें या थोड़ी देर बाद फिर कोशिश करें।",
+    "te": "దీనికి నా దగ్గర ప్రస్తుతం నమ్మదగిన సమాచారం లేదు, అందుకే నేను ఊహించి చెప్పను. దయచేసి ప్రశ్నను వేరే విధంగా అడగండి లేదా కాసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.",
+    "ta": "இதற்கு என்னிடம் இப்போது நம்பகமான தகவல் இல்லை, அதனால் நான் ஊகிக்க மாட்டேன். தயவுசெய்து கேள்வியை வேறு விதமாகக் கேளுங்கள் அல்லது சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.",
+    "kn": "ಇದಕ್ಕೆ ನನ್ನ ಬಳಿ ಈಗ ವಿಶ್ವಾಸಾರ್ಹ ಮಾಹಿತಿ ಇಲ್ಲ, ಆದ್ದರಿಂದ ನಾನು ಊಹಿಸುವುದಿಲ್ಲ. ದಯವಿಟ್ಟು ಪ್ರಶ್ನೆಯನ್ನು ಬೇರೆ ರೀತಿಯಲ್ಲಿ ಕೇಳಿ ಅಥವಾ ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "ml": "ഇതിന് എന്റെ പക്കൽ ഇപ്പോൾ വിശ്വസനീയമായ വിവരമില്ല, അതിനാൽ ഞാൻ ഊഹിക്കില്ല. ദയവായി ചോദ്യം മറ്റൊരു രീതിയിൽ ചോദിക്കുക അല്ലെങ്കിൽ കുറച്ച് കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക.",
+    "bn": "এ বিষয়ে আমার কাছে এখন নির্ভরযোগ্য তথ্য নেই, তাই আমি অনুমান করব না। অনুগ্রহ করে প্রশ্নটি অন্যভাবে করুন বা কিছুক্ষণ পরে আবার চেষ্টা করুন।",
+    "mr": "यासाठी माझ्याकडे सध्या विश्वसनीय माहिती नाही, म्हणून मी अंदाज लावणार नाही. कृपया प्रश्न वेगळ्या पद्धतीने विचारा किंवा थोड्या वेळाने पुन्हा प्रयत्न करा.",
+    "gu": "આ માટે મારી પાસે હાલમાં વિશ્વસનીય માહિતી નથી, તેથી હું અનુમાન નહીં કરું. કૃપા કરીને પ્રશ્ન બીજી રીતે પૂછો અથવા થોડી વાર પછી ફરી પ્રયાસ કરો.",
+    "pa": "ਇਸ ਬਾਰੇ ਮੇਰੇ ਕੋਲ ਹੁਣ ਭਰੋਸੇਯੋਗ ਜਾਣਕਾਰੀ ਨਹੀਂ ਹੈ, ਇਸ ਲਈ ਮੈਂ ਅੰਦਾਜ਼ਾ ਨਹੀਂ ਲਗਾਵਾਂਗਾ। ਕਿਰਪਾ ਕਰਕੇ ਸਵਾਲ ਕਿਸੇ ਹੋਰ ਤਰੀਕੇ ਨਾਲ ਪੁੱਛੋ ਜਾਂ ਥੋੜ੍ਹੀ ਦੇਰ ਬਾਅਦ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+    "ur": "اس کے لیے میرے پاس ابھی قابلِ اعتماد معلومات نہیں ہیں، اس لیے میں اندازہ نہیں لگاؤں گا۔ براہِ کرم سوال کسی اور طریقے سے پوچھیں یا تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+    "de": "Dafür habe ich gerade keine verlässlichen Belege, deshalb rate ich nicht. Frag bitte anders oder versuch es gleich noch einmal.",
+}
+
+
+def _localise_abstention(answer: Answer, language: str | None) -> None:
+    if (answer.abstained and language in _LOCAL_ABSTAIN
+            and (answer.text or "").strip() == ABSTAIN_MESSAGE):
+        answer.text = _LOCAL_ABSTAIN[language]
 
 
 def answer_question(
@@ -2315,5 +2817,6 @@ def answer_question(
                 question=question, answer=answer.text,
                 language="en", mode=answer.mode, abstained=True,
                 analysis=analysis)
+    _localise_abstention(answer, route.language)
     answer.verification = verification.to_dict()
     return answer

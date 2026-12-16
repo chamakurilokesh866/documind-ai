@@ -147,7 +147,7 @@ class TestCodeUi(V8Base):
     def test_vscode_code_block_markers(self):
         for marker in (
                 "code-tab", "code-lines", "code-scroll",
-                "Download", "Wrap", "Run", "tok-kw", "tok-str",
+                "Download code file", "Toggle word wrap", "Run in sandboxed preview", "tok-kw", "tok-str",
                 "tok-num", "tok-com", "tok-fn", "tok-type",
                 "code-diff-add", "code-diff-del", '"sandbox", "allow-scripts"',
                 "Python runs on your machine"):
@@ -385,3 +385,18 @@ class TestDecider(V8Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

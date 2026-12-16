@@ -1,3 +1,4 @@
+import os
 """DocuMind v5.1 UI polish: compact footer, in-composer model chooser.
 
 User feedback: answer chips / like-dislike / copy / regenerate /
@@ -116,8 +117,8 @@ class TestCompactAnswerFooter(unittest.TestCase):
         self.assertIn('"answer-actions"', INDEX_HTML)
         self.assertIn(".answer-actions button{height:26px", INDEX_HTML)
         self.assertIn("font-size:11.5px", INDEX_HTML)
-        for marker in ("Like this answer", "Dislike this answer",
-                       "⧉ Copy", "↻ Regenerate"):
+        for marker in ("Good answer", "Bad answer",
+                       "Copy answer", "Regenerate answer", "iconBtn("):
             self.assertIn(marker, INDEX_HTML, marker)
 
     def test_small_followup_chips(self):
@@ -143,3 +144,18 @@ class TestProfessionalLessStyle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

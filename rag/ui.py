@@ -588,6 +588,19 @@ button.list-row:hover{border-color:rgba(255,255,255,.3)}
 .project-group h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:16px 0 8px}
 .gallery figcaption .img-kind{font-weight:800;text-transform:uppercase;font-size:10px;letter-spacing:.05em;color:var(--purple)}
 .gallery figcaption a.dl{display:inline-block;margin-top:4px;font-weight:650}
+
+/* v14.5: overlay actions on generated images */
+.gen-figure{position:relative}
+.img-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .15s ease;z-index:2}
+.gen-figure:hover .img-actions,.gen-figure:focus-within .img-actions{opacity:1}
+@media (hover:none),(max-width:768px){.img-actions{opacity:1}}
+.img-act{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;padding:0;text-decoration:none;backdrop-filter:blur(4px)}
+.img-act:hover,.img-act:focus-visible{background:rgba(0,0,0,.8);outline:2px solid #fff;outline-offset:1px}
+.reply-image-chip{display:flex;align-items:center;gap:8px;margin:6px 8px 2px;padding:6px 8px;border:1px solid var(--line);border-radius:12px;font-size:12.5px;max-width:100%}
+.reply-image-chip[hidden]{display:none}
+.reply-image-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+.reply-image-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.reply-image-x{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
 /* v8 VS Code-style code + ResearchMind */
 .badge.researchmind{background:rgba(56,189,248,.16);color:#7dd3fc}
 body.agent-researchmind{--purple:#38bdf8;--blue:#0284c7;--teal:#7dd3fc}
@@ -598,7 +611,8 @@ body.agent-researchmind .model-pill{background:rgba(56,189,248,.14);border-color
   padding:8px 12px;font-size:12px;border-right:1px solid #3c3c3c;border-top:2px solid #007acc}
 .code-lang{color:#9cdcfe;text-transform:none;letter-spacing:0}
 .code-actions{display:inline-flex;gap:4px;align-items:center;margin-left:auto}
-.code-actions button{font-size:11.5px;color:#cccccc;border:1px solid transparent;border-radius:5px;padding:3px 8px}
+.code-actions button{font-size:11.5px;color:#cccccc;border:1px solid transparent;border-radius:5px;padding:3px 6px;display:inline-grid;place-items:center}
+.icon-btn .ui-ic{width:16px;height:16px;display:block;pointer-events:none}
 .code-actions button:hover{background:#3c3c3c;color:#fff}
 .code-scroll{display:flex;overflow:auto;background:#1e1e1e}
 .code-lines{flex:0 0 auto;text-align:right;padding:12px 10px 12px 14px;color:#858585;
@@ -801,6 +815,26 @@ body.light .studio-card textarea{background:#fff}
 .gallery figure.expanded{width:min(420px,100%);cursor:zoom-out}
 .gallery figure.expanded img{height:auto;max-height:340px;object-fit:contain}
 .gallery figure.expanded .img-credit{display:block}
+/* v14.4: generated images are shown large, like ChatGPT (they were
+   90x64 thumbnails that looked like the image had not loaded). */
+.gallery.generated-gallery{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.gallery.generated-gallery figure,.gallery.generated-gallery figure.expanded{width:min(512px,100%);cursor:zoom-in;background:transparent}
+.gallery.generated-gallery img{width:100%;height:auto;max-height:min(512px,70vh);object-fit:contain;border-radius:12px;background:transparent}
+.gallery.generated-gallery figcaption{padding:6px 2px;font-size:12px}
+.gallery.generated-gallery figcaption strong{white-space:normal;overflow:visible}
+
+/* v14.5: overlay actions on generated images */
+.gen-figure{position:relative}
+.img-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .15s ease;z-index:2}
+.gen-figure:hover .img-actions,.gen-figure:focus-within .img-actions{opacity:1}
+@media (hover:none),(max-width:768px){.img-actions{opacity:1}}
+.img-act{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;padding:0;text-decoration:none;backdrop-filter:blur(4px)}
+.img-act:hover,.img-act:focus-visible{background:rgba(0,0,0,.8);outline:2px solid #fff;outline-offset:1px}
+.reply-image-chip{display:flex;align-items:center;gap:8px;margin:6px 8px 2px;padding:6px 8px;border:1px solid var(--line);border-radius:12px;font-size:12.5px;max-width:100%}
+.reply-image-chip[hidden]{display:none}
+.reply-image-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+.reply-image-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.reply-image-x{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
 .answer-actions{gap:2px;margin-top:5px}
 .answer-actions button{height:24px;min-width:24px;font-size:11.5px;padding:2px 7px}
 .feedback-reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
@@ -1963,6 +1997,41 @@ function el(tag, cls, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
+/* ---------- v16 inline SVG icon buttons ---------- */
+const UI_ICONS = {
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  wrap: '<path d="M3 6h18"/><path d="M3 12h15a3 3 0 0 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  thumbup: '<path d="M7 10v11H3V10z"/><path d="M7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 17.6 21H7"/>',
+  thumbdown: '<path d="M17 14V3h4v11z"/><path d="M17 14l-4 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 6.4 3H17"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+  markdown: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15V9l2.5 3L11 9v6"/><path d="m15 12 2 3 2-3"/><path d="M17 9v6"/>',
+  pdf: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/><path d="M9 18h4"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>'
+};
+function uiIcon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", "16"); s.setAttribute("height", "16");
+  s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8");
+  s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round"); s.setAttribute("aria-hidden", "true");
+  s.setAttribute("class", "ui-ic");
+  const tmp = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + (UI_ICONS[name] || "") + "</svg>", "image/svg+xml");
+  Array.from(tmp.documentElement.childNodes).forEach(n => s.appendChild(document.importNode(n, true)));
+  return s;
+}
+function iconBtn(name, label, cls) {
+  const b = el("button", "icon-btn" + (cls ? " " + cls : ""));
+  b.type = "button"; b.title = label; b.setAttribute("aria-label", label);
+  b.appendChild(uiIcon(name)); return b;
+}
+function flashIcon(b, name, title, ms) {
+  const prevTitle = b.title, prev = b.firstChild;
+  b.replaceChildren(uiIcon(name)); b.title = title;
+  setTimeout(() => { b.replaceChildren(prev); b.title = prevTitle; }, ms || 1600);
+}
 /* ---------- session ---------- */
 let sessionId = localStorage.getItem("documind_session");
 if (!sessionId) {
@@ -2474,13 +2543,38 @@ function chatTitle(turns) {
 function activeChat() { return chats.find(c => c.id === activeChatId) || null; }
 function historyTurns() {
   const c = activeChat();
-  return c ? c.turns : [];
+  if (!c) return [];
+  /* v14.4: send only role + text. Stored turns also carry
+     generated images as base64 data URIs (hundreds of KB); sending
+     those made every message after an image fail with HTTP 413
+     "Request body is too large". The server only reads role and
+     content anyway. */
+  return c.turns.slice(-12).map(t => ({
+    role: t.role === "user" ? "user" : "assistant",
+    content: String(t.content || "").slice(0, 4000)
+  }));
 }
 function saveChats() {
   chats = chats.slice(0, 40);
   if (currentUser) return; /* server chats live in the DB, not localStorage */
-  localStorage.setItem("documind_chats", JSON.stringify(chats));
-  if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId);
+  /* v14.4: generated images are large base64 data URIs; never let a
+     full localStorage break the chat (drop stored images, then the
+     oldest chats, instead of throwing). */
+  try {
+    localStorage.setItem("documind_chats", JSON.stringify(chats));
+  } catch (e) {
+    try {
+      const slim = chats.map(c => ({ ...c, turns: (c.turns || []).map(t => {
+        const copy = { ...t };
+        if (copy.generated_images) copy.generated_images = [];
+        return copy;
+      }) }));
+      localStorage.setItem("documind_chats", JSON.stringify(slim));
+    } catch (e2) {
+      try { localStorage.setItem("documind_chats", JSON.stringify(chats.slice(0, 5))); } catch (e3) {}
+    }
+  }
+  try { if (activeChatId) localStorage.setItem("documind_active_chat", activeChatId); } catch (e) {}
 }
 function pinnedChatIds() {
   try { return new Set(JSON.parse(localStorage.getItem("documind_pinned_chats") || "[]")); }
@@ -2754,22 +2848,19 @@ function codeBlock(code, langName) {
   tab.appendChild(el("span", "code-lang", langName || "code"));
   head.appendChild(tab);
   const actions = el("span", "code-actions");
-  function codeBtn(label, title, handler) {
-    const b = el("button", "", label);
-    b.type = "button"; b.title = title;
-    b.setAttribute("aria-label", title);
+  function codeBtn(iconName, title, handler) {
+    const b = iconBtn(iconName, title);
     b.addEventListener("click", () => handler(b));
     actions.appendChild(b);
     return b;
   }
-  codeBtn("Copy", "Copy code", async b => {
+  codeBtn("copy", "Copy code", async b => {
     try {
       await navigator.clipboard.writeText(code);
-      b.textContent = "Copied ✓";
-    } catch (e) { b.textContent = "Copy failed"; }
-    setTimeout(() => { b.textContent = "Copy"; }, 1600);
+      flashIcon(b, "check", "Copied");
+    } catch (e) { b.title = "Copy failed"; }
   });
-  codeBtn("Download", "Download code file", () => {
+  codeBtn("download", "Download code file", () => {
     const url = URL.createObjectURL(
       new Blob([code], { type: "text/plain" }));
     const a = el("a");
@@ -2777,14 +2868,14 @@ function codeBlock(code, langName) {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   });
-  codeBtn("Wrap", "Toggle word wrap", b => {
+  codeBtn("wrap", "Toggle word wrap", b => {
     wrap.classList.toggle("wrap");
     b.setAttribute("aria-pressed",
       String(wrap.classList.contains("wrap")));
   });
   const runnable = ["javascript", "js", "html"].includes(langName);
   if (runnable) {
-    codeBtn("▶ Run", "Run in sandboxed preview", b => {
+    codeBtn("play", "Run in sandboxed preview", b => {
       let frame = wrap.querySelector(".code-preview");
       if (frame) { frame.remove(); b.textContent = "▶ Run"; return; }
       frame = document.createElement("iframe");
@@ -3014,9 +3105,100 @@ function modeLabel(data) {
   if (data.mode === "error") return ["error", "Error"];
   return ["extractive", "Extractive answer · documents"];
 }
+/* ---------- v14.5: image overlay actions (download arrow + reply arrow) ---------- */
+let replyImage = null; /* {src, prompt} of the generated image being replied to */
+function svgIcon(paths) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const attrs = { viewBox: "0 0 24 24", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" };
+  Object.keys(attrs).forEach(k => svg.setAttribute(k, attrs[k]));
+  paths.forEach(d => { const pth = document.createElementNS(ns, "path"); pth.setAttribute("d", d); svg.appendChild(pth); });
+  return svg;
+}
+function imageFileName(url, prompt) {
+  const ext = /^data:image\/jpe?g/i.test(url) ? "jpg" : /^data:image\/webp/i.test(url) ? "webp" : "png";
+  const base = String(prompt || "documind-image").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  return (base || "documind-image") + "." + ext;
+}
+function downloadHref(url) {
+  /* blob: URLs download reliably in every browser; data: URLs are converted. */
+  if (!/^data:/i.test(url)) return url;
+  try {
+    const [head, b64] = url.split(",");
+    const mime = (head.match(/data:([^;]+)/) || [])[1] || "image/png";
+    const bin = atob(b64 || "");
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([arr], { type: mime }));
+  } catch (e) { return url; }
+}
+function imageActions(url, prompt) {
+  const box = el("div", "img-actions");
+  const dl = el("a", "img-act");
+  dl.href = downloadHref(url);
+  dl.download = imageFileName(url, prompt);
+  dl.title = "Download image";
+  dl.setAttribute("aria-label", "Download image");
+  dl.appendChild(svgIcon(["M12 4v11", "m7 10 5 5 5-5", "M5 20h14"]));
+  const rp = el("button", "img-act");
+  rp.type = "button";
+  rp.title = "Reply to this image";
+  rp.setAttribute("aria-label", "Reply to this image");
+  rp.appendChild(svgIcon(["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"]));
+  rp.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); setReplyImage(url, prompt); });
+  box.appendChild(dl);
+  box.appendChild(rp);
+  return box;
+}
+function replyChipEl() {
+  let chip = document.getElementById("reply-image-chip");
+  if (chip) return chip;
+  chip = el("div", "reply-image-chip");
+  chip.id = "reply-image-chip";
+  chip.hidden = true;
+  const box = document.querySelector("#form .composer-box");
+  if (box) box.insertBefore(chip, box.firstChild);
+  return chip;
+}
+function setReplyImage(src, prompt) {
+  replyImage = { src: src, prompt: String(prompt || "").trim() };
+  const chip = replyChipEl();
+  chip.replaceChildren();
+  const thumb = document.createElement("img");
+  thumb.src = src; thumb.alt = "";
+  chip.appendChild(thumb);
+  const label = el("span", "reply-image-label", "Replying to image" + (replyImage.prompt ? ": " + replyImage.prompt : ""));
+  chip.appendChild(label);
+  const x = el("button", "reply-image-x", "×");
+  x.type = "button";
+  x.setAttribute("aria-label", "Cancel reply to image");
+  x.title = "Cancel reply";
+  x.addEventListener("click", () => clearReplyImage());
+  chip.appendChild(x);
+  chip.hidden = false;
+  q.placeholder = "Describe the change, e.g. make it more realistic";
+  q.focus();
+}
+function clearReplyImage() {
+  replyImage = null;
+  const chip = document.getElementById("reply-image-chip");
+  if (chip) { chip.hidden = true; chip.replaceChildren(); }
+  q.placeholder = "Message Documind-1B…";
+}
+function replyQuestion(text) {
+  /* Turn a reply into an image request about that image. Only the
+     prompt text is sent, never the image data. */
+  if (!replyImage) return text;
+  const subject = replyImage.prompt;
+  clearReplyImage();
+  if (!subject) return text;
+  if (/^(please\s+)?(generate|create|draw|make|paint)\s+(an?\s+)?(image|picture|photo)\b/i.test(text) && !/\b(it|this|that)\b/i.test(text)) return text;
+  return "generate an image of " + subject + ". Edit: " + text;
+}
+
 function addGallery(col, images, kind) {
   if (!images || !images.length) return;
-  const gallery = el("div", "gallery");
+  const gallery = el("div", "gallery" + (kind === "generated" ? " generated-gallery" : ""));
   gallery.setAttribute("aria-label", kind === "generated"
     ? "Generated images" : "Images with attribution");
   images.forEach(im => {
@@ -3046,16 +3228,11 @@ function addGallery(col, images, kind) {
       src.target = "_blank"; src.rel = "noopener noreferrer";
       cap.appendChild(src);
     }
-    if (kind === "generated" && fullUrl) {
-      const dl = el("a", "dl", "⬇ Download image");
-      dl.href = fullUrl;
-      dl.download = "visionmind-generated.png";
-      dl.target = "_blank"; dl.rel = "noopener noreferrer";
-      dl.title = "Download this generated image";
-      dl.setAttribute("aria-label", "Download generated image");
-      cap.appendChild(dl);
-    }
     fig.appendChild(cap);
+    if (kind === "generated" && fullUrl) {
+      fig.classList.add("gen-figure");
+      fig.appendChild(imageActions(fullUrl, im.prompt || im.title || ""));
+    }
     gallery.appendChild(fig);
   });
   col.appendChild(gallery);
@@ -3125,8 +3302,8 @@ async function exportAnswer(format, data, question, btn) {
     a.download = ex.filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    btn.textContent = "✓ Exported";
-  } catch (e) { btn.textContent = "Export failed"; }
+    flashIcon(btn, "check", "Exported");
+  } catch (e) { btn.title = "Export failed"; }
 }
 
 function postFeedback(payload) {
@@ -3336,12 +3513,9 @@ function finalizeBot(shell, data, question, sourceOverride) {
   let feedback = {};
   try { feedback = JSON.parse(localStorage.getItem(feedbackKey) || "{}"); } catch (e) {}
   const fbId = (question || "") + "|" + String(data.answer || "").slice(0, 80);
-  [["like", "👍", "Like this answer"], ["dislike", "👎", "Dislike this answer"]]
+  [["like", "thumbup", "Good answer"], ["dislike", "thumbdown", "Bad answer"]]
     .forEach(([kind, glyph, label]) => {
-      const b = el("button", "", glyph);
-      b.type = "button";
-      b.title = label;
-      b.setAttribute("aria-label", label);
+      const b = iconBtn(glyph, label);
       b.setAttribute("aria-pressed", String(feedback[fbId] === kind));
       b.addEventListener("click", () => {
         feedback[fbId] = feedback[fbId] === kind ? null : kind;
@@ -3355,25 +3529,18 @@ function finalizeBot(shell, data, question, sourceOverride) {
       iconActions.appendChild(b);
     });
   const actions = iconActions;
-  const copyBtn = el("button", "", "⧉ Copy");
-  copyBtn.type = "button";
-  copyBtn.title = "Copy this answer to the clipboard";
-  copyBtn.setAttribute("aria-label", "Copy answer");
+  const copyBtn = iconBtn("copy", "Copy answer");
   copyBtn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(data.answer_full || data.answer);
-      copyBtn.textContent = "✓ Copied";
-      setTimeout(() => { copyBtn.textContent = "⧉ Copy"; }, 1600);
-    } catch (e) { copyBtn.textContent = "Copy failed"; }
+      flashIcon(copyBtn, "check", "Copied");
+    } catch (e) { copyBtn.title = "Copy failed"; }
   });
   actions.appendChild(copyBtn);
-  const ttsBtn = el("button", "", "🔊 Listen");
-  ttsBtn.type = "button";
-  ttsBtn.title = "Read this answer aloud";
-  ttsBtn.setAttribute("aria-label", "Listen to answer");
+  const ttsBtn = iconBtn("volume", "Read answer aloud");
   ttsBtn.addEventListener("click", () => {
     if (!("speechSynthesis" in window)) {
-      ttsBtn.textContent = "No TTS"; return;
+      ttsBtn.title = "Read aloud is not supported in this browser"; ttsBtn.disabled = true; return;
     }
     speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(
@@ -3383,19 +3550,14 @@ function finalizeBot(shell, data, question, sourceOverride) {
   });
   actions.appendChild(ttsBtn);
   if (question) {
-    const regen = el("button", "", "↻ Regenerate");
-    regen.type = "button";
-    regen.title = "Ask the same question again";
-    regen.setAttribute("aria-label", "Regenerate answer");
+    const regen = iconBtn("refresh", "Regenerate answer");
     regen.addEventListener("click", () => ask(question, sourceOverride, true));
     actions.appendChild(regen);
   }
-  [["markdown", "⬇ MD"], ["pdf", "⬇ PDF"],
-   ["share_card", "⬇ Share card"]].forEach(([fmt, label]) => {
-    const b = el("button", "", label);
-    b.type = "button";
-    b.title = "Export this answer as " + fmt.replace("_", " ");
-    b.setAttribute("aria-label", "Export answer as " + fmt);
+  [["markdown", "markdown", "Download answer as Markdown"],
+   ["pdf", "pdf", "Download answer as PDF"],
+   ["share_card", "image", "Download answer as a share card image"]].forEach(([fmt, ic, label]) => {
+    const b = iconBtn(ic, label);
     b.addEventListener("click", () => exportAnswer(fmt, data, question, b));
     actions.appendChild(b);
   });
@@ -3709,9 +3871,11 @@ q.addEventListener("keydown", e => {
 });
 form.addEventListener("submit", e => {
   e.preventDefault();
-  const question = q.value.trim();
+  let question = q.value.trim();
   if (!question) return;
+  if (!asking && replyImage) question = replyQuestion(question);
   if (asking) { toast("Still answering — your text is kept, send again in a moment."); return; }
+  if (replyImage) question = replyQuestion(question);
   q.value = "";
   autoGrow();
   updateSend();

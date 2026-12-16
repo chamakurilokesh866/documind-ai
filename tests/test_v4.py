@@ -242,7 +242,10 @@ class TestAiFallbackDiagnostics(V4Base):
         self.assertIn("AI unavailable (auth)", body["llm_error"])
         features = health["features"]
         self.assertTrue(features["ai_configured"])
-        self.assertEqual(features["ai_status"], "configured")
+        # v14.3: honest health - a provider that just failed auth is
+        # reported as failing/unreachable, not merely "configured".
+        self.assertEqual(features["ai_status"], "failing")
+        self.assertIs(features["ai_reachable"], False)
         self.assertEqual(features["last_ai_error"], "auth")
         self.assertTrue(features["ai_model"])
         self.assertNotIn("secret-key-value", json.dumps(health))
@@ -287,8 +290,8 @@ class TestReferenceUi(unittest.TestCase):
         self.assertIn("Auto — everything", INDEX_HTML)
 
     def test_like_dislike_route_chip_and_shortcuts(self):
-        self.assertIn("Like this answer", INDEX_HTML)
-        self.assertIn("Dislike this answer", INDEX_HTML)
+        self.assertIn("Good answer", INDEX_HTML)
+        self.assertIn("Bad answer", INDEX_HTML)
         self.assertIn("documind_feedback", INDEX_HTML)
         self.assertIn("route-chip", INDEX_HTML)
         self.assertIn("sources_used", INDEX_HTML)
@@ -305,3 +308,18 @@ class TestReferenceUi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

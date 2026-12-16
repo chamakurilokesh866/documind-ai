@@ -1,0 +1,11 @@
+{
+ "title": "documind-distill-prompts",
+ "id": "chamakurilokesh/documind-distill-prompts",
+ "subtitle": "Prompts for Documind-1B teacher distillation (deduped vs eval/bench)",
+ "description": "User prompts taken from the Documind v3.1 SFT mix (see documind-v3-chat-data stats.md for source licences) plus synthetic language-switch prompts; deduplicated (exact + 6-gram overlap) against eval.jsonl and bench.jsonl. Includes quality.py and gen.py used by the kernel.",
+ "licenses": [
+  {
+   "name": "other"
+  }
+ ]
+}
