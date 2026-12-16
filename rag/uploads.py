@@ -467,7 +467,14 @@ def extract_upload_text(filename: str, data: bytes) -> str:
     if suffix in IMAGE_SUFFIXES:
         return ""
     if suffix == ".pdf":
-        return extract_pdf_text(data)
+        text = extract_pdf_text(data)
+        # Font-encoding failures extract as runs of '?' (garbled).
+        # Treat as no extractable text so the OCR path runs instead
+        # of indexing/reporting nonsense.
+        compact = [c for c in text if not c.isspace()]
+        if compact and sum(c in "?\ufffd" for c in compact) / len(compact) > 0.08:
+            return ""
+        return text
     if suffix == ".docx":
         return extract_docx_text(data)
     raw = data.decode("utf-8-sig")
