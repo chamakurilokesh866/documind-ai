@@ -22,6 +22,7 @@ INDIA_HTML = """<!DOCTYPE html>
 <meta name="description" content="DocuMind AI — answers with sources, in English and every Indian language.">
 <title>DocuMind AI</title>
 <link rel="stylesheet" href="/static/india.css">
+<link rel="stylesheet" href="/static/features.css">
 </head>
 <body>
 <a class="skip" href="#q">Skip to question box</a>
@@ -96,6 +97,7 @@ INDIA_HTML = """<!DOCTYPE html>
 </section>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/static/india.js" defer></script>
+<script src="/static/features.js" defer></script>
 </body>
 </html>
 """
@@ -471,6 +473,13 @@ function newId(prefix) {
   return prefix + Array.prototype.map.call(a, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
 }
 
+/* ---------------- v16 feature hooks (rag/core_features, /static/features.js) ---------------- */
+function hook(name) {
+  var h = window.DocuMindHooks;
+  if (!h || typeof h[name] !== "function") return undefined;
+  try { return h[name].apply(null, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; }
+}
+
 /* ---------------- state ---------------- */
 var state = {
   health: null, user: null, asking: false, controller: null, uploads: [],
@@ -764,6 +773,7 @@ function saveChats() {
   state.chats = state.chats.slice(0, 40);
   LS.set("dmi_chats", state.chats);
   renderChatList();
+  hook("chatsSaved", state.chats);
 }
 function currentChat() {
   for (var i = 0; i < state.chats.length; i++) if (state.chats[i].id === state.currentId) return state.chats[i];
@@ -803,9 +813,9 @@ function renderChatList() {
       if (!confirm("Delete this chat from this browser?")) return;
       state.chats = state.chats.filter(function (x) { return x.id !== c.id; });
       if (state.currentId === c.id) newChat();
-      saveChats();
+      saveChats(); hook("chatDeleted", c.id);
     });
-    li.appendChild(b); li.appendChild(d); ul.appendChild(li);
+    li.appendChild(b); li.appendChild(d); hook("chatItem", li, c); ul.appendChild(li);
   });
 }
 $("chat-search").addEventListener("input", renderChatList);
@@ -1130,6 +1140,7 @@ function openSources(data, text, highlight) {
 /* ---------------- speech ---------------- */
 var speaking = null;
 function stopSpeaking() {
+  hook("stopAudio");
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   if (speaking) { setIcon(speaking, "volume"); speaking.setAttribute("aria-pressed", "false"); speaking = null; }
 }
@@ -1149,6 +1160,7 @@ function toggleSpeak(btn, text, lang) {
   var u = new SpeechSynthesisUtterance(text.slice(0, 6000));
   var info = langInfo(code); u.lang = (info && info.tts) || code;
   var v = pickVoice(code);
+  if (!v && code !== "en" && hook("speakFallback", btn, text, code, stopSpeaking)) { speaking = btn; setIcon(btn, "stop"); btn.setAttribute("aria-pressed", "true"); return; }
   if (v) u.voice = v; else if (code !== "en") toast("No " + (info ? info.name : code) + " voice installed on this device — your browser will use its default voice.");
   u.rate = state.settings.rate || 1;
   u.onend = u.onerror = function () { if (speaking === btn) stopSpeaking(); };
@@ -1270,6 +1282,7 @@ function ask(question, opts) {
       chat.turns.push({ role: "assistant", content: finalData.answer || "", question: question, relabel: opts.relabel || "", data: slimData(finalData) });
       chat.turns = chat.turns.slice(-60); chat.updated = Date.now();
       saveChats(); setAsking(false); state.controller = null;
+      hook("answerDone", finalData, card, question);
       if (window.matchMedia && !matchMedia("(max-width: 900px)").matches) $("q").focus();
     });
 }
@@ -1280,7 +1293,7 @@ q.addEventListener("input", function () { autoGrow(); updateSend(); });
 q.addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit ? $("composer").requestSubmit() : submit(); }
 });
-function submit() { var v = q.value.trim(); if (!v || state.asking) return; q.value = ""; autoGrow(); updateSend(); ask(v); }
+function submit() { var v = q.value.trim(); if (!v || state.asking) return; q.value = ""; autoGrow(); updateSend(); if (!hook("beforeAsk", v)) ask(v); }
 $("composer").addEventListener("submit", function (e) { e.preventDefault(); submit(); });
 
 /* ---------------- starters & greeting ---------------- */
@@ -1364,6 +1377,7 @@ $("agent").addEventListener("change", fitMode); fitMode();
 $("share-btn").addEventListener("click", function () {
   var c = currentChat();
   if (!c || !c.turns.length) { toast("Nothing to share yet — ask something first"); return; }
+  if (hook("shareChat", c)) return;
   var body = c.turns.map(function (t) { return (t.role === "user" ? "You: " : "DocuMind AI: ") + plainText(t.content); }).join("\\n\\n") + "\\n\\n— DocuMind AI";
   if (navigator.share) navigator.share({ title: c.title || "DocuMind AI chat", text: body }).catch(function () { /* cancelled */ });
   else copyText(body).then(function () { toast("Chat copied — paste it anywhere to share"); });
@@ -1407,8 +1421,18 @@ function loadScript(src) {
   return scriptCache[src];
 }
 function ocr(image, report) {
+  // v16: server OCR (HF vision model / OCR.space) first when configured,
+  // then tesseract.js in the browser with the matching Indic language.
+  var server = hook("serverOcr", image, report);
+  return (server && server.then ? server : Promise.resolve(null)).then(function (t) {
+    if (typeof t === "string" && t.trim()) return t.trim();
+    return browserOcr(image, report);
+  });
+}
+function browserOcr(image, report) {
+  var langs = hook("ocrLangs") || "eng+hin";
   return loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js").then(function () {
-    return window.Tesseract.createWorker("eng+hin", 1, { logger: function (m) { if (m.status === "recognizing text") report("Reading text… " + Math.round(m.progress * 100) + "%"); } });
+    return window.Tesseract.createWorker(langs, 1, { logger: function (m) { if (m.status === "recognizing text") report("Reading text… " + Math.round(m.progress * 100) + "%"); } });
   }).then(function (worker) {
     return worker.recognize(image).then(function (r) { return worker.terminate().then(function () { return (r.data.text || "").trim(); }); });
   });
@@ -1683,6 +1707,16 @@ function settingsPanel() {
   var p = el("p", "muted"); p.style.marginTop = "14px"; p.appendChild(document.createTextNode("Keyboard: Enter sends, Shift+Enter adds a line, Esc closes panels. Prefer the old layout? "));
   var a = el("a", "", "Open classic view"); a.href = "/classic"; p.appendChild(a); body.appendChild(p);
 }
+
+/* ---------------- v16 public surface for /static/features.js ---------------- */
+window.DocuMind = {
+  state: state, api: api, ask: ask, toast: toast, el: el, icon: icon, setIcon: setIcon,
+  sessionId: function () { return sessionId; }, saveChats: saveChats, renderChatList: renderChatList,
+  currentChat: currentChat, openChat: openChat, newChat: newChat, openSheet: openSheet, closeSheet: closeSheet,
+  field: field, refreshUploads: refreshUploads, langs: function () { return LANGS; }, langInfo: langInfo,
+  detectLang: detectLang, renderMD: renderMD, plainText: plainText, copyText: copyText, download: download,
+  closeRail: closeRail, stopSpeaking: stopSpeaking
+};
 
 /* ---------------- boot ---------------- */
 renderLangUI(); renderStarters(); renderChatList(); updateSend();
