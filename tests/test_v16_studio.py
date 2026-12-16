@@ -495,5 +495,13 @@ class ServiceAndHttpTests(unittest.TestCase):
         self.assertNotIn("\n", cd)
 
 
+
+class InjectTests(unittest.TestCase):
+    def test_injected_script_tag_is_closed(self):
+        from rag.studio import webhooks
+        page = webhooks.inject('<html><head></head><body><script src="/static/india.js" defer><\/script></body></html>')
+        self.assertIn('<script src="/static/studio.js" defer><\/script>', page)
+        self.assertNotIn('<' + chr(92) + '/script>', page)
+
 if __name__ == "__main__":
     unittest.main()
