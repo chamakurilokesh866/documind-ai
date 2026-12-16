@@ -103,7 +103,7 @@ class DeepSeekProviderTests(unittest.TestCase):
     def test_health_discloses_deepseek(self):
         with mock.patch.dict(os.environ, {**CLEAN, "HF_TOKEN": "x"}):
             health = RagWebApp.from_directories("data/corpus", "data/datasets").health()
-        self.assertEqual(health["version"], "v14.2")
+        self.assertEqual(health["version"], "v14.3")
         features = health["features"]
         self.assertTrue(features["deepseek_configured"])
         self.assertTrue(features["deepseek_third_party"])

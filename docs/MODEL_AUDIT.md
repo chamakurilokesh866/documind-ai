@@ -31,7 +31,7 @@ route at €0 (see `training/README.md`).
 | Progress | Started 2026-12-15 17:31 CET; still running at 20:53 CET check, output 0 B, step/loss not flushed to Kaggle log view; ETA ~22:15 CET, auto-check 22:30 CET |
 | Checkpoints | None downloaded yet; expected merged `documind-1b/` + tokenizer + epoch checkpoints in Kaggle output |
 | Evaluation | Not yet run for v1; v2 notebook has a 12-prompt scored benchmark. No frontier claims without independent benchmarks |
-| In app today | Retrieval + calibration artefact `data/model/documind-1b.json` + server AI provider. The neural checkpoint is **not** hosted in the app yet |
+| In app today | Hosted: [`LokeshUE/documind-1b`](https://huggingface.co/LokeshUE/documind-1b) served by the Space [`LokeshUE/documind-1b-api`](https://huggingface.co/spaces/LokeshUE/documind-1b-api) (ZeroGPU) at `https://lokeshue-documind-1b-api.hf.space/v1`, wired via `DOCUMIND_*`; plus retrieval + calibration artefact `data/model/documind-1b.json` |
 
 Prepared next versions (do not overwrite v1 artefacts):
 
@@ -112,3 +112,28 @@ research engines follow the same rule (`IMAGE_*`, `PERPLEXITY_*`).
 3. Run v2, compare on the held-out benchmark before promoting.
 4. Host VisionMind LoRA; swap `IMAGE_BASE_URL`.
 5. Rotate/set `IMAGE_API_KEY`, `DECIDER_API_KEY`; activate Supabase.
+
+## Update 2026-12-16 (v14.3): hosted model and reliability
+
+- **Status:** Documind-1B v1 finished training on Kaggle (T4 x2, ~4h, 28,150
+  examples, final loss 0.9998) and is public on Hugging Face as
+  `LokeshUE/documind-1b` (Qwen2.5-1.5B-Instruct QLoRA, merged, stored as 4-bit
+  bitsandbytes safetensors). It is served by the Gradio/FastAPI Space
+  `LokeshUE/documind-1b-api` on ZeroGPU with an OpenAI-compatible
+  `POST /v1/chat/completions`.
+- **Root cause of production AI failures:** ZeroGPU gives anonymous callers a
+  tiny GPU quota; the Space then answers HTTP 500 `ZeroGPUQuotaExceeded`. The
+  app only used the first configured provider, so every answer fell back to
+  extractive text.
+- **Fixes in the app:** fallback chain across all configured providers,
+  quota detection + circuit breaker, longer own-model timeout, HF token auth
+  (`DOCUMIND_API_KEY` / `HF_TOKEN`), honest health states.
+- **Still recommended:** authenticate with a Hugging Face token (PRO accounts
+  get far more ZeroGPU quota), or move the Space to dedicated GPU hardware /
+  GGUF + Ollama for a production API. In the Space, mount Gradio under
+  `/ui` so its `/health` and `/v1/models` routes return JSON instead of the
+  Gradio page.
+- **Quality notes from live tests:** short grounded English answers are good;
+  free-form German is fluent but often wrong; Hindi/Telugu output was garbled
+  (v1 had no Indic training data; see the v3 Indian-languages plan).
+
