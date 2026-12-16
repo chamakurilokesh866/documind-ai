@@ -651,7 +651,10 @@ def script_instruction(code: str) -> str:
     script = SCRIPT_BY_CODE.get(code, name)
     return (f"Write ONLY in {name} using {script} script. "
             f"Never use Devanagari/Hindi script unless {name} uses it. "
-            f"Example: Lokesh = {transliterate_name('lokesh', code) or 'Lokesh'}.")
+            f"Example: Lokesh = {transliterate_name('lokesh', code) or 'Lokesh'}. "
+            f"Do not mix in English sentences or English headings; keep "
+            f"English only for unavoidable technical terms, names, numbers "
+            f"and code.")
 
 # --- v14.1 natural self-correction apologies (all languages) ---
 # Friendly, human opening used whenever the app catches its own

@@ -399,6 +399,23 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
 .reply-image-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto}
 .reply-image-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 .reply-image-x{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
+
+/* v17 */
+.attach-list[hidden]{display:none}
+.attach-list .pill.busy{opacity:.7}
+.pill-x{display:inline-grid;place-items:center;border:0;background:transparent;color:inherit;padding:0;margin-left:2px;width:18px;height:18px;border-radius:50%;cursor:pointer}
+.pill-x:hover{background:var(--line)}
+.pill-x svg{width:12px;height:12px}
+.user-files{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;justify-content:flex-end}
+.img-ph{margin:8px 0;max-width:420px}
+.img-ph-frame{aspect-ratio:1/1;border-radius:14px;display:grid;place-items:center;color:var(--muted);background:var(--surface);border:1px solid var(--line);animation:imgph 1.6s ease-in-out infinite}
+.img-ph-frame svg{width:40px;height:40px;opacity:.55}
+.img-ph-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:10px}
+.img-ph-bar i{display:block;height:100%;width:0;background:var(--accent,#2563eb);transition:width .2s linear}
+.img-ph-label{font-size:.82rem;color:var(--ink2);margin-top:6px;font-variant-numeric:tabular-nums}
+@keyframes imgph{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.img-ph-frame{animation:none}}
+.short.full{font-size:1rem}
 """
 
 INDIA_JS = """/* DocuMind AI - India-first interface (v15 "Bharat").
@@ -513,7 +530,7 @@ function hook(name) {
 var state = {
   health: null, user: null, asking: false, controller: null, uploads: [],
   chats: LS.get("dmi_chats", []), currentId: null,
-  replyLang: LS.get("dmi_reply_lang", "auto"),
+  replyLang: LS.get("dmi_reply_lang", "auto"), pending: [],
   settings: Object.assign({ images: false, privacy: false, topk: 5, rate: 1 }, LS.get("dmi_settings", {}))
 };
 if (!Array.isArray(state.chats)) state.chats = [];
@@ -1193,7 +1210,7 @@ function addGallery(card, images, generated) {
     var ref = typeof im.url === "string" && im.url.indexOf("idb:") === 0 ? im.url.slice(4) : null;
     var src = ref ? "" : imageSrc(im);
     if (!ref && !src) return;
-    var fig = el("figure"); var img = el("img"); img.loading = "lazy";
+    var fig = el("figure"); var img = el("img"); img.loading = generated ? "eager" : "lazy";
     img.alt = im.title || im.prompt || (generated ? "Generated image" : "Related image");
     img.addEventListener("error", function () { if (fig.parentNode) fig.parentNode.removeChild(fig); });
     fig.appendChild(img);
@@ -1235,6 +1252,35 @@ function showGenerated(fig, img, src, im) {
 function missingImage(fig) {
   while (fig.firstChild) fig.removeChild(fig.firstChild);
   fig.appendChild(el("div", "img-missing", "This generated image is no longer saved in this browser."));
+}
+/* v17: image placeholder card with a progress bar. Progress is
+   simulated towards 95% from the expected provider time (server
+   progress events can push it further) and jumps to 100% when the
+   image arrives; finalize() then shows the image automatically. */
+var IMAGE_ASK_RE = /\\b(generate|create|draw|make|paint|design|render)\\b[^.?!]{0,40}\\b(image|picture|photo|drawing|painting|poster|logo|illustration|wallpaper)\\b/i;
+function startImagePlaceholder(card) {
+  if (card._ph) return card._ph;
+  var s = card.querySelector(".status"); if (s) s.hidden = true;
+  var box = el("div", "img-ph"); box.setAttribute("role", "progressbar"); box.setAttribute("aria-label", "Generating image");
+  box.setAttribute("aria-valuemin", "0"); box.setAttribute("aria-valuemax", "100");
+  var frame = el("div", "img-ph-frame"); frame.appendChild(svgIcon(["M3 5h18v14H3z", "M8.5 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3", "M21 15l-5-5L5 19"]));
+  var bar = el("div", "img-ph-bar"), fill = el("i"); bar.appendChild(fill);
+  var label = el("div", "img-ph-label", "");
+  box.appendChild(frame); box.appendChild(bar); box.appendChild(label); card.appendChild(box);
+  var pct = 0, t0 = Date.now(), expected = 15000;
+  function set(v) {
+    pct = Math.max(pct, Math.min(100, v)); fill.style.width = pct.toFixed(1) + "%";
+    box.setAttribute("aria-valuenow", String(Math.round(pct)));
+    label.textContent = (pct >= 100 ? "Done · " : "Creating your image… ") + Math.round(pct) + "%";
+  }
+  var timer = setInterval(function () { set(95 * (1 - Math.exp(-(Date.now() - t0) / (expected / 2.5)))); }, 200);
+  card._ph = {
+    bump: function (p) { if (typeof p === "number" && p < 100) set(Math.min(95, p)); },
+    finish: function () { clearInterval(timer); set(100); },
+    cancel: function () { clearInterval(timer); if (box.parentNode) box.parentNode.removeChild(box); if (s) s.hidden = false; card._ph = null; }
+  };
+  set(2); scrollBottom();
+  return card._ph;
 }
 function setStatus(card, text) { var s = card.querySelector(".status-text"); if (s) s.textContent = text; }
 
@@ -1301,15 +1347,8 @@ function finalize(card, data, question, restoring) {
     card.appendChild(el("p", "lang-note", "This reply couldn't be written in " + rq.native + " (" + rq.name + ") — that needs the server AI, so it's shown as found in the sources."));
   }
 
-  var parts = splitAnswer(text);
-  var shortBox = el("div", "short md"); renderMD(shortBox, parts.short || "(empty answer)", ctx); card.appendChild(shortBox);
-  if (parts.rest) {
-    var det = el("details", "more");
-    var sum = el("summary", "", parts.rest.indexOf(FENCE) >= 0 ? "Show code & details" : "Read the full answer");
-    det.appendChild(sum);
-    var restBox = el("div", "md"); renderMD(restBox, parts.rest, ctx); det.appendChild(restBox);
-    card.appendChild(det);
-  }
+  /* v17: the full answer always stays expanded (no fold or "show more"). */
+  var shortBox = el("div", "short md full"); renderMD(shortBox, text.trim() || "(empty answer)", ctx); card.appendChild(shortBox);
   addGallery(card, data.generated_images, true);
   addGallery(card, data.images, false);
 
@@ -1540,7 +1579,7 @@ function setAsking(on) {
   $("thread").setAttribute("aria-busy", String(on));
   $("stop-btn").hidden = !on; $("composer").classList.toggle("busy", on); updateSend();
 }
-function updateSend() { $("send-btn").disabled = state.asking || !$("q").value.trim(); }
+function updateSend() { $("send-btn").disabled = state.asking || (!$("q").value.trim() && !state.pending.length); }
 function parseSSE(buffer, onEvent) {
   var idx;
   while ((idx = buffer.indexOf("\\n\\n")) >= 0) {
@@ -1561,7 +1600,14 @@ function ask(question, opts) {
   stopSpeaking();
   var chat = ensureChat(question);
   $("welcome").hidden = true;
-  if (!opts.hideUser && !opts.regenerate) addUser(question);
+  if (!opts.hideUser && !opts.regenerate) {
+    addUser(question);
+    if (opts.attachments && opts.attachments.length) {
+      var ub = $("thread").lastElementChild, ar = el("div", "user-files");
+      opts.attachments.forEach(function (n) { ar.appendChild(el("span", "pill", "📄 " + n)); });
+      if (ub) ub.appendChild(ar);
+    }
+  }
   var card = addAnswerShell(opts.relabel);
   scrollBottom(); setAsking(true);
   var replyLang = opts.replyLang || state.replyLang || "auto";
@@ -1578,9 +1624,15 @@ function ask(question, opts) {
   state.controller = ("AbortController" in window) ? new AbortController() : null;
   var signal = state.controller ? state.controller.signal : undefined;
   var live = null;
+  if (($("agent").value === "visionmind-1b" && !/^(in|answer in|reply in)\\s+\\w+$/i.test(question)) || IMAGE_ASK_RE.test(question)) startImagePlaceholder(card);
   function onEvent(ev, data) {
-    if (ev === "progress") setStatus(card, data.label || "Working…");
-    else if (ev === "meta") { if (data.active_agent) setStatus(card, data.active_agent + " is answering…"); }
+    if (ev === "progress") { if (card._ph) card._ph.bump(data.percent); else setStatus(card, data.label || "Working…"); }
+    else if (ev === "meta") {
+      if (data.intent === "image_generate") startImagePlaceholder(card);
+      else if (card._ph) card._ph.cancel();
+      if (data.active_agent && !card._ph) setStatus(card, data.active_agent + " is answering…");
+    }
+    else if (ev === "delta" && card._ph) { streamed += data.text || ""; }
     else if (ev === "delta") {
       streamed += data.text || "";
       if (!live) { var s = card.querySelector(".status"); if (s) s.remove(); live = el("div", "short md"); card.appendChild(live); }
@@ -1615,6 +1667,7 @@ function ask(question, opts) {
         .catch(function (e2) { finalData = { answer: e2.status ? e2.message : "Couldn't reach the DocuMind server. Check your connection and try again.", mode: "error", abstained: true, citations: [] }; });
     })
     .then(function () {
+      function rest() {
       finalize(card, finalData, question);
       if (finalData && finalData.chat_id) chat.serverId = finalData.chat_id;
       chat.turns.push({ role: "user", content: question, hidden: !!(opts.hideUser || opts.regenerate) });
@@ -1623,6 +1676,8 @@ function ask(question, opts) {
       saveChats(); setAsking(false); state.controller = null;
       hook("answerDone", finalData, card, question);
       if (window.matchMedia && !matchMedia("(max-width: 900px)").matches) $("q").focus();
+      }
+      if (card._ph) { card._ph.finish(); setTimeout(rest, 320); } else rest();
     });
 }
 $("stop-btn").addEventListener("click", function () { if (state.controller) state.controller.abort(); });
@@ -1632,7 +1687,26 @@ q.addEventListener("input", function () { autoGrow(); updateSend(); });
 q.addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit ? $("composer").requestSubmit() : submit(); }
 });
-function submit() { var v = q.value.trim(); if (!v || state.asking) return; if (replyImage) v = replyQuestion(v); q.value = ""; autoGrow(); updateSend(); if (!hook("beforeAsk", v)) ask(v); }
+var DOC_PROMPT = { en: "Summarize this document", hi: "इस दस्तावेज़ का सारांश दीजिए", te: "ఈ పత్రాన్ని సంక్షిప్తంగా వివరించండి", ta: "இந்த ஆவணத்தைச் சுருக்கமாகக் கூறுங்கள்", kn: "ಈ ದಾಖಲೆಯ ಸಾರಾಂಶ ನೀಡಿ", ml: "ഈ രേഖയുടെ സംഗ്രഹം നൽകൂ", mr: "या दस्तऐवजाचा सारांश द्या", bn: "এই নথির সারাংশ দিন", gu: "આ દસ્તાવેજનો સાર આપો", pa: "ਇਸ ਦਸਤਾਵੇਜ਼ ਦਾ ਸਾਰ ਦਿਓ" };
+function submit() {
+  if (state.asking) return;
+  if (!q.value.trim() && !state.pending.length) return;
+  function go() {
+    var v = q.value.trim(), opts = {};
+    var ready = state.pending.filter(function (f) { return f.source; });
+    if (ready.length) {
+      if (!v) v = DOC_PROMPT[state.replyLang] || DOC_PROMPT.en;
+      if (ready.length === 1) opts.source = ready[0].source;
+      opts.attachments = ready.map(function (f) { return f.name; });
+    }
+    state.pending = []; renderAttachList();
+    if (!v) { updateSend(); return; }
+    if (replyImage) v = replyQuestion(v);
+    q.value = ""; autoGrow(); updateSend();
+    if (!hook("beforeAsk", v)) ask(v, opts);
+  }
+  if (state.pending.some(function (f) { return f.busy; })) { toast("Finishing the upload…"); uploadWait.then(go); } else go();
+}
 $("composer").addEventListener("submit", function (e) { e.preventDefault(); submit(); });
 
 /* ---------------- starters & greeting ---------------- */
@@ -1745,12 +1819,19 @@ function refreshUploads() {
     state.uploads = Array.isArray(d.uploads) ? d.uploads : []; renderAttachList();
   }).catch(function () { /* offline */ });
 }
+/* v17: chips show only files attached since the last send; sending
+   includes them in the question and clears the chips. */
+var uploadWait = Promise.resolve();
 function renderAttachList() {
   var box = $("attach-list"); while (box.firstChild) box.removeChild(box.firstChild);
-  state.uploads.slice(0, 4).forEach(function (u) {
-    var p = el("span", "pill"); p.appendChild(el("span", "", "📄 " + (u.source || u.title)));
-    box.appendChild(p);
+  state.pending.forEach(function (f) {
+    var p = el("span", "pill" + (f.busy ? " busy" : "")); p.appendChild(el("span", "", "📄 " + f.name + (f.busy ? " …" : "")));
+    var x = el("button", "pill-x"); x.type = "button"; x.setAttribute("aria-label", "Remove " + f.name); x.title = "Remove";
+    x.appendChild(svgIcon(["M18 6 6 18", "M6 6l12 12"]));
+    x.addEventListener("click", function () { var i = state.pending.indexOf(f); if (i >= 0) state.pending.splice(i, 1); renderAttachList(); updateSend(); });
+    p.appendChild(x); box.appendChild(p);
   });
+  box.hidden = !state.pending.length;
 }
 function readAsText(file) { return file.text ? file.text() : new Promise(function (ok, bad) { var r = new FileReader(); r.onload = function () { ok(String(r.result)); }; r.onerror = bad; r.readAsText(file); }); }
 function readAsB64(file) { return new Promise(function (ok, bad) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(",", 2)[1] || ""); }; r.onerror = function () { bad(new Error("Could not read that file.")); }; r.readAsDataURL(file); }); }
@@ -1801,6 +1882,8 @@ function uploadFile(file, report) {
   var textName = name.replace(/\\.[^.]+$/, "") + ".txt";
   var post = function (body) { return api("/api/upload", { method: "POST", body: Object.assign({ session_id: sessionId }, body) }); };
   report("Uploading " + name + "…");
+  var entry = { name: name, busy: true, source: "" };
+  state.pending.push(entry); renderAttachList(); updateSend();
   var p;
   if (isText) p = readAsText(file).then(function (t) { return post({ filename: name, text: t }); });
   else if (isImg) p = ocr(file, report).then(function (t) { if (!t) throw new Error("No readable text found in that image."); return post({ filename: textName, text: t }); });
@@ -1808,12 +1891,18 @@ function uploadFile(file, report) {
     if (d && d.needs_ocr && /\\.pdf$/i.test(name)) { report("Scanned PDF — reading it in your browser…"); return ocrPdf(file, report).then(function (t) { if (!t) throw new Error("No readable text found in that PDF."); return post({ filename: textName, text: t }); }); }
     return d;
   });
-  return p.then(function (d) {
+  var done = p.then(function (d) {
     if (d && d.ok === false) throw new Error(d.message || "Upload failed.");
+    entry.busy = false; entry.source = (d && ((d.document && d.document.source) || d.source || d.filename)) || name; renderAttachList(); updateSend();
     report("✓ " + ((d && d.message) || ("Indexed " + name)));
     toast("✓ " + name + " ready — ask about it");
     return refreshUploads();
-  }).catch(function (e) { report("✕ " + (e.message || "Upload failed.")); toast(e.message || "Upload failed."); });
+  }).catch(function (e) {
+    var i = state.pending.indexOf(entry); if (i >= 0) state.pending.splice(i, 1); renderAttachList(); updateSend();
+    report("✕ " + (e.message || "Upload failed.")); toast(e.message || "Upload failed.");
+  });
+  uploadWait = Promise.all([uploadWait, done]).then(function () {}, function () {});
+  return done;
 }
 $("attach-btn").addEventListener("click", function () { $("file-input").click(); });
 $("file-input").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; uploadFile(f); });

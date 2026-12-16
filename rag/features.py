@@ -455,7 +455,9 @@ def smart_suggestions(question: str, answer: str = "", *,
         # Localised starter follow-ups in the reply language; the
         # web layer may replace these with AI-improvised ones.
         from .languages import suggestions_for
-        return suggestions_for(language)[:4]
+        from .v17 import localized_suggestions
+        return (localized_suggestions(question, answer, language)
+                or suggestions_for(language)[:4])
     if intent == "coding" or active_agent == "CodeMind-1B":
         out = ([
             "Füge Tests für diesen Code hinzu",
