@@ -1846,6 +1846,9 @@ def _ai_chat_answer(
                     question + "\n\n" + script_instruction(route.language),
                     history, prompt_intent, context,
                     language=route.language))
+            if route.intent != "coding":
+                from .v17 import enforce_language
+                text = enforce_language(config, text, route.language)
             if route.intent == "research" and \
                     looks_like_research_abstention(text):
                 # v10.4: no-evidence is not a reason to abstain on

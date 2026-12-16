@@ -122,6 +122,10 @@ from .imagegen import (
     image_status,
 )
 from .imageprompt import english_image_prompt
+from .v17 import (
+    enforce_language, history_language, is_language_directive,
+    strip_language_directives,
+)
 from .features import (
     cv_job_match,
     document_xray,
@@ -138,6 +142,8 @@ from .features import (
 from .languages import (
     INDIAN_LANGUAGE_CODES,
     LANGUAGE_CODES,
+    detect_language,
+    mentioned_language,
     public_languages,
     resolve_reply_language,
 )
@@ -1385,6 +1391,23 @@ class RagWebApp:
         # still wins; otherwise the router's topic sources are
         # searched first, with a full-corpus retry in ask/stream
         # when the routed subset is not confident.
+        # v17: a bare language switch ("In English", "telugu lo
+        # cheppu") re-answers the previous request in that language
+        # instead of being a new question or an image prompt.
+        if clean_history and is_language_directive(question):
+            from .languages import language_name as _lang_name
+            from .router import image_generation_prompt as _img_prompt
+            prev_q = ""
+            for turn in reversed(clean_history):
+                content = str(turn.get("content") or "").strip()
+                if turn.get("role") == "user" and content and \
+                        not is_language_directive(content):
+                    prev_q = content
+                    break
+            switch_code = mentioned_language(question)
+            if prev_q and switch_code and _img_prompt(prev_q) is None:
+                question = (f"{prev_q}\n\nAnswer in "
+                            f"{_lang_name(switch_code)}.")
         route = classify(
             question, has_uploads=bool(uploads),
             has_history=bool(clean_history),
@@ -1413,6 +1436,14 @@ class RagWebApp:
         # detection, else English.
         route.language = resolve_reply_language(
             question, reply_language)
+        # v17: a language switch ("answer in Hindi", "telugu lo
+        # cheppu") persists for the following turns of the chat.
+        if (not reply_language or reply_language == "auto") \
+                and clean_history and not mentioned_language(question):
+            switched = history_language(clean_history)
+            typed = detect_language(question)
+            if switched and (not typed or typed == "en"):
+                route.language = switched
         # v14: corrections outrank every other intent/agent.  They
         # re-answer the original request; never research/image/
         # memory-recall the correction words themselves.
@@ -1428,7 +1459,8 @@ class RagWebApp:
         # description ("the Taj Mahal at sunrise") is an image prompt;
         # questions/coding/chat redirect to the other agents.
         visionmind_redirect = False
-        if model_id == VISIONMIND_ID and route.intent != "image_generate":
+        if model_id == VISIONMIND_ID and route.intent != "image_generate" \
+                and not is_language_directive(question):
             lowered_q = question.strip().lower()
             question_like = (
                 lowered_q.endswith("?")
@@ -1523,7 +1555,8 @@ class RagWebApp:
         # "Decision confidence" percentage — never slugs/probabilities.
         decision = local_routing_decision(route.intent)
         decision_source = "local-router"
-        if model_id == "auto" and decider_enabled():
+        if model_id == "auto" and decider_enabled() and route.intent in (
+                "document", "follow_up", "cv", "conversation", "creative"):
             try:
                 result = decide(
                     f"User message: {question[:2000]}\n"
@@ -1556,6 +1589,10 @@ class RagWebApp:
                         }
                         if choice in intent_by_choice:
                             route.intent = intent_by_choice[choice]
+                            if choice == "visionmind-1b" and \
+                                    is_language_directive(question):
+                                choice = "documind-1b"
+                                route.intent = "conversation"
                             if choice == "visionmind-1b":
                                 route.image_prompt = question
                                 route.image_query = question
@@ -2452,6 +2489,13 @@ class RagWebApp:
         """
         route = prep["route"]
         prompt = route.image_prompt or prep["question"]
+        # v17: a language request ("in English", "తెలుగులో") is never
+        # the picture subject.
+        stripped = strip_language_directives(prompt)
+        if not stripped and prep.get("history"):
+            from .router import _previous_image_subject
+            stripped = _previous_image_subject(prep["history"]) or ""
+        prompt = stripped
         display_prompt = prompt
         prep["generated_images"] = []
         if prep["agent_mode"] == CODEMIND_ID:
@@ -2467,6 +2511,7 @@ class RagWebApp:
         # v14.4: image models misread Indian-language prompts, so
         # translate them to English first (glossary, then server AI).
         model_prompt, prompt_method = english_image_prompt(prompt)
+        model_prompt = strip_language_directives(model_prompt) or prompt
         if not model_prompt.strip() or model_prompt.strip().lower() in (
                 "generate an image", "generate image", "image"):
             return Answer(
@@ -2950,6 +2995,9 @@ class RagWebApp:
                     ai_error = exc.category
                     ai_error_detail = exc.detail
                     streamed = ""
+            if streamed.strip() and route.intent != "coding":
+                streamed = enforce_language(
+                    config, streamed, prep.get("reply_language") or "en")
             if streamed.strip():
                 answer = Answer(
                     question=prep["question"], text=streamed.strip(),
@@ -3037,6 +3085,9 @@ class RagWebApp:
                         ai_error = exc.category
                         ai_error_detail = exc.detail
                     if streamed.strip():
+                        streamed = enforce_language(
+                            config, streamed,
+                            prep.get("reply_language") or "en")
                         answer = Answer(
                             question=prep["question"], text=streamed.strip(),
                             confidence=confidence, abstained=False,
@@ -3098,6 +3149,8 @@ class RagWebApp:
                         ai_error_detail = exc.detail
                         streamed = ""
                 if streamed.strip():
+                    streamed = enforce_language(
+                        config, streamed, prep.get("reply_language") or "en")
                     citations = [
                         Citation(
                             i, r.chunk.source, r.chunk.heading,
