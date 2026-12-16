@@ -465,6 +465,12 @@ _CV_PHRASES = (
 # v11: only these explicit own-document references may ask for an
 # upload.  Generic career/CV advice ("improve my CV", "how do I
 # write a resume?", "match my skills to a job") answers directly.
+_OWN_UPLOAD_HINTS = (
+    "my cv", "my resume", "my résumé", "my lebenslauf", "my file",
+    "my pdf", "mein lebenslauf", "meinen lebenslauf", "summarise",
+    "summarize", "summary", "zusammenfass",
+)
+
 _OWN_DOCUMENT_PHRASES = (
     "summarise my cv", "summarize my cv", "summarise my resume",
     "summarize my resume", "summarise my document",
@@ -660,6 +666,7 @@ class Route:
     document_only: bool = False
     use_uploads: bool = False
     needs_upload: bool = False
+    uploads_only: bool = False
     # v14: general | document | hybrid knowledge routing, and the
     # separated language/script/task analysis.
     knowledge_mode: str = "hybrid"
@@ -953,7 +960,17 @@ def _classify_impl(
                            for p in _OWN_DOCUMENT_PHRASES)
         route.needs_upload = not has_uploads and own_document
         route.document_only = route.document_only or own_document
-        if has_uploads:
+        # v14.3: with an upload, "my CV / my resume / this document"
+        # means THE UPLOAD only - built-in CV-advice docs must not
+        # outrank it ("summarise my CV" returned generic Lebenslauf
+        # tips instead of summarising the uploaded file).
+        own_upload = own_document or any(
+            p in lowered for p in _OWN_UPLOAD_HINTS)
+        route.uploads_only = bool(has_uploads and own_upload)
+        if route.uploads_only:
+            route.sources = ["__uploads__"]
+            route.source_labels = ["Your uploaded documents"]
+        elif has_uploads:
             route.sources = ["__uploads__"] + [
                 s for s in route.sources if s != "__uploads__"
             ]
