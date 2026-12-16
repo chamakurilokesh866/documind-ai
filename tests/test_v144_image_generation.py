@@ -88,9 +88,12 @@ class TestFallbackChain(Base):
 
         with mock.patch("rag.imagegen.urllib.request.urlopen", fake):
             result = generate_image("a tiger in a forest")
-        self.assertEqual(len(seen), 1)
-        self.assertTrue(seen[0].startswith(
-            "https://image.pollinations.ai/prompt/a%20tiger%20in%20a%20forest"))
+        # v14.5: Nebula (keyless, no watermark) is tried before
+        # Pollinations; the mock answers it with an image, not a job.
+        self.assertIn("nebula", seen[0])
+        poll = [u for u in seen if u.startswith(
+            "https://image.pollinations.ai/prompt/a%20tiger%20in%20a%20forest")]
+        self.assertEqual(len(poll), 1)
         self.assertEqual(result["provider"], "pollinations")
         self.assertTrue(result["url"].startswith("data:image/png;base64,"))
         self.assertTrue(result["fallback_used"])
@@ -138,7 +141,7 @@ class TestFallbackChain(Base):
 
     def test_non_hf_documind_key_not_sent_to_hf(self):
         os.environ["DOCUMIND_API_KEY"] = "nvapi-not-hf"
-        self.assertEqual(imagegen.available_fallbacks(), ["pollinations"])
+        self.assertEqual(imagegen.available_fallbacks(), ["nebula", "pollinations"])
 
     def test_all_fail_raises_and_rejects_json_or_black(self):
         def fake(request, timeout=None):
