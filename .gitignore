@@ -10,3 +10,7 @@ build/
 
 # v16 share-link fallback store
 data/documind_features.db
+# v15.1 learning data (PII-scrubbed, still never committed)
+data/learning/
+data/feedback.jsonl
+data/documind.db

@@ -379,6 +379,13 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
   .starter{font-size:.86rem}
 }
 @media print{.rail,.topbar,.composer-wrap,.actions,.chips{display:none!important}.app{display:block;height:auto}.scroll{overflow:visible}}
+
+.learn-box{margin:10px 0 4px;padding:12px;border:1px solid var(--line, #e5e5e5);border-radius:12px;background:var(--surface);display:grid;gap:8px;max-width:640px}
+.learn-box label{font-size:14px;font-weight:600}
+.learn-box textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid var(--line, #d9d9d9);background:var(--bg, #fff);color:var(--ink);resize:vertical}
+.learn-notice{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
+.learn-check{font-size:13px!important;font-weight:400!important;display:flex;gap:6px;align-items:flex-start}
+.learn-actions{display:flex;gap:8px;flex-wrap:wrap}
 """
 
 INDIA_JS = """/* DocuMind AI - India-first interface (v15 "Bharat").
@@ -1281,8 +1288,15 @@ function finalize(card, data, question, restoring) {
   var down = act("thumbdown", "Bad answer", function () { rate("dislike", down, up); });
   function rate(kind, on, off) {
     on.setAttribute("aria-pressed", "true"); off.setAttribute("aria-pressed", "false");
-    api("/api/feedback", { method: "POST", body: { rating: kind, question: question || "", answer: text.slice(0, 8000), agent: data.active_agent || "" } })
-      .then(function () { toast("Thanks — feedback saved for training"); }).catch(function () { toast("Couldn't save feedback"); });
+    learnBox(card, kind, function (extra) {
+      var body = { rating: kind, question: question || "", answer: text.slice(0, 8000), agent: data.active_agent || "",
+        mode: data.mode || "", language: lang || "", session_id: sessionId,
+        consent: !!extra.consent && !state.settings.privacy, privacy_mode: !!state.settings.privacy };
+      if (extra.correction) body.correction = extra.correction.slice(0, 4000);
+      api("/api/feedback", { method: "POST", body: body })
+        .then(function (d) { toast(d && d.stored === "feedback" ? (body.correction ? "Thanks — your correction will be reviewed before Documind learns it" : "Thanks — Documind will learn from this") : "Thanks for the feedback"); })
+        .catch(function () { toast("Couldn't save feedback"); });
+    });
   }
   if (question) act("refresh", "Regenerate answer", function () { ask(question, { regenerate: true, relabel: "Regenerated" }); });
   act("share", "Share answer", function () { shareAnswer(question, text); });
@@ -1456,7 +1470,8 @@ function ask(question, opts) {
   var payload = {
     question: question, model: $("agent").value || "auto", top_k: state.settings.topk || 5,
     session_id: sessionId, history: historyTurns(), images: !!state.settings.images,
-    reply_language: replyLang, privacy_mode: !!state.settings.privacy
+    reply_language: replyLang, privacy_mode: !!state.settings.privacy,
+    learn_consent: state.settings.learn === true && !state.settings.privacy
   };
   if (opts.source) payload.source = opts.source;
   if (opts.regenerate) payload.regenerate = true;
@@ -1902,6 +1917,39 @@ function accountPanel() {
   body.appendChild(out);
 }
 
+/* ---------------- learning from feedback (consent-gated) ---------------- */
+var LEARN_NOTICE = "Share your questions, answers and feedback so Documind can learn. Phone numbers, emails, Aadhaar/PAN numbers and addresses are removed before anything is stored, and nothing is used to train the model without review.";
+function learnBox(card, kind, send) {
+  var old = card.querySelector(".learn-box"); if (old) old.remove();
+  var undecided = state.settings.learn !== true && state.settings.learn !== false;
+  if (state.settings.privacy || (!undecided && kind === "like")) { send({ consent: state.settings.learn === true && !state.settings.privacy }); return; }
+  var box = el("div", "learn-box"); box.setAttribute("role", "group"); box.setAttribute("aria-label", "Feedback");
+  var ta = null;
+  if (kind === "dislike") {
+    var lab = el("label", "", "What should the answer be? (optional)"); var tid = newId("corr-"); lab.htmlFor = tid; box.appendChild(lab);
+    ta = el("textarea"); ta.id = tid; ta.rows = 3; ta.maxLength = 4000; ta.placeholder = "Write the correct answer or what was wrong…"; box.appendChild(ta);
+  }
+  var cb = null;
+  if (undecided) {
+    box.appendChild(el("p", "learn-notice", LEARN_NOTICE));
+    var cw = el("label", "learn-check"); cb = el("input"); cb.type = "checkbox"; cb.checked = true;
+    cw.appendChild(cb); cw.appendChild(document.createTextNode(" Always share my chats to help Documind improve (change anytime in Settings)")); box.appendChild(cw);
+  }
+  var row = el("div", "learn-actions");
+  var ok = el("button", "btn primary", undecided ? "Share feedback" : "Send"); ok.type = "button";
+  var no = el("button", "btn", undecided ? "Don't share" : "Cancel"); no.type = "button";
+  ok.addEventListener("click", function () {
+    if (cb) { state.settings.learn = !!cb.checked; saveSettings(); }
+    send({ consent: true, correction: ta ? ta.value.trim() : "" }); box.remove();
+  });
+  no.addEventListener("click", function () {
+    if (undecided) { state.settings.learn = false; saveSettings(); }
+    send({ consent: false }); box.remove();
+  });
+  row.appendChild(ok); row.appendChild(no); box.appendChild(row);
+  card.appendChild(box); if (ta) ta.focus();
+}
+
 /* ---------------- settings ---------------- */
 function settingsPanel() {
   var body = openSheet("Settings");
@@ -1921,6 +1969,7 @@ function settingsPanel() {
   body.appendChild(field("Answer language", lang, "set-lang"));
   sw("Add pictures to every answer", "Off: pictures (with credits) appear only when you ask to see something.", "images");
   sw("Privacy mode", "Nothing is saved on the server, even when signed in.", "privacy");
+  sw("Help improve Documind", LEARN_NOTICE + " Off by default; privacy mode always turns it off.", "learn");
   var tk = el("select"); [[3, "3 (focused)"], [5, "5 (balanced)"], [8, "8 (broad)"]].forEach(function (p) { var o = el("option", "", p[1]); o.value = String(p[0]); tk.appendChild(o); });
   tk.value = String(state.settings.topk || 5); tk.addEventListener("change", function () { state.settings.topk = parseInt(tk.value, 10); saveSettings(); });
   body.appendChild(field("Sources per answer", tk, "set-topk"));

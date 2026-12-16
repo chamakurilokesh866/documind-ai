@@ -178,6 +178,11 @@ from .model import (
 )
 from .model_registry import model_registry_summary
 from .feedback import record_feedback, record_preference, export_training
+from .learning import get_service as learning_service
+from .learning.retriever import wrap as learning_wrap
+from .perf.cache import (gzip_bytes, normalize_question,
+                         response_cache_from_env, warm_up)
+from .perf.fastpath import fast_answer
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
@@ -480,7 +485,9 @@ class RagWebApp:
         self._db_ping_thread: threading.Thread | None = None
         # Small response cache: repeated questions (example chips,
         # regenerate) answer instantly.
-        self._cache: dict[str, tuple[float, dict]] = {}
+        # v15.1: LRU + TTL (rag/perf/cache.py), keyed on the normalized
+        # question + document set, tagged so feedback can evict entries.
+        self._cache = response_cache_from_env()
         self._cache_lock = threading.Lock()
         # Per-IP rate limiting (enforced in the HTTP handler, where
         # the client address is known). Tests may tighten
@@ -1591,6 +1598,14 @@ class RagWebApp:
                             "\"remember that ...\" and I'll keep it in "
                             "your dashboard."
                         )
+        if direct_answer is None and not uploads \
+                and model_id not in (CODEMIND_ID, VISIONMIND_ID,
+                                     RESEARCHMIND_ID, DEEPSEEK_ID) \
+                and route.intent not in ("image_generate", "research",
+                                         "correction", "language"):
+            # v15.1 fast path: maths / date / time / identity / "ok"
+            # answer instantly without retrieval or a model call.
+            direct_answer = fast_answer(question)
         if visionmind_redirect and direct_answer is None:
             direct_answer = (
                 "I'm VisionMind-1B, I only generate images — "
@@ -1608,7 +1623,12 @@ class RagWebApp:
             "session_id": session_id,
             "history": clean_history,
             "uploads": uploads,
-            "retriever": retriever,
+            # v15.1: memoized search + learned answers / demotions
+            # (learned answers only for the shared corpus, not uploads).
+            "retriever": learning_wrap(retriever, learning_service(),
+                                       learned=not uploads),
+            "learn_consent": payload.get("learn_consent") is True
+            and not privacy_mode,
             "source": source,
             "allowed_sources": allowed_sources,
             "threshold": threshold,
@@ -1635,8 +1655,8 @@ class RagWebApp:
 
     def _cache_key(self, prep: dict) -> str:
         raw = json.dumps({
-            "q": prep["question"].lower(),
-            "rq": prep["retrieval_query"].lower(),
+            "q": normalize_question(prep["question"]),
+            "rq": normalize_question(prep["retrieval_query"]),
             "top_k": prep["top_k"],
             "source": prep["source"],
             "allowed": sorted(prep["allowed_sources"] or []),
@@ -2203,7 +2223,39 @@ class RagWebApp:
         }}
 
     def feedback(self, user, payload):
-        return record_feedback(payload, (user or {}).get("id"))
+        """v15.1: consent-gated, PII-scrubbed learning feedback.
+
+        Thumbs up/down (+ optional correction). With consent the
+        scrubbed row feeds learned answers and the training export;
+        without it nothing textual is stored. Either way the cached
+        answer for that question is evicted.
+        """
+        if isinstance(payload, dict) and not payload.get("sources") \
+                and str(payload.get("rating") or "").lower() in (
+                    "dislike", "down") \
+                and isinstance(payload.get("question"), str):
+            # Built-in citations never reach the browser (v8), so the
+            # chunks to demote are re-derived server-side.
+            try:
+                hits = self.retriever.search(
+                    payload["question"][:2000], top_k=3)
+                payload = {**payload, "sources": [
+                    {"source": h.chunk.source, "chunk_id": h.chunk.chunk_id}
+                    for h in hits]}
+            except Exception:
+                pass
+        status, body = learning_service().record_feedback(
+            payload, (user or {}).get("id"), legacy=record_feedback)
+        if status == 200:
+            if body.get("stored") == "feedback":
+                self._cache.clear()  # learned answers changed
+            else:
+                self._cache.invalidate_tag(body.get("question_norm") or "")
+        return status, body
+
+    def learning_stats(self) -> dict:
+        return {"learning": learning_service().stats(),
+                "cache": self._cache.stats()}
 
     def preference(self, user, payload):
         return record_preference(payload, (user or {}).get("id"))
@@ -2320,6 +2372,7 @@ class RagWebApp:
         Best-effort: a DB hiccup while saving must not lose the
         answer the user is already looking at.
         """
+        self._learning_log(prep, answer_text)
         user = prep.get("user")
         chat_id = prep.get("chat_id")
         if user is None or chat_id is None or self.db is None:
@@ -2334,6 +2387,22 @@ class RagWebApp:
             self.db.update_chat(user["id"], chat_id, title=title)
         except DbError:
             pass
+
+    def _learning_log(self, prep: dict, answer_text: str) -> None:
+        """v15.1: consented, PII-scrubbed turn log (rag/learning)."""
+        if not prep.get("learn_consent"):
+            return
+        try:
+            route = prep.get("route")
+            learning_service().log_turn(
+                question=prep.get("question") or "", answer=answer_text or "",
+                consent=True, user_id=(prep.get("user") or {}).get("id"),
+                session_id=prep.get("session_id"),
+                intent=getattr(route, "intent", None),
+                language=prep.get("reply_language"),
+                agent=prep.get("agent_mode"))
+        except Exception:
+            pass  # learning must never break answering
 
     def _direct_answer(self, prep: dict) -> Answer:
         return Answer(
@@ -2575,7 +2644,9 @@ class RagWebApp:
 
     # -- v11 guest answer cache (10 minutes) ----------------------
     _CACHE_TTL_SECONDS = 600
-    _CACHE_MODES = ("chat", "extractive", "general-ai")
+    # v15.1: grounded AI answers ("ai") cache too - the key already
+    # includes the document set, uploads and session.
+    _CACHE_MODES = ("chat", "extractive", "general-ai", "ai")
 
     def _cacheable(self, prep: dict) -> bool:
         """Guest, history-free, non-personal answers only."""
@@ -2587,21 +2658,17 @@ class RagWebApp:
         )
 
     def _cache_get(self, cache_key: str) -> dict | None:
-        with self._cache_lock:
-            hit = self._cache.get(cache_key)
-            if hit and time.time() - hit[0] < self._CACHE_TTL_SECONDS:
-                return json.loads(json.dumps(hit[1]))
+        hit = self._cache.get(cache_key)
+        if hit is not None:
+            return json.loads(hit)
         return None
 
     def _cache_put(self, cache_key: str, body: dict) -> None:
         if body.get("mode") not in self._CACHE_MODES \
                 or body.get("ai_error"):
             return
-        with self._cache_lock:
-            if len(self._cache) > 128:
-                self._cache.clear()
-            self._cache[cache_key] = (
-                time.time(), json.loads(json.dumps(body)))
+        tag = normalize_question(body.get("question") or "")
+        self._cache.put(cache_key, json.dumps(body), tags=(tag,))
 
     def ask(self, payload, user: dict | None = None) -> tuple[int, dict]:
         """Validate and answer one /api/ask payload. Returns (status, body)."""
@@ -3272,7 +3339,7 @@ def make_handler(app: RagWebApp):
                 self.send_response(200)
                 self.send_header("Content-Type", content_type)
                 if "gzip" in (self.headers.get("Accept-Encoding") or ""):
-                    body = gzip.compress(body, compresslevel=6)
+                    body = gzip_bytes(text)  # v15.1: compressed once
                     self.send_header("Content-Encoding", "gzip")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
@@ -3285,6 +3352,9 @@ def make_handler(app: RagWebApp):
                 return
             if path == "/api/health":
                 self._send_json(200, app.health())
+                return
+            if path == "/api/learning/stats":
+                self._send_json(200, app.learning_stats())
                 return
             user, db_down = self._current_user()
             if path == "/api/sources":
@@ -3596,6 +3666,16 @@ def make_handler(app: RagWebApp):
 
     return Handler
 
+def _warm_up(app: "RagWebApp") -> None:
+    try:
+        warm_up(app.retriever)
+        learning_service().learned_index()
+        for text in (_default_page(), INDIA_CSS, INDIA_JS):
+            gzip_bytes(text)
+    except Exception:
+        pass
+
+
 def serve(
     corpus: str | Path,
     datasets: str | Path | None = None,
@@ -3604,6 +3684,10 @@ def serve(
     port: int = 8000,
 ) -> None:
     app = RagWebApp.from_directories(corpus, datasets)
+    # v15.1 warm-up: build lazy retrieval structures, the learned-answer
+    # index and the gzip'd UI before the first user arrives (background,
+    # never delays the port binding Render waits for).
+    threading.Thread(target=_warm_up, args=(app,), daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer((host, port), make_handler(app))

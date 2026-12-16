@@ -90,6 +90,13 @@ DEEPSEEK_NVIDIA_MODEL = "deepseek-ai/deepseek-v4.1-flash"
 _requested_provider: contextvars.ContextVar[str | None] = \
     contextvars.ContextVar("documind_requested_provider", default=None)
 
+from .perf.hedge import hedge_after_seconds as _hedge_after_seconds
+from .perf.hedge import hedged_call as _hedged_call
+from .perf.hedge import hedged_stream as _hedged_stream
+from .perf.prompt import max_tokens_for as _max_tokens_for
+from .perf.prompt import trim_messages as _trim_messages
+
+
 def set_requested_provider(name: str | None):
     """Request-scoped provider override (e.g. "deepseek")."""
     return _requested_provider.set(name)
@@ -440,6 +447,9 @@ class LLMConfig:
 # fallbacks only. See docs/MASTER_PROMPT.md / MODEL_AUDIT.md.
 _ENV_PROVIDERS = (
     ("DOCUMIND", "http://localhost:11434/v1", "documind-1b"),
+    # v15.1: own model as GGUF on a llama.cpp server (CPU, no GPU quota),
+    # e.g. a free Hugging Face CPU Space - see deploy/llamacpp-space/.
+    ("LLAMACPP", "http://localhost:8080/v1", "documind-1b"),
     ("LLM", "https://api.openai.com/v1", "gpt-4o-mini"),
     ("NVIDIA", "https://integrate.api.nvidia.com/v1", NVIDIA_DEFAULT_MODEL),
     ("OPENAI", "https://api.openai.com/v1", "gpt-4o-mini"),
@@ -456,14 +466,14 @@ def _env_config(prefix: str, default_base: str, default_model: str) -> LLMConfig
     api_key = os.environ.get(f"{prefix}_API_KEY", "").strip()
     if len(api_key) > 500:
         return None
-    if prefix == "DOCUMIND":
+    if prefix in ("DOCUMIND", "LLAMACPP"):
         # Own model: endpoint must be explicit (hosted or Ollama);
         # key optional (local Ollama needs none). A stray key alone
         # must never hijack the external fallback to localhost.
-        if not os.environ.get("DOCUMIND_BASE_URL", "").strip():
+        if not os.environ.get(f"{prefix}_BASE_URL", "").strip():
             return None
         if not api_key and _is_hf_host(
-                os.environ.get("DOCUMIND_BASE_URL", "")):
+                os.environ.get(f"{prefix}_BASE_URL", "")):
             # v14.3: a Hugging Face Space on ZeroGPU gives anonymous
             # callers almost no quota. Authenticate with the server's
             # HF token when no dedicated DOCUMIND_API_KEY is set.
@@ -683,6 +693,9 @@ def _provider_timeout(config: LLMConfig, requested: float) -> float:
     base = requested if requested > AI_TIMEOUT_SECONDS else min(requested, external)
     if requested == AI_TIMEOUT_SECONDS:
         base = external
+    if config.provider == "llamacpp":
+        # CPU llama.cpp: slower prefill, no quota; own budget.
+        return max(base, _env_float("LLAMACPP_TIMEOUT_SECONDS", 60, 5, 180))
     if config.provider == "documind" or (
             config.provider == "llm" and _is_hf_host(config.base_url)):
         return max(base, _env_float("DOCUMIND_TIMEOUT_SECONDS", 50, 5, 120))
@@ -782,7 +795,7 @@ def provider_states() -> list[dict]:
         out.append({
             "provider": config.provider,
             "model": config.model,
-            "own_model": config.provider in ("documind", "llm"),
+            "own_model": config.provider in ("documind", "llamacpp", "llm"),
             "authenticated": bool(config.api_key),
             "state": state,
             "last_error": entry.get("last_error"),
@@ -910,7 +923,7 @@ def ai_status() -> dict:
         "ai_provider_in_use": provider_in_use,
         "ai_fallback_chain": [p["provider"] for p in providers],
         "ai_provider": config.provider,
-        "own_model": config.provider in ("documind", "llm"),
+        "own_model": config.provider in ("documind", "llamacpp", "llm"),
         "last_ai_error": last_error,
         "last_ai_error_detail": last_error_detail,
         # First live (non-retired) model that would be tried next.
@@ -1069,14 +1082,22 @@ def _direct_messages(messages: list[dict]) -> list[dict]:
 
 def _chat_payload(model: str, messages: list[dict], *, stream: bool,
                   minimal: bool = False,
-                  max_tokens: int = 1024) -> dict:
+                  max_tokens: int | None = None,
+                  provider: str | None = None) -> dict:
     """OpenAI-compatible chat payload, nothing provider-exotic.
 
     The standard payload is exactly {model, messages, temperature,
     max_tokens, stream}. The ultra-minimal retry payload drops every
     optional field ({model, messages} / +stream) for gateways that
     reject an optional parameter with HTTP 400.
+
+    v15.1: messages are trimmed to the prompt budget (rag/perf/prompt.py)
+    and max_tokens comes from AI_MAX_TOKENS / <PROVIDER>_MAX_TOKENS
+    unless given explicitly.
     """
+    messages = _trim_messages(messages)
+    if max_tokens is None:
+        max_tokens = _max_tokens_for(provider)
     if minimal:
         payload: dict = {"model": model, "messages": messages}
         if stream:
@@ -1121,7 +1142,8 @@ def _chat_completion(
 ) -> str:
     try:
         text, _reasoning_only, _finish = _chat_completion_once(
-            config, _chat_payload(model, messages, stream=False),
+            config, _chat_payload(model, messages, stream=False,
+                                  provider=config.provider),
             timeout=timeout,
         )
     except AIError as exc:
@@ -1131,7 +1153,8 @@ def _chat_completion(
         if exc.http_status == 400 and exc.category != "model_not_found":
             text, _reasoning_only, _finish = _chat_completion_once(
                 config,
-                _chat_payload(model, messages, stream=False, minimal=True),
+                _chat_payload(model, messages, stream=False, minimal=True,
+                              provider=config.provider),
                 timeout=timeout,
             )
         else:
@@ -1190,6 +1213,11 @@ def _skip_error(skipped: list[LLMConfig]) -> "AIError":
     return AIError("circuit_open")
 
 
+def _hedge_failure(config: LLMConfig, exc: BaseException) -> None:
+    if isinstance(exc, AIError):
+        _breaker_failure(config, exc)
+
+
 def call_ai(
     config: LLMConfig, messages: list[dict],
     *, timeout: float = AI_TIMEOUT_SECONDS,
@@ -1203,6 +1231,18 @@ def call_ai(
     AIError when every provider failed.
     """
     providers = _fallback_providers(config)
+    live = [c for c in providers if _breaker_open(c) <= 0]
+    if len(live) >= 2 and _hedge_after_seconds() > 0:
+        # v15.1: hedged - if the first provider is silent for
+        # AI_HEDGE_AFTER_SECONDS, race the next one (rag/perf/hedge.py).
+        return _hedged_call(
+            live,
+            lambda cfg: _call_provider(
+                cfg, messages, timeout=_provider_timeout(cfg, timeout),
+                resolved=True),
+            on_first_token=_breaker_success,
+            on_error=_hedge_failure,
+            empty_error=lambda: AIError("empty_response"))
     last_error: AIError | None = None
     skipped: list[LLMConfig] = []
     # One overall deadline for the whole provider chain so fallbacks
@@ -2332,7 +2372,8 @@ def _grounded_prompt(
 def _stream_once(config: LLMConfig, model: str, messages: list[dict],
                  *, minimal: bool = False):
     """Yield deltas for one streaming attempt; raise AIError."""
-    payload = _chat_payload(model, messages, stream=True, minimal=minimal)
+    payload = _chat_payload(model, messages, stream=True, minimal=minimal,
+                            provider=config.provider)
     request = _provider_request(config, "/chat/completions", payload)
     produced = False
     reasoning_seen = False
@@ -2437,6 +2478,16 @@ def stream_chat_text(config: LLMConfig, messages: list[dict]):
     partial answer, as before).
     """
     providers = _fallback_providers(config)
+    live = [c for c in providers if _breaker_open(c) <= 0]
+    if len(live) >= 2 and _hedge_after_seconds() > 0:
+        # v15.1: hedged streaming - first provider to produce a token
+        # wins; the slow one is cancelled (rag/perf/hedge.py).
+        yield from _hedged_stream(
+            live, lambda cfg: _stream_provider(cfg, messages),
+            on_first_token=_breaker_success,
+            on_error=_hedge_failure,
+            empty_error=lambda: AIError("empty_response"))
+        return
     last_error: AIError | None = None
     skipped: list[LLMConfig] = []
     for cfg in providers:
