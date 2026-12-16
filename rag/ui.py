@@ -808,6 +808,19 @@ body.light .studio-card textarea{background:#fff}
 .gallery.generated-gallery img{width:100%;height:auto;max-height:min(512px,70vh);object-fit:contain;border-radius:12px;background:transparent}
 .gallery.generated-gallery figcaption{padding:6px 2px;font-size:12px}
 .gallery.generated-gallery figcaption strong{white-space:normal;overflow:visible}
+
+/* v14.5: overlay actions on generated images */
+.gen-figure{position:relative}
+.img-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .15s ease;z-index:2}
+.gen-figure:hover .img-actions,.gen-figure:focus-within .img-actions{opacity:1}
+@media (hover:none),(max-width:768px){.img-actions{opacity:1}}
+.img-act{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;padding:0;text-decoration:none;backdrop-filter:blur(4px)}
+.img-act:hover,.img-act:focus-visible{background:rgba(0,0,0,.8);outline:2px solid #fff;outline-offset:1px}
+.reply-image-chip{display:flex;align-items:center;gap:8px;margin:6px 8px 2px;padding:6px 8px;border:1px solid var(--line);border-radius:12px;font-size:12.5px;max-width:100%}
+.reply-image-chip[hidden]{display:none}
+.reply-image-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+.reply-image-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.reply-image-x{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
 .answer-actions{gap:2px;margin-top:5px}
 .answer-actions button{height:24px;min-width:24px;font-size:11.5px;padding:2px 7px}
 .feedback-reasons{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}
@@ -3046,6 +3059,97 @@ function modeLabel(data) {
   if (data.mode === "error") return ["error", "Error"];
   return ["extractive", "Extractive answer · documents"];
 }
+/* ---------- v14.5: image overlay actions (download arrow + reply arrow) ---------- */
+let replyImage = null; /* {src, prompt} of the generated image being replied to */
+function svgIcon(paths) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const attrs = { viewBox: "0 0 24 24", width: "16", height: "16", fill: "none", stroke: "currentColor", "stroke-width": "2.2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" };
+  Object.keys(attrs).forEach(k => svg.setAttribute(k, attrs[k]));
+  paths.forEach(d => { const pth = document.createElementNS(ns, "path"); pth.setAttribute("d", d); svg.appendChild(pth); });
+  return svg;
+}
+function imageFileName(url, prompt) {
+  const ext = /^data:image\/jpe?g/i.test(url) ? "jpg" : /^data:image\/webp/i.test(url) ? "webp" : "png";
+  const base = String(prompt || "documind-image").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  return (base || "documind-image") + "." + ext;
+}
+function downloadHref(url) {
+  /* blob: URLs download reliably in every browser; data: URLs are converted. */
+  if (!/^data:/i.test(url)) return url;
+  try {
+    const [head, b64] = url.split(",");
+    const mime = (head.match(/data:([^;]+)/) || [])[1] || "image/png";
+    const bin = atob(b64 || "");
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([arr], { type: mime }));
+  } catch (e) { return url; }
+}
+function imageActions(url, prompt) {
+  const box = el("div", "img-actions");
+  const dl = el("a", "img-act");
+  dl.href = downloadHref(url);
+  dl.download = imageFileName(url, prompt);
+  dl.title = "Download image";
+  dl.setAttribute("aria-label", "Download image");
+  dl.appendChild(svgIcon(["M12 4v11", "m7 10 5 5 5-5", "M5 20h14"]));
+  const rp = el("button", "img-act");
+  rp.type = "button";
+  rp.title = "Reply to this image";
+  rp.setAttribute("aria-label", "Reply to this image");
+  rp.appendChild(svgIcon(["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"]));
+  rp.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); setReplyImage(url, prompt); });
+  box.appendChild(dl);
+  box.appendChild(rp);
+  return box;
+}
+function replyChipEl() {
+  let chip = document.getElementById("reply-image-chip");
+  if (chip) return chip;
+  chip = el("div", "reply-image-chip");
+  chip.id = "reply-image-chip";
+  chip.hidden = true;
+  const box = document.querySelector("#form .composer-box");
+  if (box) box.insertBefore(chip, box.firstChild);
+  return chip;
+}
+function setReplyImage(src, prompt) {
+  replyImage = { src: src, prompt: String(prompt || "").trim() };
+  const chip = replyChipEl();
+  chip.replaceChildren();
+  const thumb = document.createElement("img");
+  thumb.src = src; thumb.alt = "";
+  chip.appendChild(thumb);
+  const label = el("span", "reply-image-label", "Replying to image" + (replyImage.prompt ? ": " + replyImage.prompt : ""));
+  chip.appendChild(label);
+  const x = el("button", "reply-image-x", "×");
+  x.type = "button";
+  x.setAttribute("aria-label", "Cancel reply to image");
+  x.title = "Cancel reply";
+  x.addEventListener("click", () => clearReplyImage());
+  chip.appendChild(x);
+  chip.hidden = false;
+  q.placeholder = "Describe the change, e.g. make it more realistic";
+  q.focus();
+}
+function clearReplyImage() {
+  replyImage = null;
+  const chip = document.getElementById("reply-image-chip");
+  if (chip) { chip.hidden = true; chip.replaceChildren(); }
+  q.placeholder = "Message Documind-1B…";
+}
+function replyQuestion(text) {
+  /* Turn a reply into an image request about that image. Only the
+     prompt text is sent, never the image data. */
+  if (!replyImage) return text;
+  const subject = replyImage.prompt;
+  clearReplyImage();
+  if (!subject) return text;
+  if (/^(please\s+)?(generate|create|draw|make|paint)\s+(an?\s+)?(image|picture|photo)\b/i.test(text) && !/\b(it|this|that)\b/i.test(text)) return text;
+  return "generate an image of " + subject + ". Edit: " + text;
+}
+
 function addGallery(col, images, kind) {
   if (!images || !images.length) return;
   const gallery = el("div", "gallery" + (kind === "generated" ? " generated-gallery" : ""));
@@ -3078,18 +3182,11 @@ function addGallery(col, images, kind) {
       src.target = "_blank"; src.rel = "noopener noreferrer";
       cap.appendChild(src);
     }
-    if (kind === "generated" && fullUrl) {
-      const dl = el("a", "dl", "⬇ Download image");
-      dl.href = fullUrl;
-      const ext = /^data:image\/jpe?g/i.test(fullUrl) ? "jpg"
-        : /^data:image\/webp/i.test(fullUrl) ? "webp" : "png";
-      dl.download = "visionmind-generated." + ext;
-      dl.target = "_blank"; dl.rel = "noopener noreferrer";
-      dl.title = "Download this generated image";
-      dl.setAttribute("aria-label", "Download generated image");
-      cap.appendChild(dl);
-    }
     fig.appendChild(cap);
+    if (kind === "generated" && fullUrl) {
+      fig.classList.add("gen-figure");
+      fig.appendChild(imageActions(fullUrl, im.prompt || im.title || ""));
+    }
     gallery.appendChild(fig);
   });
   col.appendChild(gallery);
@@ -3743,9 +3840,10 @@ q.addEventListener("keydown", e => {
 });
 form.addEventListener("submit", e => {
   e.preventDefault();
-  const question = q.value.trim();
+  let question = q.value.trim();
   if (!question) return;
   if (asking) { toast("Still answering — your text is kept, send again in a moment."); return; }
+  if (replyImage) question = replyQuestion(question);
   q.value = "";
   autoGrow();
   updateSend();
