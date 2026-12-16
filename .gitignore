@@ -7,3 +7,6 @@ venv/
 dist/
 build/
 .pytest_cache/
+
+# v16 share-link fallback store
+data/documind_features.db

@@ -182,6 +182,7 @@ from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
 from .ui_india import INDIA_CSS, INDIA_HTML, INDIA_JS
+from . import core_features  # v16: voice, OCR, history/share, links, study
 from .uploads import (
     IMAGE_SUFFIXES,
     SUPPORTED_SUFFIXES,
@@ -245,7 +246,7 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
@@ -3280,6 +3281,8 @@ def make_handler(app: RagWebApp):
                 if self.command != "HEAD":
                     self.wfile.write(body)
                 return
+            if core_features.handle_get(self, app, path):  # v16 routes
+                return
             if path == "/api/health":
                 self._send_json(200, app.health())
                 return
@@ -3370,6 +3373,8 @@ def make_handler(app: RagWebApp):
                     status, body = app.clear_session(session_id)
                     self._send_json(status, body)
                     return
+                if core_features.handle_delete(self, app, path):  # v16
+                    return
                 for prefix, deleter in (
                     ("/api/chats/", app.delete_chat),
                     ("/api/documents/", app.delete_document),
@@ -3418,7 +3423,7 @@ def make_handler(app: RagWebApp):
                 else "upload" if path == "/api/upload"
                 else "auth" if path in ("/api/auth/signup",
                                         "/api/auth/login")
-                else None
+                else core_features.rate_bucket(path)  # v16 routes
             )
             if self._rate_limited(bucket):
                 return
@@ -3526,6 +3531,11 @@ def make_handler(app: RagWebApp):
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+                return
+
+            # v16 core features (rag/core_features): voice, OCR,
+            # history/share, web links, study mode.
+            if core_features.handle_post(self, app, path, user):
                 return
 
             routes = {

@@ -19,7 +19,9 @@ class IndiaUiMarkupTest(unittest.TestCase):
 
     def test_no_inline_script_or_handlers(self):
         scripts = re.findall(r"<script\b[^>]*>(.*?)</script>", INDIA_HTML, re.S)
-        self.assertEqual(scripts, [""])  # only the external, empty tag
+        # only external, empty tags (india.js + v16 features.js)
+        self.assertTrue(scripts)
+        self.assertEqual(set(scripts), {""})
         self.assertNotRegex(INDIA_HTML, r"\son[a-z]+\s*=")
 
     def test_script_never_uses_html_sinks(self):
