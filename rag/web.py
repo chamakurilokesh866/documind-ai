@@ -191,6 +191,7 @@ from .ui import INDEX_HTML
 from .ui_india import INDIA_CSS, INDIA_HTML, INDIA_JS
 from . import core_features  # v16: voice, OCR, history/share, links, study
 from .studio import webhooks as studio_web  # v16 document studio
+from .student import webhooks as student_web  # v16.1 student hub
 from .uploads import (
     IMAGE_SUFFIXES,
     SUPPORTED_SUFFIXES,
@@ -217,12 +218,12 @@ def _asset_content(path: str):
         return _UI_ASSETS[path][0]
     if path in core_features.STATIC:
         return core_features.STATIC[path][0]
-    return studio_web.static_content(path)
+    return studio_web.static_content(path) or student_web.static_content(path)
 
 
 @lru_cache(maxsize=4)
 def _render_page(page: str) -> str:
-    return versioned_page(studio_web.inject(page), _asset_content)
+    return versioned_page(student_web.inject(studio_web.inject(page)), _asset_content)
 
 
 def _rendered_page() -> str:
@@ -3377,6 +3378,8 @@ def make_handler(app: RagWebApp):
             # v16: document studio (static assets, downloads, meta).
             if studio_web.handle_get(self, path, parsed.query):
                 return
+            if student_web.handle_get(self, path, parsed.query):  # v16.1
+                return
             user, db_down = self._current_user()
             if path == "/api/sources":
                 session_id = parse_qs(parsed.query).get("session_id", [None])[0]
@@ -3671,6 +3674,7 @@ def make_handler(app: RagWebApp):
                     lambda payload: app.whatsapp_webhook(payload)),
             }
             routes.update(studio_web.post_routes(app, user))  # v16 studio
+            routes.update(student_web.post_routes(app, user))  # v16.1 student hub
             if path not in routes:
                 self._send_json(404, {"error": f"Not found: {path}"})
                 return
