@@ -51,13 +51,13 @@
      "version": "v3-indian-languages"
     },
     {
-     "version": "v2-deepseek",
-     "status": "prepared_not_run",
-     "base_model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
      "base_licence": "MIT (Qwen2.5-Math-1.5B Apache-2.0)",
+     "base_model": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+     "data": "SQuAD 12k + Dolly 6k + instruction x3 + Indian-script x10 + feedback/teacher if attached",
      "notebook": "training/kaggle_finetune_documind_v2_deepseek.ipynb",
      "plan": "training/DEEPSEEK_V2.md",
-     "data": "SQuAD 12k + Dolly 6k + instruction x3 + Indian-script x10 + feedback/teacher if attached"
+     "status": "prepared_not_run",
+     "version": "v2-deepseek"
     }
    ]
   },
@@ -125,22 +125,148 @@
    ]
   },
   {
-   "name": "gpt-oss-20b (third-party)",
+   "base_licence": "Apache-2.0",
    "base_model": "openai/gpt-oss-20b",
-   "parameters": "21B total / 3.6B active",
-   "licence": "Apache-2.0",
-   "status": "teacher_provider_only",
-   "note": "OpenAI open-weight model, not ChatGPT. Too large for free training/hosting; distill validated detailed answers into Documind via training/distill_gpt_oss.py.",
-   "id": "gpt-oss-20b-third-party",
+   "base_parameters": "21B total / 3.6B active",
    "display_name": "gpt-oss-20b (third-party)",
    "family": "gpt-oss",
-   "kind": "language",
-   "base_licence": "Apache-2.0",
-   "base_parameters": "21B total / 3.6B active",
-   "method": "Teacher/provider only; too large for free fine-tune",
-   "parameter_note": "OpenAI open-weight, not ChatGPT.",
-   "serving": "HF Inference / NVIDIA if served",
+   "id": "gpt-oss-20b-third-party",
    "in_app_today": "Manual selector labelled third-party",
+   "kind": "language",
+   "licence": "Apache-2.0",
+   "method": "Teacher/provider only; too large for free fine-tune",
+   "name": "gpt-oss-20b (third-party)",
+   "note": "OpenAI open-weight model, not ChatGPT. Too large for free training/hosting; distill validated detailed answers into Documind via training/distill_gpt_oss.py.",
+   "parameter_note": "OpenAI open-weight, not ChatGPT.",
+   "parameters": "21B total / 3.6B active",
+   "serving": "HF Inference / NVIDIA if served",
+   "status": "teacher_provider_only",
+   "versions": []
+  },
+  {
+   "base_licence": "Apache-2.0",
+   "base_model": "Qwen/Qwen3.5-2B",
+   "base_parameters": "2B",
+   "display_name": "Qwen3.5-2B (candidate)",
+   "family": "HF candidate",
+   "id": "qwen3.5-2b-candidate",
+   "kind": "language",
+   "method": "QLoRA on Kaggle T4 feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "highest",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "Apache-2.0 verify repo",
+   "base_model": "Qwen/Qwen2.5-Coder-3B-Instruct",
+   "base_parameters": "3B",
+   "display_name": "Qwen Coder 3B (candidate)",
+   "family": "HF candidate",
+   "id": "qwen-coder-3b-candidate",
+   "kind": "coding",
+   "method": "QLoRA feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "highest",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "MIT",
+   "base_model": "BAAI/bge-m3",
+   "base_parameters": "568M",
+   "display_name": "BGE-M3 embeddings (candidate)",
+   "family": "HF candidate",
+   "id": "bge-m3-candidate",
+   "kind": "embedding",
+   "method": "fine-tune feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "highest",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "MIT",
+   "base_model": "naver-clova-ix/donut-base",
+   "base_parameters": "~200M",
+   "display_name": "Donut document OCR (candidate)",
+   "family": "HF candidate",
+   "id": "donut-candidate",
+   "kind": "ocr",
+   "method": "fine-tune feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "highest",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "MIT",
+   "base_model": "microsoft/trocr-base-handwritten",
+   "base_parameters": "334M",
+   "display_name": "TrOCR (candidate)",
+   "family": "HF candidate",
+   "id": "trocr-candidate",
+   "kind": "ocr",
+   "method": "fine-tune feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "high",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "MIT",
+   "base_model": "ai4bharat/indictrans2-en-indic-dist-200M",
+   "base_parameters": "200M",
+   "display_name": "IndicTrans2 (candidate)",
+   "family": "HF candidate",
+   "id": "indictrans2-candidate",
+   "kind": "translation",
+   "method": "fine-tune feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "highest",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "MIT",
+   "base_model": "openai/whisper-small",
+   "base_parameters": "244M",
+   "display_name": "Whisper (candidate)",
+   "family": "HF candidate",
+   "id": "whisper-candidate",
+   "kind": "speech",
+   "method": "fine-tune feasible",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "high",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "Apache-2.0",
+   "base_model": "black-forest-labs/FLUX.1-schnell",
+   "base_parameters": "12B",
+   "display_name": "FLUX.1-schnell (candidate)",
+   "family": "HF candidate",
+   "id": "flux-schnell-provider",
+   "kind": "image",
+   "method": "too large free train, provider only",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "provider",
+   "status": "candidate_not_wired",
+   "versions": []
+  },
+  {
+   "base_licence": "CC BY-NC-SA 4.0 non-commercial",
+   "base_model": "microsoft/layoutlmv3-base",
+   "base_parameters": "~200M",
+   "display_name": "LayoutLMv3 (candidate)",
+   "family": "HF candidate",
+   "id": "layoutlmv3-avoid",
+   "kind": "document",
+   "method": "do not ship commercially",
+   "note": "See docs/HF_FREE_MODELS.md; re-verify licence on official HF card before use; label third-party in app.",
+   "priority": "avoid",
+   "status": "candidate_not_wired",
    "versions": []
   }
  ],
@@ -185,22 +311,22 @@
    "rank": 4
   },
   {
-   "rank": 5,
-   "provider": "deepseek-hf",
    "description": "Third-party DeepSeek via HF Inference; NVIDIA deepseek-ai/deepseek-v4.1-flash fallback. Manual selector / complex-reasoning Auto only.",
    "env": [
     "HF_TOKEN",
     "DEEPSEEK_MODEL"
-   ]
+   ],
+   "provider": "deepseek-hf",
+   "rank": 5
   },
   {
-   "rank": 6,
-   "provider": "gpt-oss-hf",
    "description": "Third-party gpt-oss-20b (OpenAI open-weight, Apache-2.0, NOT ChatGPT) via HF Inference; NVIDIA openai/gpt-oss-20b fallback if served. Manual selector + teacher distillation only. ~21B params: too large to fine-tune/serve on free Kaggle T4/free hosting.",
    "env": [
     "HF_TOKEN",
     "GPT_OSS_MODEL"
-   ]
+   ],
+   "provider": "gpt-oss-hf",
+   "rank": 6
   }
  ],
  "schema_version": 1,
