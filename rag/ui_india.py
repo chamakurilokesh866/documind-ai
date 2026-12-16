@@ -282,6 +282,15 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
 .gallery figure{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--sidebar)}
 .gallery img{color:transparent;font-size:0;width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
 .gallery figcaption{font-size:.72rem;padding:4px 8px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Generated images: large (up to 512px), responsive, with download. */
+.gallery.generated-gallery{display:flex;flex-direction:column;gap:12px}
+.gallery.generated-gallery figure{width:min(512px,100%);max-width:100%}
+.gallery.generated-gallery img{aspect-ratio:auto;height:auto;max-height:min(512px,75vh);object-fit:contain;background:var(--sidebar)}
+.gallery.generated-gallery figcaption{white-space:normal}
+.img-download{display:inline-block;margin:0 8px 8px;padding:5px 12px;border:1px solid var(--line);border-radius:8px;font-size:.8rem;color:var(--ink);text-decoration:none}
+.img-download:hover{background:var(--hover, rgba(0,0,0,.05))}
+.img-download[hidden]{display:none}
+.img-missing{padding:14px;font-size:.85rem;color:var(--muted)}
 .status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.9rem;min-height:30px}
 .loom{display:inline-flex;gap:4px}
 .loom i{width:8px;height:8px;border-radius:50%;background:var(--ink2);animation:loom 1.2s infinite ease-in-out}
@@ -759,10 +768,29 @@ function indiaCard(question, answer, requested, onLang) {
 }
 
 /* ---------------- chats ---------------- */
+function tryStoreChats(chats) {
+  try { localStorage.setItem("dmi_chats", JSON.stringify(chats)); return true; } catch (e) { return false; }
+}
+function withoutStoredImages(chats) {
+  return chats.map(function (c) {
+    var x = Object.assign({}, c);
+    x.turns = (c.turns || []).map(function (t) {
+      if (!t.data || !Array.isArray(t.data.generated_images)) return t;
+      var d = Object.assign({}, t.data); d.generated_images = [];
+      return Object.assign({}, t, { data: d });
+    });
+    return x;
+  });
+}
 function saveChats() {
   state.chats.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
   state.chats = state.chats.slice(0, 40);
-  LS.set("dmi_chats", state.chats);
+  /* Quota fallback: drop stored (thumbnail) images first, then the
+     oldest chats, so the chat text is never lost silently. */
+  if (!tryStoreChats(state.chats) && !tryStoreChats(withoutStoredImages(state.chats))) {
+    var n = state.chats.length;
+    while (n > 1) { n = Math.floor(n / 2); if (tryStoreChats(withoutStoredImages(state.chats.slice(0, n)))) break; }
+  }
   renderChatList();
 }
 function currentChat() {
@@ -803,7 +831,7 @@ function renderChatList() {
       if (!confirm("Delete this chat from this browser?")) return;
       state.chats = state.chats.filter(function (x) { return x.id !== c.id; });
       if (state.currentId === c.id) newChat();
-      saveChats();
+      saveChats(); pruneStoredImages();
     });
     li.appendChild(b); li.appendChild(d); ul.appendChild(li);
   });
@@ -839,14 +867,178 @@ function slimData(d) {
     "trust_panel", "verification", "reply_language", "images", "generated_images", "chat_id", "question"];
   var o = {};
   keep.forEach(function (k) { if (d[k] !== undefined) o[k] = d[k]; });
-  ["images", "generated_images"].forEach(function (k) {
-    if (Array.isArray(o[k])) o[k] = o[k].map(function (im) {
-      var x = typeof im === "string" ? { url: im } : Object.assign({}, im);
-      Object.keys(x).forEach(function (key) { if (typeof x[key] === "string" && x[key].length > 3000) delete x[key]; });
-      return x;
-    }).filter(function (x) { return x.url || x.thumbnail || x.image; });
-  });
+  if (Array.isArray(o.images)) o.images = o.images.map(function (im) {
+    var x = typeof im === "string" ? { url: im } : Object.assign({}, im);
+    Object.keys(x).forEach(function (key) { if (typeof x[key] === "string" && x[key].length > 3000) delete x[key]; });
+    return x;
+  }).filter(function (x) { return x.url || x.thumbnail || x.image; });
+  /* Generated images are large base64 data URIs. Storing them in
+     localStorage filled it up, and dropping them (the old >3000 char
+     rule) made images vanish when a saved chat was reopened. Keep a
+     small "idb:<key>" reference in localStorage and put the image
+     itself in IndexedDB. */
+  if (Array.isArray(o.generated_images)) o.generated_images = o.generated_images.map(function (im) {
+    var x = typeof im === "string" ? { url: im } : Object.assign({}, im);
+    var u = x.url || x.image || "";
+    if (/^data:image\\//i.test(u)) {
+      var key = storeGeneratedImage(u);
+      if (key) { x.url = "idb:" + key; delete x.image; delete x.thumbnail; }
+      else if (u.length > 3000) { delete x.url; }
+    }
+    Object.keys(x).forEach(function (k) { if (typeof x[k] === "string" && x[k].length > 3000) delete x[k]; });
+    return x;
+  }).filter(function (x) { return x.url || x.thumbnail || x.image; });
   return o;
+}
+
+/* ---------------- generated image store (IndexedDB) ---------------- */
+var IMG_STORE = "generated_images";
+var imgMem = {};      /* key -> data URI (this session) */
+var imgDbPromise = null;
+function imgDb() {
+  if (imgDbPromise) return imgDbPromise;
+  imgDbPromise = new Promise(function (resolve) {
+    try {
+      if (!window.indexedDB) return resolve(null);
+      var req = indexedDB.open("dmi_images", 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(IMG_STORE)) db.createObjectStore(IMG_STORE);
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { resolve(null); };
+      req.onblocked = function () { resolve(null); };
+    } catch (e) { resolve(null); }
+  });
+  return imgDbPromise;
+}
+function imgKey() {
+  return "g-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+function idbPutImage(key, dataUri) {
+  return imgDb().then(function (db) {
+    if (!db) return false;
+    return new Promise(function (resolve) {
+      try {
+        var tx = db.transaction(IMG_STORE, "readwrite");
+        tx.objectStore(IMG_STORE).put({ data: dataUri, ts: Date.now() }, key);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { resolve(false); };
+        tx.onabort = function () { resolve(false); };
+      } catch (e) { resolve(false); }
+    });
+  });
+}
+function idbGetImage(key) {
+  if (imgMem[key]) return Promise.resolve(imgMem[key]);
+  return imgDb().then(function (db) {
+    if (!db) return null;
+    return new Promise(function (resolve) {
+      try {
+        var req = db.transaction(IMG_STORE, "readonly").objectStore(IMG_STORE).get(key);
+        req.onsuccess = function () { var v = req.result; resolve(v && v.data ? v.data : null); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  });
+}
+/* Fallback when IndexedDB is unavailable: a small JPEG thumbnail kept
+   in localStorage (async; re-saves chats when ready). */
+function makeThumbnail(dataUri, done) {
+  try {
+    var im = new Image();
+    im.onload = function () {
+      try {
+        var max = 512, w = im.naturalWidth || max, h = im.naturalHeight || max;
+        var s = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s));
+        var ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(im, 0, 0, c.width, c.height);
+        done(c.toDataURL("image/jpeg", 0.72));
+      } catch (e) { done(null); }
+    };
+    im.onerror = function () { done(null); };
+    im.src = dataUri;
+  } catch (e) { done(null); }
+}
+function replaceRef(ref, value) {
+  var changed = false;
+  state.chats.forEach(function (c) {
+    (c.turns || []).forEach(function (t) {
+      var list = t.data && t.data.generated_images;
+      if (!Array.isArray(list)) return;
+      list.forEach(function (im) { if (im && im.url === ref) { im.url = value; changed = true; } });
+    });
+  });
+  if (changed) saveChats();
+}
+function dropRef(ref) {
+  var changed = false;
+  state.chats.forEach(function (c) {
+    (c.turns || []).forEach(function (t) {
+      var list = t.data && t.data.generated_images;
+      if (!Array.isArray(list)) return;
+      var keep = list.filter(function (im) { return !(im && im.url === ref); });
+      if (keep.length !== list.length) { t.data.generated_images = keep; changed = true; }
+    });
+  });
+  if (changed) saveChats();
+}
+function storeGeneratedImage(dataUri) {
+  var key = imgKey();
+  imgMem[key] = dataUri;
+  idbPutImage(key, dataUri).then(function (ok) {
+    if (ok) return;
+    makeThumbnail(dataUri, function (thumb) {
+      if (thumb) replaceRef("idb:" + key, thumb); else dropRef("idb:" + key);
+    });
+  });
+  return key;
+}
+function storedImageKeys() {
+  var keys = {};
+  state.chats.forEach(function (c) {
+    (c.turns || []).forEach(function (t) {
+      var list = t.data && t.data.generated_images;
+      if (!Array.isArray(list)) return;
+      list.forEach(function (im) {
+        if (im && typeof im.url === "string" && im.url.indexOf("idb:") === 0) keys[im.url.slice(4)] = true;
+      });
+    });
+  });
+  return keys;
+}
+/* Remove stored images that no saved chat references any more. */
+function pruneStoredImages() {
+  var keep = storedImageKeys();
+  Object.keys(imgMem).forEach(function (k) { if (!keep[k]) delete imgMem[k]; });
+  imgDb().then(function (db) {
+    if (!db) return;
+    try {
+      var tx = db.transaction(IMG_STORE, "readwrite");
+      var req = tx.objectStore(IMG_STORE).getAllKeys();
+      req.onsuccess = function () {
+        (req.result || []).forEach(function (k) { if (!keep[k]) tx.objectStore(IMG_STORE).delete(k); });
+      };
+    } catch (e) { /* ignore */ }
+  });
+}
+function dataUriToBlobUrl(dataUri) {
+  try {
+    var parts = String(dataUri).split(",");
+    var mime = (parts[0].match(/data:([^;]+)/) || [])[1] || "image/png";
+    var bin = atob(parts[1] || "");
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([arr], { type: mime }));
+  } catch (e) { return dataUri; }
+}
+function downloadName(dataUri, prompt) {
+  var ext = /^data:image\\/jpe?g/i.test(dataUri) ? "jpg" : /^data:image\\/webp/i.test(dataUri) ? "webp" : "png";
+  var base = String(prompt || "documind-image").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+  return (base || "documind-image") + "." + ext;
 }
 
 /* ---------------- thread rendering ---------------- */
@@ -886,19 +1078,53 @@ function imageSrc(im) {
 }
 function addGallery(card, images, generated) {
   if (!Array.isArray(images) || !images.length) return;
-  var g = el("div", "gallery"); g.setAttribute("aria-label", generated ? "Generated images" : "Related images");
+  var g = el("div", generated ? "gallery generated-gallery" : "gallery");
+  g.setAttribute("aria-label", generated ? "Generated images" : "Related images");
   images.slice(0, 8).forEach(function (im) {
     if (typeof im === "string") im = { url: im };
-    var src = imageSrc(im); if (!src) return;
-    var fig = el("figure"); var img = el("img"); img.src = src; img.loading = "lazy";
+    var ref = typeof im.url === "string" && im.url.indexOf("idb:") === 0 ? im.url.slice(4) : null;
+    var src = ref ? "" : imageSrc(im);
+    if (!ref && !src) return;
+    var fig = el("figure"); var img = el("img"); img.loading = "lazy";
     img.alt = im.title || im.prompt || (generated ? "Generated image" : "Related image");
     img.addEventListener("error", function () { if (fig.parentNode) fig.parentNode.removeChild(fig); });
     fig.appendChild(img);
     var credit = [generated ? "Generated" : null, im.title || im.prompt, im.license, im.provider].filter(Boolean).join(" · ");
     if (credit) fig.appendChild(el("figcaption", "", credit));
+    if (generated) {
+      var dl = el("a", "img-download", "Download");
+      dl.setAttribute("aria-label", "Download generated image");
+      dl.title = "Download this image";
+      dl.hidden = true;
+      fig.appendChild(dl);
+      fig._download = dl;
+    }
     g.appendChild(fig);
+    if (ref) {
+      idbGetImage(ref).then(function (data) {
+        if (data) showGenerated(fig, img, data, im);
+        else missingImage(fig);
+      });
+    } else if (generated) {
+      showGenerated(fig, img, src, im);
+    } else {
+      img.src = src;
+    }
   });
   if (g.children.length) card.appendChild(g);
+}
+function showGenerated(fig, img, src, im) {
+  img.src = src;
+  var dl = fig._download;
+  if (!dl) return;
+  dl.href = /^data:/i.test(src) ? dataUriToBlobUrl(src) : src;
+  dl.download = downloadName(src, im.prompt || im.title);
+  if (/^https:/i.test(src)) { dl.target = "_blank"; dl.rel = "noopener noreferrer"; }
+  dl.hidden = false;
+}
+function missingImage(fig) {
+  while (fig.firstChild) fig.removeChild(fig.firstChild);
+  fig.appendChild(el("div", "img-missing", "This generated image is no longer saved in this browser."));
 }
 function setStatus(card, text) { var s = card.querySelector(".status-text"); if (s) s.textContent = text; }
 
@@ -1678,7 +1904,7 @@ function settingsPanel() {
   rate.value = String(state.settings.rate || 1); rate.addEventListener("change", function () { state.settings.rate = parseFloat(rate.value); saveSettings(); });
   body.appendChild(field("Read-aloud speed", rate, "set-rate"));
   var clr = el("button", "btn", "Delete all chats in this browser"); clr.type = "button";
-  clr.addEventListener("click", function () { if (!confirm("Delete all saved chats from this browser?")) return; state.chats = []; saveChats(); newChat(); toast("Chats deleted"); });
+  clr.addEventListener("click", function () { if (!confirm("Delete all saved chats from this browser?")) return; state.chats = []; saveChats(); pruneStoredImages(); newChat(); toast("Chats deleted"); });
   body.appendChild(clr);
   var p = el("p", "muted"); p.style.marginTop = "14px"; p.appendChild(document.createTextNode("Keyboard: Enter sends, Shift+Enter adds a line, Esc closes panels. Prefer the old layout? "));
   var a = el("a", "", "Open classic view"); a.href = "/classic"; p.appendChild(a); body.appendChild(p);
@@ -1690,4 +1916,5 @@ loadHealth(); refreshUploads(); loadMe();
 var params = new URLSearchParams(location.search);
 if (params.get("q")) ask(params.get("q"));
 })();
+try { setTimeout(pruneStoredImages, 1500); } catch (e) { /* ignore */ }
 """
