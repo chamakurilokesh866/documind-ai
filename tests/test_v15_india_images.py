@@ -19,9 +19,19 @@ class IndiaGeneratedImagesTest(unittest.TestCase):
         self.assertIn("object-fit:contain", img.split("}")[0])
 
     def test_download_button(self):
-        self.assertIn('el("a", "img-download", "Download")', INDIA_JS)
+        # v15.1: the Download text button is replaced by a round download
+        # arrow overlaid at the image's top-right corner.
+        self.assertNotIn('el("a", "img-download", "Download")', INDIA_JS)
+        self.assertIn('dl.setAttribute("aria-label", "Download image")', INDIA_JS)
         self.assertIn("dl.download = downloadName(", INDIA_JS)
-        self.assertIn(".img-download{", INDIA_CSS)
+        self.assertIn(".img-actions{position:absolute;top:8px;right:8px", INDIA_CSS)
+
+    def test_reply_arrow_attaches_image_as_context(self):
+        self.assertIn('reply.setAttribute("aria-label", "Reply to this image")', INDIA_JS)
+        self.assertIn("function setReplyImage(", INDIA_JS)
+        self.assertIn("if (replyImage) v = replyQuestion(v);", INDIA_JS)
+        self.assertIn('"generate an image of " + subject + ". Edit: " + text', INDIA_JS)
+        self.assertIn(".reply-image-chip{", INDIA_CSS)
 
     def test_images_persist_by_reference_not_base64(self):
         # Saved chats keep a small idb: reference; the image itself

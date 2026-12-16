@@ -386,6 +386,19 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
 .learn-notice{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
 .learn-check{font-size:13px!important;font-weight:400!important;display:flex;gap:6px;align-items:flex-start}
 .learn-actions{display:flex;gap:8px;flex-wrap:wrap}
+/* overlay actions on generated images */
+.gen-figure{position:relative}
+.img-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .15s ease;z-index:2}
+.gen-figure:hover .img-actions,.gen-figure:focus-within .img-actions{opacity:1}
+@media (hover:none),(max-width:768px){.img-actions{opacity:1}}
+.img-act{width:32px;height:32px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;padding:0;text-decoration:none;backdrop-filter:blur(4px)}
+.img-act[hidden]{display:none}
+.img-act:hover,.img-act:focus-visible{background:rgba(0,0,0,.8);outline:2px solid #fff;outline-offset:1px}
+.reply-image-chip{display:flex;align-items:center;gap:8px;margin:0 auto 6px;max-width:var(--thread, 768px);padding:6px 8px;border:1px solid var(--line);border-radius:12px;font-size:12.5px}
+.reply-image-chip[hidden]{display:none}
+.reply-image-chip img{width:36px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+.reply-image-label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.reply-image-x{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:50%}
 """
 
 INDIA_JS = """/* DocuMind AI - India-first interface (v15 "Bharat").
@@ -1108,6 +1121,69 @@ function imageSrc(im) {
   if (!u && im.b64_json) u = "data:image/png;base64," + im.b64_json;
   return (/^https:\\/\\//i.test(u) || /^data:image\\/(png|jpe?g|webp|gif);base64,/i.test(u) || /^\\/[^/]/.test(u)) ? u : "";
 }
+/* ---------- overlay actions: download arrow + reply arrow ---------- */
+var replyImage = null;
+function svgIcon(paths) {
+  var ns = "http://www.w3.org/2000/svg";
+  var svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "16"); svg.setAttribute("height", "16");
+  svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "2.2");
+  svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  paths.forEach(function (d) { var pth = document.createElementNS(ns, "path"); pth.setAttribute("d", d); svg.appendChild(pth); });
+  return svg;
+}
+function imageActions() {
+  var box = el("div", "img-actions");
+  var dl = el("a", "img-act");
+  dl.setAttribute("aria-label", "Download image"); dl.title = "Download image"; dl.hidden = true;
+  dl.appendChild(svgIcon(["M12 4v11", "m7 10 5 5 5-5", "M5 20h14"]));
+  var reply = el("button", "img-act");
+  reply.type = "button";
+  reply.setAttribute("aria-label", "Reply to this image"); reply.title = "Reply to this image";
+  reply.appendChild(svgIcon(["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"]));
+  box.appendChild(dl); box.appendChild(reply);
+  return { box: box, dl: dl, reply: reply };
+}
+function replyChip() {
+  var chip = document.getElementById("reply-image-chip");
+  if (chip) return chip;
+  chip = el("div", "reply-image-chip"); chip.id = "reply-image-chip"; chip.hidden = true;
+  var wrap = $("composer").parentNode;
+  wrap.insertBefore(chip, $("composer"));
+  return chip;
+}
+function setReplyImage(src, prompt) {
+  if (!src) return;
+  replyImage = { src: src, prompt: String(prompt || "").trim() };
+  var chip = replyChip();
+  while (chip.firstChild) chip.removeChild(chip.firstChild);
+  var thumb = el("img"); thumb.src = src; thumb.alt = ""; chip.appendChild(thumb);
+  chip.appendChild(el("span", "reply-image-label", "Replying to image" + (replyImage.prompt ? ": " + replyImage.prompt : "")));
+  var x = el("button", "reply-image-x", "\\u00d7"); x.type = "button";
+  x.setAttribute("aria-label", "Cancel reply to image"); x.title = "Cancel reply";
+  x.addEventListener("click", clearReplyImage);
+  chip.appendChild(x);
+  chip.hidden = false;
+  q.placeholder = "Describe the change, e.g. make it more realistic";
+  q.focus();
+}
+function clearReplyImage() {
+  replyImage = null;
+  var chip = document.getElementById("reply-image-chip");
+  if (chip) { chip.hidden = true; while (chip.firstChild) chip.removeChild(chip.firstChild); }
+  q.placeholder = "Ask anything";
+}
+function replyQuestion(text) {
+  /* A reply becomes an image request about that image. Only the prompt
+     text is sent to the server, never the image data. */
+  if (!replyImage) return text;
+  var subject = replyImage.prompt;
+  clearReplyImage();
+  if (!subject) return text;
+  if (/^(please\\s+)?(generate|create|draw|make|paint)\\s+(an?\\s+)?(image|picture|photo)\\b/i.test(text) && !/\\b(it|this|that)\\b/i.test(text)) return text;
+  return "generate an image of " + subject + ". Edit: " + text;
+}
 function addGallery(card, images, generated) {
   if (!Array.isArray(images) || !images.length) return;
   var g = el("div", generated ? "gallery generated-gallery" : "gallery");
@@ -1124,12 +1200,14 @@ function addGallery(card, images, generated) {
     var credit = [generated ? "Generated" : null, im.title || im.prompt, im.license, im.provider].filter(Boolean).join(" · ");
     if (credit) fig.appendChild(el("figcaption", "", credit));
     if (generated) {
-      var dl = el("a", "img-download", "Download");
-      dl.setAttribute("aria-label", "Download generated image");
-      dl.title = "Download this image";
-      dl.hidden = true;
-      fig.appendChild(dl);
-      fig._download = dl;
+      fig.classList.add("gen-figure");
+      var actions = imageActions();
+      fig.appendChild(actions.box);
+      fig._download = actions.dl;
+      fig._prompt = im.prompt || im.title || "";
+      actions.reply.addEventListener("click", function () {
+        setReplyImage(img.src, fig._prompt);
+      });
     }
     g.appendChild(fig);
     if (ref) {
@@ -1554,7 +1632,7 @@ q.addEventListener("input", function () { autoGrow(); updateSend(); });
 q.addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit ? $("composer").requestSubmit() : submit(); }
 });
-function submit() { var v = q.value.trim(); if (!v || state.asking) return; q.value = ""; autoGrow(); updateSend(); if (!hook("beforeAsk", v)) ask(v); }
+function submit() { var v = q.value.trim(); if (!v || state.asking) return; if (replyImage) v = replyQuestion(v); q.value = ""; autoGrow(); updateSend(); if (!hook("beforeAsk", v)) ask(v); }
 $("composer").addEventListener("submit", function (e) { e.preventDefault(); submit(); });
 
 /* ---------------- starters & greeting ---------------- */
