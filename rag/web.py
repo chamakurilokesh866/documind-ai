@@ -120,6 +120,7 @@ from .imagegen import (
     image_generation_configured,
     image_status,
 )
+from .imageprompt import english_image_prompt
 from .features import (
     cv_job_match,
     document_xray,
@@ -160,6 +161,7 @@ from .decider import (
     routing_question,
 )
 from .router import (AI_LABELS, SOURCE_LABELS, classify,
+                     image_followup_prompt,
                      is_complex_reasoning, resolve_agent)
 from .text import tokenize
 from .images import search_images, wants_images
@@ -427,6 +429,20 @@ def _relevant(question: str, texts: list[str], *, limit: int) -> list[int]:
 _DUMMY_PASSWORD_HASH = hash_password("documind-dummy-password")
 
 
+_IMAGE_ERROR_REASONS = {
+    "auth": "the image service rejected the server key",
+    "rate_limited": "the image services are busy (rate limit)",
+    "timeout": "the image services took too long to answer",
+    "network": "the server could not reach the image services",
+    "model_not_found": "the configured image model is unavailable",
+    "invalid_image": "the image service returned an unusable image",
+    "bad_request": "the image request was rejected",
+    "provider_error": "the image services returned an error",
+    "bad_response": "the image service returned an unreadable response",
+    "empty_response": "the image service returned no image",
+}
+
+
 class RagWebApp:
     """Transport-independent API logic (unit-testable without sockets)."""
 
@@ -565,6 +581,9 @@ class RagWebApp:
                     img["attempted_models"],
                 "image_generation_candidate_models":
                     img["candidate_models"],
+                # v14.4: free fallbacks tried after the main provider.
+                "image_generation_fallback_providers":
+                    img.get("fallback_providers", []),
                 # VisionMind-1B agent + its current engine (honest
                 # disclosure; engine swaps via env, brand stays).
                 "visionmind": VISIONMIND_NAME,
@@ -1333,6 +1352,18 @@ class RagWebApp:
             question, has_uploads=bool(uploads),
             has_history=bool(clean_history),
         )
+        # v14.4: follow-ups to a generated image ("Create a variation
+        # in a different style", "Make it more realistic and
+        # detailed", "Turn this into a poster", "make it night").
+        if route.intent != "image_generate" and clean_history and                 model_id in ("auto", VISIONMIND_ID, MODEL_ID):
+            followup = image_followup_prompt(question, clean_history)
+            if followup:
+                route.intent = "image_generate"
+                route.image_prompt = followup
+                route.image_query = followup
+                route.wants_images = False
+                route.sources, route.source_labels = [], []
+                route.knowledge_mode = "general"
         # Manual ResearchMind-1B: research report for substantive
         # questions (smalltalk still chats, image/code keep agents).
         if model_id == RESEARCHMIND_ID and route.intent in (
@@ -2322,6 +2353,7 @@ class RagWebApp:
         """
         route = prep["route"]
         prompt = route.image_prompt or prep["question"]
+        display_prompt = prompt
         prep["generated_images"] = []
         if prep["agent_mode"] == CODEMIND_ID:
             prep["image_generation"] = {
@@ -2333,8 +2365,21 @@ class RagWebApp:
                 confidence=1.0, abstained=False, mode="chat",
                 route=route.to_dict(), label="CodeMind-1B — coding only",
             ), []
+        # v14.4: image models misread Indian-language prompts, so
+        # translate them to English first (glossary, then server AI).
+        model_prompt, prompt_method = english_image_prompt(prompt)
+        if not model_prompt.strip() or model_prompt.strip().lower() in (
+                "generate an image", "generate image", "image"):
+            return Answer(
+                question=prep["question"],
+                text="What should the image show? Describe it, for "
+                     "example: “generate an image of a tiger in a "
+                     "forest”.",
+                confidence=1.0, abstained=False, mode="image",
+                route=route.to_dict(), label="Image prompt needed",
+            ), []
         try:
-            generated = generate_image(prompt)
+            generated = generate_image(model_prompt)
         except ImageGenError as exc:
             prep["image_generation"] = {
                 **image_status(),
@@ -2350,25 +2395,27 @@ class RagWebApp:
                 {**img, "generated": False, "retrieved": True}
                 for img in retrieved
             ]
+            reason = _IMAGE_ERROR_REASONS.get(
+                exc.category, exc.category.replace("_", " "))
             if exc.category == "not_configured":
                 text = (
-                    "Image generation is not configured on this server "
-                    "yet, so I can't create a new image. "
+                    "Image generation is not configured on this server, "
+                    "so I can't create a new image. "
                     + ("Here are retrieved pictures of "
-                       f"{prompt} instead — these are existing photos, "
-                       "not AI-generated."
+                       f"{display_prompt} instead — these are existing "
+                       "photos, not AI-generated."
                        if retrieved else
                        "I also couldn't find retrieved pictures of "
-                       f"{prompt} right now.")
+                       f"{display_prompt} right now.")
                 )
             else:
                 text = (
-                    "I couldn't generate that image right now "
-                    f"({exc.category.replace('_', ' ')}). "
+                    "Sorry, I couldn't generate that image right now: "
+                    f"{reason}. "
                     + ("Here are retrieved pictures instead — existing "
                        "photos, not AI-generated."
                        if retrieved else
-                       "Please try again in a moment.")
+                       "Please try again in a minute.")
                 )
             return Answer(
                 question=prep["question"], text=text, confidence=1.0,
@@ -2376,6 +2423,10 @@ class RagWebApp:
                 label="Retrieved pictures — not generated"
                     if retrieved else "Image generation unavailable",
             ), retrieved
+        generated = {**generated, "prompt": display_prompt}
+        if model_prompt != prompt:
+            generated["model_prompt"] = model_prompt
+            generated["prompt_translation"] = prompt_method
         prep["generated_images"] = [generated]
         prep["image_generation"] = {
             **image_status(), "configured": True,
@@ -2383,9 +2434,14 @@ class RagWebApp:
             "provider": generated.get("provider"),
             "model": generated.get("model"),
         }
+        text = f"Here's your VisionMind-1B image of {display_prompt}."
+        if generated.get("fallback_used") and \
+                generated.get("primary_error") != "not_configured":
+            text += (" (The main image service didn't respond, so a "
+                     "backup image service created it.)")
         return Answer(
             question=prep["question"],
-            text=f"Here's your VisionMind-1B image of {prompt}.",
+            text=text,
             confidence=1.0, abstained=False, mode="image",
             route=route.to_dict(), label=AI_LABELS["image_generate"],
         ), []

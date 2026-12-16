@@ -101,7 +101,7 @@ class TestV7Endpoints(unittest.TestCase):
         self.app = small_app()
         self._saved = {k: os.environ.get(k) for k in
                        ("NVIDIA_API_KEY", "IMAGE_API_KEY",
-                        "WHATSAPP_VERIFY_TOKEN")}
+                        "WHATSAPP_VERIFY_TOKEN", "IMAGE_FALLBACKS")}
         for k in self._saved:
             os.environ.pop(k, None)
 
@@ -139,6 +139,7 @@ class TestV7Endpoints(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_poster_pipeline_honest_without_image_key(self):
+        os.environ["IMAGE_FALLBACKS"] = "off"  # v14.4: fallbacks disabled
         status, body = self.app.poster(
             None, {"topic": "Kidney health camp"})
         self.assertEqual(status, 200)
@@ -235,3 +236,18 @@ class TestV7Endpoints(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

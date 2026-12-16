@@ -172,6 +172,7 @@ class TestSlugChain(SlugChainBase):
         self.assertIsNone(image_status()["working_model"])
 
     def test_auth_and_rate_limit_stop_chain(self):
+        os.environ["IMAGE_FALLBACKS"] = "off"  # v14.4: primary provider only
         for code, category in ((401, "auth"), (429, "rate_limited")):
             reset_image_slug_state()
             urls = []
@@ -188,6 +189,7 @@ class TestSlugChain(SlugChainBase):
             self.assertEqual(len(urls), 1)
 
     def test_explicit_model_respected_exactly(self):
+        os.environ["IMAGE_FALLBACKS"] = "off"  # v14.4: primary provider only
         os.environ["IMAGE_MODEL"] = "black-forest-labs/flux.1-schnell"
         urls = []
 
@@ -236,3 +238,18 @@ class TestSlugChain(SlugChainBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

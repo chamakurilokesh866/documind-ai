@@ -173,6 +173,7 @@ class TestNvidiaGenerate(NvidiaImageGenBase):
                          "black-forest-labs/flux_1-schnell")
 
     def test_explicit_model_has_no_fallback(self):
+        os.environ["IMAGE_FALLBACKS"] = "off"  # v14.4: primary provider only
         os.environ["IMAGE_MODEL"] = "black-forest-labs/flux.1-dev"
         urls = []
 
@@ -292,3 +293,18 @@ class TestVisionMindAgent(NvidiaImageGenBase):
                        "Describe an image for VisionMind-1B",
                        "Auto-switched to "):
             self.assertIn(marker, INDEX_HTML)
+
+
+def setUpModule():
+    # v14.4: unit tests must never call real fallback image
+    # providers; tests for the fallbacks enable them with mocks.
+    global _dm_saved_fallbacks
+    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
+    os.environ["IMAGE_FALLBACKS"] = "off"
+
+
+def tearDownModule():
+    if _dm_saved_fallbacks is None:
+        os.environ.pop("IMAGE_FALLBACKS", None)
+    else:
+        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks
