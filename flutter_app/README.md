@@ -32,7 +32,7 @@ setting is the supported way; the default is compiled in).
   official data** — always verify on official counselling/NSP sites.
 - Material 3, custom teal theme, dark/light/system, iOS-style Liquid
   Glass (translucent blurred chrome/cards, specular borders; default
-  on iOS/macOS, toggle in Settings), SVG logo + Material vector icons
+  on iOS/macOS, toggle in Settings), real Documind logo (`assets/documind-logo.png`, icon mark `assets/documind-icon.png`) + Material vector icons; regenerate platform icons/splash with `python3 tool/generate_icons.py`
   only (no emojis anywhere in the UI), markdown + code
   rendering, copy/share, pinch-zoom image viewer, chat history saved
   locally (shared_preferences), drawer on phones / sidebar on

@@ -11,7 +11,6 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
@@ -24,6 +23,44 @@ const defaultBackend = String.fromEnvironment(
   'DOCUMIND_BACKEND',
   defaultValue: 'https://documind-ai-h4cm.onrender.com',
 );
+
+/// Real Documind icon mark (cropped from assets/documind-logo.png by
+/// tool/generate_icons.py).
+class DocumindLogo extends StatelessWidget {
+  const DocumindLogo({super.key, this.size = 32});
+  final double size;
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * 0.22),
+    child: Image.asset(
+      'assets/documind-icon.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      semanticLabel: 'Documind AI logo',
+    ),
+  );
+}
+
+/// Full Documind lockup on a white card so it reads in dark mode too.
+class DocumindWordmark extends StatelessWidget {
+  const DocumindWordmark({super.key, this.width = 260});
+  final double width;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Image.asset(
+      'assets/documind-logo.png',
+      width: width,
+      fit: BoxFit.contain,
+      semanticLabel: 'Documind AI',
+    ),
+  );
+}
 
 void main() => runApp(const DocumindApp());
 
@@ -402,7 +439,7 @@ class _HomePageState extends State<HomePage> {
             : null,
         title: Row(
           children: [
-            SvgPicture.asset('assets/logo.svg', width: 30, height: 30),
+            const DocumindLogo(size: 32),
             const SizedBox(width: 10),
             const Flexible(
               child: Text(
@@ -488,6 +525,19 @@ class _HomePageState extends State<HomePage> {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              DocumindLogo(size: 40),
+              SizedBox(width: 10),
+              Text(
+                'Documind AI',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
         FilledButton.icon(
           onPressed: _newChat,
           icon: const Icon(Icons.add),
@@ -649,7 +699,7 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SvgPicture.asset('assets/logo.svg', width: 56, height: 56),
+            const DocumindWordmark(width: 260),
             const SizedBox(height: 12),
             Text(
               'Namaste! Ask Documind anything.',
@@ -1124,6 +1174,23 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.all(16),
       children: [
         Text('Settings', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: 16),
+        const Card(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              children: [
+                DocumindWordmark(width: 240),
+                SizedBox(height: 8),
+                Text(
+                  'Documind AI — documents, coding, images and research '
+                  'in Indian languages, English and German.',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
         Card(
           child: Padding(
