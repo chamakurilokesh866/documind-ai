@@ -8,6 +8,8 @@ rag/web.py calls three small hooks:
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from pathlib import Path
 from urllib.parse import parse_qs, quote
 
@@ -25,8 +27,15 @@ _STATIC = {
 _INLINE_OK = ("application/pdf", "text/html; charset=utf-8")
 
 
+@lru_cache(maxsize=8)
 def _static(name: str) -> bytes:
     return (STATIC_DIR / name).read_bytes()
+
+
+def static_content(path: str) -> bytes | None:
+    """Studio asset bytes for a /static path (None when not ours)."""
+    entry = _STATIC.get(path)
+    return _static(entry[0]) if entry else None
 
 
 def inject(page: str) -> str:
@@ -62,8 +71,9 @@ def _send_bytes(handler, status: int, body: bytes, content_type: str,
 
 def handle_get(handler, path: str, query: str = "") -> bool:
     if path in _STATIC:
+        from ..perf.static import send_asset
         name, ctype = _STATIC[path]
-        _send_bytes(handler, 200, _static(name), ctype)
+        send_asset(handler, _static(name), ctype, query)
         return True
     if path == "/api/studio/meta":
         handler._send_json(200, default_studio().meta())

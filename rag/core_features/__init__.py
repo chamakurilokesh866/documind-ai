@@ -9,6 +9,7 @@ route, size limit and response shape lives in this package.
 from __future__ import annotations
 
 import gzip
+from urllib.parse import urlsplit
 import json
 import re
 
@@ -93,8 +94,9 @@ def _effective_session(app, user, session_id):
 def handle_get(handler, app, path: str) -> bool:
     """Serve v16 GET routes. Returns False when the path is not ours."""
     if path in STATIC:
+        from ..perf.static import send_asset
         text, ctype = STATIC[path]
-        _send_text(handler, text, ctype)
+        send_asset(handler, text, ctype, urlsplit(handler.path).query)
         return True
     if SHARE_PATH.match(path):
         _send_text(handler, SHARE_HTML, "text/html; charset=utf-8",

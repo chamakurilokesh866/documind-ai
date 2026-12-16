@@ -64,6 +64,7 @@ from __future__ import annotations
 import base64
 import binascii
 import gzip
+from functools import lru_cache
 import hashlib
 import hmac
 import html
@@ -180,6 +181,7 @@ from .model_registry import model_registry_summary
 from .feedback import record_feedback, record_preference, export_training
 from .learning import get_service as learning_service
 from .learning.retriever import wrap as learning_wrap
+from .perf.static import send_asset, versioned_page
 from .perf.cache import (gzip_bytes, normalize_question,
                          response_cache_from_env, warm_up)
 from .perf.fastpath import fast_answer
@@ -201,6 +203,31 @@ from .uploads import (
     valid_session_id,
     validate_upload_bytes,
 )
+
+
+_UI_ASSETS = {
+    "/static/india.css": (INDIA_CSS, "text/css; charset=utf-8"),
+    "/static/india.js": (INDIA_JS, "text/javascript; charset=utf-8"),
+}
+
+
+def _asset_content(path: str):
+    """Content of any same-origin /static asset (for ?v= hashes)."""
+    if path in _UI_ASSETS:
+        return _UI_ASSETS[path][0]
+    if path in core_features.STATIC:
+        return core_features.STATIC[path][0]
+    return studio_web.static_content(path)
+
+
+@lru_cache(maxsize=4)
+def _render_page(page: str) -> str:
+    return versioned_page(studio_web.inject(page), _asset_content)
+
+
+def _rendered_page() -> str:
+    """The / page with studio assets injected and versioned asset URLs."""
+    return _render_page(_default_page())
 
 
 def _default_page() -> str:
@@ -3326,30 +3353,18 @@ def make_handler(app: RagWebApp):
             # v15: the India-first UI is the default page; the previous
             # single-file UI stays at /classic (DOCUMIND_UI=classic
             # restores it as the default).
-            static = {
-                "/": (studio_web.inject(_default_page()),
-                      "text/html; charset=utf-8"),
-                "/index.html": (studio_web.inject(_default_page()),
-                                "text/html; charset=utf-8"),
-                "/classic": (INDEX_HTML, "text/html; charset=utf-8"),
-                "/static/india.css": (INDIA_CSS, "text/css; charset=utf-8"),
-                "/static/india.js": (INDIA_JS,
-                                     "text/javascript; charset=utf-8"),
-            }
-            if path in static:
-                text, content_type = static[path]
-                body = text.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
-                    body = gzip_bytes(text)  # v15.1: compressed once
-                    self.send_header("Content-Encoding", "gzip")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self._security_headers()
-                self.end_headers()
-                if self.command != "HEAD":
-                    self.wfile.write(body)
+            # v16: pages revalidate via ETag (304); /static assets are
+            # referenced with ?v=<hash> and cached immutably; gzip is
+            # computed once per asset (rag/perf/static.py).
+            if path in ("/", "/index.html"):
+                send_asset(self, _rendered_page(), "text/html; charset=utf-8")
+                return
+            if path == "/classic":
+                send_asset(self, INDEX_HTML, "text/html; charset=utf-8")
+                return
+            asset = _UI_ASSETS.get(path)
+            if asset is not None:
+                send_asset(self, asset[0], asset[1], parsed.query)
                 return
             if core_features.handle_get(self, app, path):  # v16 routes
                 return
@@ -3678,8 +3693,12 @@ def _warm_up(app: "RagWebApp") -> None:
     try:
         warm_up(app.retriever)
         learning_service().learned_index()
-        for text in (_default_page(), INDIA_CSS, INDIA_JS):
-            gzip_bytes(text)
+        from .perf.static import prepared
+        prepared(_rendered_page())
+        for text in (INDIA_CSS, INDIA_JS, INDEX_HTML):
+            prepared(text)
+        for content, _ in core_features.STATIC.values():
+            prepared(content)
     except Exception:
         pass
 
