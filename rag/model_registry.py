@@ -14,7 +14,7 @@ from pathlib import Path
 
 _FALLBACK = {
     "schema_version": 1,
-    "updated": "2026-12-15",
+    "updated": "2026-12-16",
     "provider_priority": [
         {"rank": 1, "provider": "documind"},
         {"rank": 2, "provider": "llm"},
@@ -23,7 +23,8 @@ _FALLBACK = {
     ],
     "models": [
         {"id": "documind-1b", "display_name": "Documind-1B",
-         "status": "training",
+         "status": "hosted_zerogpu",
+         "hf_model": "LokeshUE/documind-1b",
          "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
          "base_parameters": "1.5B"},
         {"id": "visionmind-1b", "display_name": "VisionMind-1B",
@@ -63,6 +64,7 @@ def model_registry_summary() -> dict:
         ],
         "models": [
             {"id": m.get("id"), "status": m.get("status"),
+             "hf_model": m.get("hf_model"),
              "base_model": m.get("base_model"),
              "base_parameters": m.get("base_parameters")}
             for m in reg.get("models", [])
