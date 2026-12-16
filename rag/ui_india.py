@@ -243,10 +243,10 @@ details.more[open] summary::before{transform:rotate(90deg)}
 .md code{font-family:var(--font-mono);background:var(--surface);padding:.1em .38em;border-radius:6px;font-size:.88em}
 .md pre{position:relative;background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:14px 16px;overflow:auto;font-size:.86rem;margin:.8em 0}
 .md pre code{background:none;padding:0;color:inherit}
-.md pre .copy-code{position:absolute;top:8px;right:8px;font-size:.74rem;border-radius:8px;border:1px solid #555;background:transparent;color:#ddd;padding:2px 10px;cursor:pointer}
+.md pre .copy-code{position:absolute;top:8px;right:8px;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.25);color:#ddd;padding:0;cursor:pointer;opacity:.8}.md pre .copy-code:hover{opacity:1;background:rgba(255,255,255,.08)}.md pre .copy-code svg{width:15px;height:15px}
 .md blockquote{border-left:3px solid var(--line);margin:.6em 0;padding:.1em .9em;color:var(--ink2)}
-.md table{border-collapse:collapse;display:block;overflow:auto}
-.md td,.md th{border:1px solid var(--line);padding:5px 10px}
+.md .table-wrap{overflow-x:auto;margin:.8em 0;border:1px solid var(--line);border-radius:10px}.md table{border-collapse:collapse;width:100%;font-size:.94em}.md thead th{background:var(--code-bg-soft,rgba(127,127,127,.08));font-weight:600;text-align:left}.md tbody tr:nth-child(even){background:rgba(127,127,127,.04)}.md hr{border:0;border-top:1px solid var(--line);margin:1.2em 0}.md blockquote{border-left:3px solid var(--line);margin:.6em 0;padding:.1em 0 .1em 12px;color:var(--muted,inherit)}
+.md td,.md th{border-bottom:1px solid var(--line);padding:8px 12px;vertical-align:top}.md tr:last-child td{border-bottom:0}
 .cite{display:inline-grid;place-items:center;min-width:1.4em;height:1.4em;padding:0 .3em;margin:0 2px;border-radius:999px;border:0;background:var(--surface);color:var(--ink2);font-size:.7em;font-weight:600;cursor:pointer;vertical-align:.2em;line-height:1}
 .cite:hover{background:var(--ink);color:var(--bg)}
 /* sources chips + notes */
@@ -684,12 +684,27 @@ function renderMD(container, text, ctx) {
       var pre = el("pre"); var c = el("code", "", code.join("\\n"));
       if (lang) c.setAttribute("data-lang", lang.replace(/[^a-z0-9+#-]/gi, "").slice(0, 20));
       pre.appendChild(c);
-      var cb = el("button", "copy-code", "Copy"); cb.type = "button";
-      cb.setAttribute("aria-label", "Copy code");
-      cb.addEventListener("click", (function (t, btn) { return function () { copyText(t).then(function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1500); }); }; })(code.join("\\n"), cb));
+      var cb = el("button", "copy-code"); cb.type = "button"; cb.appendChild(icon("copy"));
+      cb.setAttribute("aria-label", "Copy code"); cb.title = "Copy code";
+      cb.addEventListener("click", (function (t, btn) { return function () { copyText(t).then(function () { btn.replaceChild(icon("check"), btn.firstChild); btn.title = "Copied"; setTimeout(function () { btn.replaceChild(icon("copy"), btn.firstChild); btn.title = "Copy code"; }, 1500); }); }; })(code.join("\\n"), cb));
       pre.appendChild(cb); container.appendChild(pre);
       continue;
     }
+    if (/^\\s*\\|.*\\|\\s*$/.test(line) && i + 1 < lines.length && /^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$/.test(lines[i + 1])) {
+      flushPara(); flushList();
+      var cells = function (ln) { return ln.trim().replace(/^\\||\\|$/g, "").split("|").map(function (s) { return s.trim(); }); };
+      var aligns = cells(lines[i + 1]).map(function (s) { return /^:-+:$/.test(s) ? "center" : /-:$/.test(s) ? "right" : ""; });
+      var wrap = el("div", "table-wrap"); var tbl = el("table"); var thead = el("thead"); var tr = el("tr");
+      cells(line).forEach(function (c, k) { var th = el("th"); if (aligns[k]) th.style.textAlign = aligns[k]; inline(th, c, ctx); tr.appendChild(th); });
+      thead.appendChild(tr); tbl.appendChild(thead); var tb = el("tbody"); i += 2;
+      while (i < lines.length && /^\\s*\\|.*\\|\\s*$/.test(lines[i])) {
+        var r = el("tr"); cells(lines[i]).forEach(function (c, k) { var td = el("td"); if (aligns[k]) td.style.textAlign = aligns[k]; inline(td, c, ctx); r.appendChild(td); });
+        tb.appendChild(r); i++;
+      }
+      tbl.appendChild(tb); wrap.appendChild(tbl); container.appendChild(wrap);
+      continue;
+    }
+    if (/^\\s*(-{3,}|\\*{3,}|_{3,})\\s*$/.test(line)) { flushPara(); flushList(); container.appendChild(el("hr")); i++; continue; }
     var h = /^(#{1,4})\\s+(.*)$/.exec(line);
     var ul = /^\\s*[-*•]\\s+(.*)$/.exec(line);
     var ol = /^\\s*(\\d{1,3})[.)]\\s+(.*)$/.exec(line);

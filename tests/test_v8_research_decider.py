@@ -147,7 +147,7 @@ class TestCodeUi(V8Base):
     def test_vscode_code_block_markers(self):
         for marker in (
                 "code-tab", "code-lines", "code-scroll",
-                "Download", "Wrap", "Run", "tok-kw", "tok-str",
+                "Download code file", "Toggle word wrap", "Run in sandboxed preview", "tok-kw", "tok-str",
                 "tok-num", "tok-com", "tok-fn", "tok-type",
                 "code-diff-add", "code-diff-del", '"sandbox", "allow-scripts"',
                 "Python runs on your machine"):

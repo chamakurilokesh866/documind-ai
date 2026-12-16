@@ -117,8 +117,8 @@ class TestCompactAnswerFooter(unittest.TestCase):
         self.assertIn('"answer-actions"', INDEX_HTML)
         self.assertIn(".answer-actions button{height:26px", INDEX_HTML)
         self.assertIn("font-size:11.5px", INDEX_HTML)
-        for marker in ("Like this answer", "Dislike this answer",
-                       "⧉ Copy", "↻ Regenerate"):
+        for marker in ("Good answer", "Bad answer",
+                       "Copy answer", "Regenerate answer", "iconBtn("):
             self.assertIn(marker, INDEX_HTML, marker)
 
     def test_small_followup_chips(self):

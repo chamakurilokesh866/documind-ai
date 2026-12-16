@@ -321,7 +321,7 @@ class TestV5Ui(unittest.TestCase):
     def test_code_block_rendering(self):
         for marker in (
             "code-block", "code-head", "code-lang", "copy-code",
-            "Download", "Wrap", "Run", "code-lines", "highlightCode",
+            "Download code file", "Toggle word wrap", "Run in sandboxed preview", "code-lines", "highlightCode",
             "tok-kw", "tok-str",
             "tok-com", "language-", ".badge.codemind",
             "agent-codemind",

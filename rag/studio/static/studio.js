@@ -52,6 +52,10 @@ function linkBtn(label, href, cls, iconName, newTab) {
   var a = el("a", "btn small " + (cls || "")); a.href = href; if (iconName) a.appendChild(icon(iconName)); a.appendChild(document.createTextNode(label));
   if (newTab) { a.target = "_blank"; a.rel = "noopener noreferrer"; } return a;
 }
+function iconOnly(b, label) {
+  Array.prototype.slice.call(b.childNodes).forEach(function (n) { if (n.nodeType === 3) b.removeChild(n); });
+  b.classList.add("icon-only"); b.setAttribute("aria-label", label); b.title = label; return b;
+}
 function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
 
 var META = null;
@@ -85,7 +89,7 @@ function clearBody(card) { Array.prototype.slice.call(card.children).forEach(fun
 function showError(card, msg, retry) {
   clearBody(card); card.classList.add("error");
   card.appendChild(el("p", "short", msg));
-  if (retry) { var r = btn("Try again", "", "redo"); r.addEventListener("click", function () { card.classList.remove("error"); retry(); }); card.appendChild(r); }
+  if (retry) { var r = iconOnly(btn("Try again", "", "redo"), "Try again"); r.addEventListener("click", function () { card.classList.remove("error"); retry(); }); card.appendChild(r); }
 }
 
 /* ---------- documents ---------- */
@@ -129,11 +133,11 @@ function renderDocument(card, doc, payload) {
   });
   box.appendChild(row);
   var acts = el("div", "dl-row secondary");
-  if (html) acts.appendChild(linkBtn("Print / Save as PDF", html.url + "?inline=1", "ghost", "print", true));
-  var again = btn("Regenerate", "ghost", "redo");
+  if (html) acts.appendChild(iconOnly(linkBtn("Print / Save as PDF", html.url + "?inline=1", "ghost", "print", true), "Print or save as PDF"));
+  var again = iconOnly(btn("Regenerate", "ghost", "redo"), "Regenerate");
   again.addEventListener("click", function () { var c = newCard("Document"); runDocument(payload, c); });
   acts.appendChild(again);
-  var edit = btn("Change template or format", "ghost", "spark");
+  var edit = iconOnly(btn("Change template or format", "ghost", "spark"), "Change template or format");
   edit.addEventListener("click", function () { openStudio("document", payload); });
   acts.appendChild(edit);
   box.appendChild(acts);
@@ -168,25 +172,25 @@ function renderDraft(card, d, payload) {
   box.appendChild(body);
   if (d.note) box.appendChild(el("p", "doc-note", d.note));
   var row = el("div", "dl-row");
-  var cp = btn("Copy", "primary", "copy");
+  var cp = iconOnly(btn("Copy", "", "copy"), "Copy message");
   cp.addEventListener("click", function () { copy((subj && subj.value ? "Subject: " + subj.value + "\n\n" : "") + body.value); });
   row.appendChild(cp);
-  if (subj) { var cs = btn("Copy subject", "", "copy"); cs.addEventListener("click", function () { copy(subj.value); }); row.appendChild(cs); }
+  if (subj) { var cs = iconOnly(btn("Copy subject", "", "copy"), "Copy subject"); cs.addEventListener("click", function () { copy(subj.value); }); row.appendChild(cs); }
   if (d.kind === "email" || d.kind === "letter") {
-    var mail = linkBtn("Open in mail app", "#", "", "mail");
+    var mail = iconOnly(linkBtn("Open in mail app", "#", "", "mail"), "Open in mail app");
     mail.addEventListener("click", function () { mail.href = "mailto:" + encode(d.to || "") + "?subject=" + encode(subj ? subj.value : "") + "&body=" + encode(body.value.slice(0, 1800)); });
     row.appendChild(mail);
   }
   if (d.kind === "whatsapp" || d.kind === "sms" || d.kind === "email") {
-    var wa = linkBtn("WhatsApp", "#", "", "chat", true);
+    var wa = iconOnly(linkBtn("WhatsApp", "#", "", "chat", true), "Send on WhatsApp");
     wa.addEventListener("click", function () { wa.href = "https://wa.me/?text=" + encode(body.value.slice(0, 1800)); });
     row.appendChild(wa);
   }
-  if (d.kind === "sms") { var sms = linkBtn("SMS app", "#", "", "chat"); sms.addEventListener("click", function () { sms.href = "sms:?&body=" + encode(body.value.slice(0, 600)); }); row.appendChild(sms); }
-  if (d.kind === "linkedin") { var li = linkBtn("Open LinkedIn", "#", "", "chat", true); li.addEventListener("click", function () { copy(body.value); li.href = "https://www.linkedin.com/feed/?shareActive=true&text=" + encode(body.value.slice(0, 2800)); }); row.appendChild(li); }
+  if (d.kind === "sms") { var sms = iconOnly(linkBtn("SMS app", "#", "", "chat"), "Open in SMS app"); sms.addEventListener("click", function () { sms.href = "sms:?&body=" + encode(body.value.slice(0, 600)); }); row.appendChild(sms); }
+  if (d.kind === "linkedin") { var li = iconOnly(linkBtn("Open LinkedIn", "#", "", "share", true), "Post on LinkedIn"); li.addEventListener("click", function () { copy(body.value); li.href = "https://www.linkedin.com/feed/?shareActive=true&text=" + encode(body.value.slice(0, 2800)); }); row.appendChild(li); }
   box.appendChild(row);
   var tune = el("div", "dl-row secondary");
-  var regen = btn("Regenerate", "ghost", "redo");
+  var regen = iconOnly(btn("Regenerate", "ghost", "redo"), "Regenerate");
   regen.addEventListener("click", function () { var p = Object.assign({}, payload, { variant: (d.variant || 0) + 1 }); var c = newCard(d.kind_label); runDraft(p, c); });
   tune.appendChild(regen);
   (META ? META.tones : [{ id: "formal", label: "Formal" }, { id: "friendly", label: "Friendly" }, { id: "short", label: "Short" }]).forEach(function (t) {
@@ -202,7 +206,7 @@ function renderDraft(card, d, payload) {
   ls.addEventListener("change", function () { var c = newCard(d.kind_label); runDraft(Object.assign({}, payload, { language: ls.value, variant: 0 }), c); });
   tune.appendChild(ls);
   if (d.kind === "letter" || d.kind === "email") {
-    var asDoc = btn("Make it a PDF / Word", "ghost", "file");
+    var asDoc = iconOnly(btn("Make it a PDF / Word", "ghost", "file"), "Make it a PDF or Word file");
     asDoc.addEventListener("click", function () {
       var paras = body.value.split(/\n{2,}/).map(function (p) { return { type: "paragraph", text: p }; });
       if (subj && subj.value) paras.splice(0, 0, { type: "paragraph", text: "**Subject: " + subj.value + "**" });

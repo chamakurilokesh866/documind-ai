@@ -598,7 +598,8 @@ body.agent-researchmind .model-pill{background:rgba(56,189,248,.14);border-color
   padding:8px 12px;font-size:12px;border-right:1px solid #3c3c3c;border-top:2px solid #007acc}
 .code-lang{color:#9cdcfe;text-transform:none;letter-spacing:0}
 .code-actions{display:inline-flex;gap:4px;align-items:center;margin-left:auto}
-.code-actions button{font-size:11.5px;color:#cccccc;border:1px solid transparent;border-radius:5px;padding:3px 8px}
+.code-actions button{font-size:11.5px;color:#cccccc;border:1px solid transparent;border-radius:5px;padding:3px 6px;display:inline-grid;place-items:center}
+.icon-btn .ui-ic{width:16px;height:16px;display:block;pointer-events:none}
 .code-actions button:hover{background:#3c3c3c;color:#fff}
 .code-scroll{display:flex;overflow:auto;background:#1e1e1e}
 .code-lines{flex:0 0 auto;text-align:right;padding:12px 10px 12px 14px;color:#858585;
@@ -1970,6 +1971,41 @@ function el(tag, cls, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
+/* ---------- v16 inline SVG icon buttons ---------- */
+const UI_ICONS = {
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  wrap: '<path d="M3 6h18"/><path d="M3 12h15a3 3 0 0 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  thumbup: '<path d="M7 10v11H3V10z"/><path d="M7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 17.6 21H7"/>',
+  thumbdown: '<path d="M17 14V3h4v11z"/><path d="M17 14l-4 7a2 2 0 0 1-3-2l1-5H5a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 6.4 3H17"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+  markdown: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15V9l2.5 3L11 9v6"/><path d="m15 12 2 3 2-3"/><path d="M17 9v6"/>',
+  pdf: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/><path d="M9 18h4"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>'
+};
+function uiIcon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", "16"); s.setAttribute("height", "16");
+  s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor"); s.setAttribute("stroke-width", "1.8");
+  s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round"); s.setAttribute("aria-hidden", "true");
+  s.setAttribute("class", "ui-ic");
+  const tmp = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + (UI_ICONS[name] || "") + "</svg>", "image/svg+xml");
+  Array.from(tmp.documentElement.childNodes).forEach(n => s.appendChild(document.importNode(n, true)));
+  return s;
+}
+function iconBtn(name, label, cls) {
+  const b = el("button", "icon-btn" + (cls ? " " + cls : ""));
+  b.type = "button"; b.title = label; b.setAttribute("aria-label", label);
+  b.appendChild(uiIcon(name)); return b;
+}
+function flashIcon(b, name, title, ms) {
+  const prevTitle = b.title, prev = b.firstChild;
+  b.replaceChildren(uiIcon(name)); b.title = title;
+  setTimeout(() => { b.replaceChildren(prev); b.title = prevTitle; }, ms || 1600);
+}
 /* ---------- session ---------- */
 let sessionId = localStorage.getItem("documind_session");
 if (!sessionId) {
@@ -2786,22 +2822,19 @@ function codeBlock(code, langName) {
   tab.appendChild(el("span", "code-lang", langName || "code"));
   head.appendChild(tab);
   const actions = el("span", "code-actions");
-  function codeBtn(label, title, handler) {
-    const b = el("button", "", label);
-    b.type = "button"; b.title = title;
-    b.setAttribute("aria-label", title);
+  function codeBtn(iconName, title, handler) {
+    const b = iconBtn(iconName, title);
     b.addEventListener("click", () => handler(b));
     actions.appendChild(b);
     return b;
   }
-  codeBtn("Copy", "Copy code", async b => {
+  codeBtn("copy", "Copy code", async b => {
     try {
       await navigator.clipboard.writeText(code);
-      b.textContent = "Copied ✓";
-    } catch (e) { b.textContent = "Copy failed"; }
-    setTimeout(() => { b.textContent = "Copy"; }, 1600);
+      flashIcon(b, "check", "Copied");
+    } catch (e) { b.title = "Copy failed"; }
   });
-  codeBtn("Download", "Download code file", () => {
+  codeBtn("download", "Download code file", () => {
     const url = URL.createObjectURL(
       new Blob([code], { type: "text/plain" }));
     const a = el("a");
@@ -2809,14 +2842,14 @@ function codeBlock(code, langName) {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   });
-  codeBtn("Wrap", "Toggle word wrap", b => {
+  codeBtn("wrap", "Toggle word wrap", b => {
     wrap.classList.toggle("wrap");
     b.setAttribute("aria-pressed",
       String(wrap.classList.contains("wrap")));
   });
   const runnable = ["javascript", "js", "html"].includes(langName);
   if (runnable) {
-    codeBtn("▶ Run", "Run in sandboxed preview", b => {
+    codeBtn("play", "Run in sandboxed preview", b => {
       let frame = wrap.querySelector(".code-preview");
       if (frame) { frame.remove(); b.textContent = "▶ Run"; return; }
       frame = document.createElement("iframe");
@@ -3159,8 +3192,8 @@ async function exportAnswer(format, data, question, btn) {
     a.download = ex.filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    btn.textContent = "✓ Exported";
-  } catch (e) { btn.textContent = "Export failed"; }
+    flashIcon(btn, "check", "Exported");
+  } catch (e) { btn.title = "Export failed"; }
 }
 
 function postFeedback(payload) {
@@ -3370,12 +3403,9 @@ function finalizeBot(shell, data, question, sourceOverride) {
   let feedback = {};
   try { feedback = JSON.parse(localStorage.getItem(feedbackKey) || "{}"); } catch (e) {}
   const fbId = (question || "") + "|" + String(data.answer || "").slice(0, 80);
-  [["like", "👍", "Like this answer"], ["dislike", "👎", "Dislike this answer"]]
+  [["like", "thumbup", "Good answer"], ["dislike", "thumbdown", "Bad answer"]]
     .forEach(([kind, glyph, label]) => {
-      const b = el("button", "", glyph);
-      b.type = "button";
-      b.title = label;
-      b.setAttribute("aria-label", label);
+      const b = iconBtn(glyph, label);
       b.setAttribute("aria-pressed", String(feedback[fbId] === kind));
       b.addEventListener("click", () => {
         feedback[fbId] = feedback[fbId] === kind ? null : kind;
@@ -3389,25 +3419,18 @@ function finalizeBot(shell, data, question, sourceOverride) {
       iconActions.appendChild(b);
     });
   const actions = iconActions;
-  const copyBtn = el("button", "", "⧉ Copy");
-  copyBtn.type = "button";
-  copyBtn.title = "Copy this answer to the clipboard";
-  copyBtn.setAttribute("aria-label", "Copy answer");
+  const copyBtn = iconBtn("copy", "Copy answer");
   copyBtn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(data.answer_full || data.answer);
-      copyBtn.textContent = "✓ Copied";
-      setTimeout(() => { copyBtn.textContent = "⧉ Copy"; }, 1600);
-    } catch (e) { copyBtn.textContent = "Copy failed"; }
+      flashIcon(copyBtn, "check", "Copied");
+    } catch (e) { copyBtn.title = "Copy failed"; }
   });
   actions.appendChild(copyBtn);
-  const ttsBtn = el("button", "", "🔊 Listen");
-  ttsBtn.type = "button";
-  ttsBtn.title = "Read this answer aloud";
-  ttsBtn.setAttribute("aria-label", "Listen to answer");
+  const ttsBtn = iconBtn("volume", "Read answer aloud");
   ttsBtn.addEventListener("click", () => {
     if (!("speechSynthesis" in window)) {
-      ttsBtn.textContent = "No TTS"; return;
+      ttsBtn.title = "Read aloud is not supported in this browser"; ttsBtn.disabled = true; return;
     }
     speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(
@@ -3417,19 +3440,14 @@ function finalizeBot(shell, data, question, sourceOverride) {
   });
   actions.appendChild(ttsBtn);
   if (question) {
-    const regen = el("button", "", "↻ Regenerate");
-    regen.type = "button";
-    regen.title = "Ask the same question again";
-    regen.setAttribute("aria-label", "Regenerate answer");
+    const regen = iconBtn("refresh", "Regenerate answer");
     regen.addEventListener("click", () => ask(question, sourceOverride, true));
     actions.appendChild(regen);
   }
-  [["markdown", "⬇ MD"], ["pdf", "⬇ PDF"],
-   ["share_card", "⬇ Share card"]].forEach(([fmt, label]) => {
-    const b = el("button", "", label);
-    b.type = "button";
-    b.title = "Export this answer as " + fmt.replace("_", " ");
-    b.setAttribute("aria-label", "Export answer as " + fmt);
+  [["markdown", "markdown", "Download answer as Markdown"],
+   ["pdf", "pdf", "Download answer as PDF"],
+   ["share_card", "image", "Download answer as a share card image"]].forEach(([fmt, ic, label]) => {
+    const b = iconBtn(ic, label);
     b.addEventListener("click", () => exportAnswer(fmt, data, question, b));
     actions.appendChild(b);
   });

@@ -290,8 +290,8 @@ class TestReferenceUi(unittest.TestCase):
         self.assertIn("Auto — everything", INDEX_HTML)
 
     def test_like_dislike_route_chip_and_shortcuts(self):
-        self.assertIn("Like this answer", INDEX_HTML)
-        self.assertIn("Dislike this answer", INDEX_HTML)
+        self.assertIn("Good answer", INDEX_HTML)
+        self.assertIn("Bad answer", INDEX_HTML)
         self.assertIn("documind_feedback", INDEX_HTML)
         self.assertIn("route-chip", INDEX_HTML)
         self.assertIn("sources_used", INDEX_HTML)

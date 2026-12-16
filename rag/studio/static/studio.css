@@ -28,3 +28,8 @@
 .studio-tabs{display:flex;gap:8px;margin:4px 0 14px}
 .studio-check{display:flex;align-items:center;gap:6px;font-size:.92rem;margin-top:6px}
 @media (max-width:640px){.doc-outline{columns:1}.doc-card,.draft-card{padding:12px}}
+
+.btn.icon-only{width:34px;height:34px;padding:0;display:inline-grid;place-items:center;border-radius:9px}
+.btn.icon-only .ic{width:17px;height:17px;margin:0}
+.dl-row .btn.icon-only{color:var(--ink-2,inherit)}
+.dl-row .btn.icon-only:hover{background:var(--hover,rgba(127,127,127,.12))}
