@@ -1,0 +1,322 @@
+{
+ "bn": {
+  "n_texts": 31,
+  "words_counted": 562,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 4360,
+   "tokens_per_word_all": 5.383,
+   "tokens_native_only": 4020,
+   "tokens_per_word_native": 7.153
+  },
+  "sarvam1": {
+   "tokens_all": 1456,
+   "tokens_per_word_all": 1.798,
+   "tokens_native_only": 987,
+   "tokens_per_word_native": 1.756
+  }
+ },
+ "bn-Latn": {
+  "n_texts": 4,
+  "words_counted": 16,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 36,
+   "tokens_per_word_all": 2.25,
+   "tokens_per_word_native": 2.25
+  },
+  "sarvam1": {
+   "tokens_all": 46,
+   "tokens_per_word_all": 2.875,
+   "tokens_per_word_native": 2.875
+  }
+ },
+ "de": {
+  "n_texts": 20,
+  "words_counted": 244,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 448,
+   "tokens_per_word_all": 1.836,
+   "tokens_per_word_native": 1.836
+  },
+  "sarvam1": {
+   "tokens_all": 682,
+   "tokens_per_word_all": 2.795,
+   "tokens_per_word_native": 2.795
+  }
+ },
+ "en": {
+  "n_texts": 93,
+  "words_counted": 2395,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 3309,
+   "tokens_per_word_all": 1.382,
+   "tokens_per_word_native": 1.382
+  },
+  "sarvam1": {
+   "tokens_all": 3892,
+   "tokens_per_word_all": 1.625,
+   "tokens_per_word_native": 1.625
+  }
+ },
+ "gu": {
+  "n_texts": 47,
+  "words_counted": 1069,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 9175,
+   "tokens_per_word_all": 6.935,
+   "tokens_native_only": 8836,
+   "tokens_per_word_native": 8.266
+  },
+  "sarvam1": {
+   "tokens_all": 2766,
+   "tokens_per_word_all": 2.091,
+   "tokens_native_only": 2204,
+   "tokens_per_word_native": 2.062
+  }
+ },
+ "gu-Latn": {
+  "n_texts": 4,
+  "words_counted": 19,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 50,
+   "tokens_per_word_all": 2.632,
+   "tokens_per_word_native": 2.632
+  },
+  "sarvam1": {
+   "tokens_all": 57,
+   "tokens_per_word_all": 3.0,
+   "tokens_per_word_native": 3.0
+  }
+ },
+ "hi": {
+  "n_texts": 45,
+  "words_counted": 373,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 3213,
+   "tokens_per_word_all": 2.338,
+   "tokens_native_only": 1769,
+   "tokens_per_word_native": 4.743
+  },
+  "sarvam1": {
+   "tokens_all": 2239,
+   "tokens_per_word_all": 1.63,
+   "tokens_native_only": 505,
+   "tokens_per_word_native": 1.354
+  }
+ },
+ "hi-Latn": {
+  "n_texts": 9,
+  "words_counted": 72,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 127,
+   "tokens_per_word_all": 1.764,
+   "tokens_per_word_native": 1.764
+  },
+  "sarvam1": {
+   "tokens_all": 146,
+   "tokens_per_word_all": 2.028,
+   "tokens_per_word_native": 2.028
+  }
+ },
+ "kn": {
+  "n_texts": 11,
+  "words_counted": 22,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 581,
+   "tokens_per_word_all": 2.333,
+   "tokens_native_only": 256,
+   "tokens_per_word_native": 11.636
+  },
+  "sarvam1": {
+   "tokens_all": 457,
+   "tokens_per_word_all": 1.835,
+   "tokens_native_only": 68,
+   "tokens_per_word_native": 3.091
+  }
+ },
+ "kn-Latn": {
+  "n_texts": 4,
+  "words_counted": 16,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 52,
+   "tokens_per_word_all": 3.25,
+   "tokens_per_word_native": 3.25
+  },
+  "sarvam1": {
+   "tokens_all": 66,
+   "tokens_per_word_all": 4.125,
+   "tokens_per_word_native": 4.125
+  }
+ },
+ "ml": {
+  "n_texts": 23,
+  "words_counted": 262,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 3431,
+   "tokens_per_word_all": 6.876,
+   "tokens_native_only": 3094,
+   "tokens_per_word_native": 11.809
+  },
+  "sarvam1": {
+   "tokens_all": 1113,
+   "tokens_per_word_all": 2.23,
+   "tokens_native_only": 694,
+   "tokens_per_word_native": 2.649
+  }
+ },
+ "ml-Latn": {
+  "n_texts": 4,
+  "words_counted": 16,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 56,
+   "tokens_per_word_all": 3.5,
+   "tokens_per_word_native": 3.5
+  },
+  "sarvam1": {
+   "tokens_all": 62,
+   "tokens_per_word_all": 3.875,
+   "tokens_per_word_native": 3.875
+  }
+ },
+ "mr": {
+  "n_texts": 49,
+  "words_counted": 527,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 3627,
+   "tokens_per_word_all": 4.65,
+   "tokens_native_only": 3272,
+   "tokens_per_word_native": 6.209
+  },
+  "sarvam1": {
+   "tokens_all": 1576,
+   "tokens_per_word_all": 2.021,
+   "tokens_native_only": 1093,
+   "tokens_per_word_native": 2.074
+  }
+ },
+ "mr-Latn": {
+  "n_texts": 8,
+  "words_counted": 83,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 280,
+   "tokens_per_word_all": 3.373,
+   "tokens_per_word_native": 3.373
+  },
+  "sarvam1": {
+   "tokens_all": 341,
+   "tokens_per_word_all": 4.108,
+   "tokens_per_word_native": 4.108
+  }
+ },
+ "pa": {
+  "n_texts": 33,
+  "words_counted": 539,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 4081,
+   "tokens_per_word_all": 6.202,
+   "tokens_native_only": 3865,
+   "tokens_per_word_native": 7.171
+  },
+  "sarvam1": {
+   "tokens_all": 1068,
+   "tokens_per_word_all": 1.623,
+   "tokens_native_only": 790,
+   "tokens_per_word_native": 1.466
+  }
+ },
+ "ta": {
+  "n_texts": 49,
+  "words_counted": 370,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 3835,
+   "tokens_per_word_all": 6.049,
+   "tokens_native_only": 3449,
+   "tokens_per_word_native": 9.322
+  },
+  "sarvam1": {
+   "tokens_all": 1459,
+   "tokens_per_word_all": 2.301,
+   "tokens_native_only": 948,
+   "tokens_per_word_native": 2.562
+  }
+ },
+ "ta-Latn": {
+  "n_texts": 26,
+  "words_counted": 217,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 753,
+   "tokens_per_word_all": 3.47,
+   "tokens_per_word_native": 3.47
+  },
+  "sarvam1": {
+   "tokens_all": 905,
+   "tokens_per_word_all": 4.171,
+   "tokens_per_word_native": 4.171
+  }
+ },
+ "te": {
+  "n_texts": 75,
+  "words_counted": 850,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 11207,
+   "tokens_per_word_all": 5.612,
+   "tokens_native_only": 9497,
+   "tokens_per_word_native": 11.173
+  },
+  "sarvam1": {
+   "tokens_all": 4172,
+   "tokens_per_word_all": 2.089,
+   "tokens_native_only": 2109,
+   "tokens_per_word_native": 2.481
+  }
+ },
+ "te-Latn": {
+  "n_texts": 38,
+  "words_counted": 521,
+  "count_rule": "all whitespace words",
+  "documind": {
+   "tokens_all": 1521,
+   "tokens_per_word_all": 2.919,
+   "tokens_per_word_native": 2.919
+  },
+  "sarvam1": {
+   "tokens_all": 1911,
+   "tokens_per_word_all": 3.668,
+   "tokens_per_word_native": 3.668
+  }
+ },
+ "ur": {
+  "n_texts": 30,
+  "words_counted": 1013,
+  "count_rule": "words containing a non-Latin letter",
+  "documind": {
+   "tokens_all": 3232,
+   "tokens_per_word_all": 3.138,
+   "tokens_native_only": 3193,
+   "tokens_per_word_native": 3.152
+  },
+  "sarvam1": {
+   "tokens_all": 8636,
+   "tokens_per_word_all": 8.384,
+   "tokens_native_only": 8596,
+   "tokens_per_word_native": 8.486
+  }
+ }
+}

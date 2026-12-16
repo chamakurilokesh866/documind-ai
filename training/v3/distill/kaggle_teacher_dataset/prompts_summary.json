@@ -1,0 +1,41 @@
+{
+ "prompts": 9936,
+ "by_lang": {
+  "hi-Latn": 350,
+  "mr": 590,
+  "ta": 640,
+  "kn": 590,
+  "te": 740,
+  "hi": 740,
+  "kn-Latn": 350,
+  "bn": 590,
+  "gu": 540,
+  "ml-Latn": 350,
+  "ur": 350,
+  "te-Latn": 350,
+  "ml": 590,
+  "pa": 490,
+  "bn-Latn": 350,
+  "ta-Latn": 350,
+  "mr-Latn": 350,
+  "gu-Latn": 350,
+  "as": 3,
+  "or": 3,
+  "en": 1150,
+  "de": 120
+ },
+ "by_task": {
+  "romanized": 2800,
+  "native": 5506,
+  "lang_switch": 360,
+  "english": 900,
+  "code": 250,
+  "german": 120
+ },
+ "noisy_ref": 6810,
+ "dropped": {
+  "near_eval_or_bench": 14418,
+  "len": 42,
+  "dup_in_train": 3750
+ }
+}

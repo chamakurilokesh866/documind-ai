@@ -1,0 +1,46 @@
+{
+ "items": 400,
+ "dropped_for_overlap": {
+  "romanized": 1
+ },
+ "eval_rows_skipped_as_train_duplicates": {
+  "qa": 335,
+  "romanized": 282
+ },
+ "by_category": {
+  "qa": 177,
+  "romanized": 62,
+  "lang_switch": 34,
+  "rag": 60,
+  "rag_abstain": 36,
+  "abstain": 31
+ },
+ "by_lang": {
+  "en": 63,
+  "de": 10,
+  "hi": 38,
+  "te": 53,
+  "ta": 29,
+  "kn": 10,
+  "ml": 16,
+  "mr": 29,
+  "bn": 20,
+  "gu": 28,
+  "pa": 18,
+  "ur": 15,
+  "te-Latn": 24,
+  "ta-Latn": 16,
+  "mr-Latn": 6,
+  "hi-Latn": 9,
+  "kn-Latn": 4,
+  "ml-Latn": 4,
+  "bn-Latn": 4,
+  "gu-Latn": 4
+ },
+ "overlap_checked_against": [
+  "train.jsonl",
+  "train_v3_1.jsonl",
+  "romanized.jsonl"
+ ],
+ "sha256": "1fb900bc9050b7b1f4a0a27537a3ae6146591d51561a8e71fb6ba6dba6575759"
+}

@@ -1,0 +1,18 @@
+{
+ "id": "chamakurilokesh/documind-1b-v3-dpo",
+ "title": "documind-1b-v3-dpo",
+ "code_file": "documind_1b_v3_dpo.ipynb",
+ "language": "python",
+ "kernel_type": "notebook",
+ "is_private": true,
+ "enable_gpu": true,
+ "enable_internet": true,
+ "dataset_sources": [
+  "chamakurilokesh/documind-v3-dpo-data"
+ ],
+ "competition_sources": [],
+ "kernel_sources": [
+  "chamakurilokesh/documind-1b-v3-indic-qlora"
+ ],
+ "model_sources": []
+}
