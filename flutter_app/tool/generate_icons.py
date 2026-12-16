@@ -12,8 +12,8 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 FULL = ROOT / "assets" / "documind-logo.png"
 ICON = ROOT / "assets" / "documind-icon.png"
-# Icon mark bbox in the 1600x1000 lockup (measured non-white region).
-MARK_BOX = (610, 90, 991, 471)
+# Icon mark bbox in the 1095x906 lockup (measured non-white region).
+MARK_BOX = (268, 30, 912, 644)
 
 
 def make_icon() -> Image.Image:
