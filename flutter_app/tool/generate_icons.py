@@ -1,0 +1,97 @@
+"""Generate platform icons from the real Documind logo.
+
+Source of truth: assets/documind-logo.png (full lockup, copied from
+~/workspace/user/documind-ai-logo.png). The square icon mark is cropped
+from the lockup into assets/documind-icon.png, then resized for Android,
+iOS, macOS, web and Windows. Run: python3 tool/generate_icons.py
+Requires Pillow (pip install pillow).
+"""
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parent.parent
+FULL = ROOT / "assets" / "documind-logo.png"
+ICON = ROOT / "assets" / "documind-icon.png"
+# Icon mark bbox in the 1600x1000 lockup (measured non-white region).
+MARK_BOX = (610, 90, 991, 471)
+
+
+def make_icon() -> Image.Image:
+    im = Image.open(FULL).convert("RGB")
+    mark = im.crop(MARK_BOX)
+    # Pad to square on white, then make the white corners transparent by
+    # flood-filling near-white pixels connected to the border.
+    side = max(mark.size)
+    sq = Image.new("RGB", (side, side), "white")
+    sq.paste(mark, ((side - mark.width) // 2, (side - mark.height) // 2))
+    rgba = sq.convert("RGBA")
+    px = rgba.load()
+    seen, stack = set(), [(0, 0), (side - 1, 0), (0, side - 1), (side - 1, side - 1)]
+    while stack:
+        x, y = stack.pop()
+        if (x, y) in seen or not (0 <= x < side and 0 <= y < side):
+            continue
+        r, g, b, _ = px[x, y]
+        if min(r, g, b) < 242:
+            continue
+        seen.add((x, y))
+        px[x, y] = (255, 255, 255, 0)
+        stack += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    rgba.save(ICON)
+    return rgba
+
+
+def save(icon: Image.Image, path: Path, size: int, opaque=False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = icon.resize((size, size), Image.LANCZOS)
+    if opaque:  # iOS/macOS icons must not have transparency
+        bg = Image.new("RGB", (size, size), "white")
+        bg.paste(img, mask=img.split()[3])
+        img = bg
+    img.save(path)
+    print(path.relative_to(ROOT), size)
+
+
+def main() -> None:
+    icon = make_icon()
+    for folder, size in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72),
+                         ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144),
+                         ("mipmap-xxxhdpi", 192)]:
+        save(icon, ROOT / f"android/app/src/main/res/{folder}/ic_launcher.png", size)
+    ios = ROOT / "ios/Runner/Assets.xcassets/AppIcon.appiconset"
+    for name, size in [("Icon-App-20x20@1x", 20), ("Icon-App-20x20@2x", 40),
+                       ("Icon-App-20x20@3x", 60), ("Icon-App-29x29@1x", 29),
+                       ("Icon-App-29x29@2x", 58), ("Icon-App-29x29@3x", 87),
+                       ("Icon-App-40x40@1x", 40), ("Icon-App-40x40@2x", 80),
+                       ("Icon-App-40x40@3x", 120), ("Icon-App-60x60@2x", 120),
+                       ("Icon-App-60x60@3x", 180), ("Icon-App-76x76@1x", 76),
+                       ("Icon-App-76x76@2x", 152), ("Icon-App-83.5x83.5@2x", 167),
+                       ("Icon-App-1024x1024@1x", 1024)]:
+        save(icon, ios / f"{name}.png", size, opaque=True)
+    mac = ROOT / "macos/Runner/Assets.xcassets/AppIcon.appiconset"
+    for size in (16, 32, 64, 128, 256, 512, 1024):
+        save(icon, mac / f"app_icon_{size}.png", size, opaque=True)
+    save(icon, ROOT / "web/favicon.png", 64)
+    save(icon, ROOT / "web/icons/Icon-192.png", 192)
+    save(icon, ROOT / "web/icons/Icon-512.png", 512)
+    save(icon, ROOT / "web/icons/Icon-maskable-192.png", 192, opaque=True)
+    save(icon, ROOT / "web/icons/Icon-maskable-512.png", 512, opaque=True)
+    # Splash / launch images.
+    for folder, size in [("mipmap-mdpi", 160), ("mipmap-hdpi", 240),
+                         ("mipmap-xhdpi", 320), ("mipmap-xxhdpi", 480),
+                         ("mipmap-xxxhdpi", 640)]:
+        save(icon, ROOT / f"android/app/src/main/res/{folder}/launch_image.png", size)
+    full = Image.open(FULL).convert("RGB")
+    launch = ROOT / "ios/Runner/Assets.xcassets/LaunchImage.imageset"
+    for name, w in [("LaunchImage.png", 320), ("LaunchImage@2x.png", 640),
+                    ("LaunchImage@3x.png", 960)]:
+        full.resize((w, w * full.height // full.width), Image.LANCZOS).save(launch / name)
+        print((launch / name).relative_to(ROOT), w)
+    ico = ROOT / "windows/runner/resources/app_icon.ico"
+    icon.resize((256, 256), Image.LANCZOS).save(
+        ico, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    print(ico.relative_to(ROOT), "ico")
+
+
+if __name__ == "__main__":
+    main()
