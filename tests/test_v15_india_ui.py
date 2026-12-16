@@ -49,6 +49,18 @@ class IndiaUiMarkupTest(unittest.TestCase):
         self.assertIn('[data-theme="dark"]', INDIA_CSS)
         self.assertIn("max-width:480px", INDIA_CSS)
 
+    def test_no_numeric_scores_by_default(self):
+        # Per Lokesh (16 Dec 2026): no confidence/grounding/trust scores on
+        # the answer itself; numbers only inside "How was this checked?".
+        self.assertNotIn('m.appendChild(el("span", "", conf + "%"))', INDIA_JS)
+        self.assertNotIn('"Grounded " + Math.round(tp.grounded_pct)',
+                         INDIA_JS.split("var td = el")[0])
+        details = INDIA_JS.split('el("details", "trust-more")')[1]
+        self.assertIn('"Confidence "', details)
+        self.assertIn('"Grounded "', details)
+        self.assertIn("Not fully sure", INDIA_JS)
+        self.assertIn("LOW_CONFIDENCE", INDIA_JS)
+
     def test_default_page_switch(self):
         with mock.patch.dict(os.environ, {"DOCUMIND_UI": ""}):
             self.assertIs(web._default_page(), INDIA_HTML)

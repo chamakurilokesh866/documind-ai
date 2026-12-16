@@ -288,6 +288,8 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px}
 .drop.over{border-color:var(--accent);color:var(--accent)}
 .notice-x{background:none;border:0;cursor:pointer;color:var(--muted);min-width:32px;min-height:32px;border-radius:8px}
 .lang-note{font-size:.8rem;color:var(--warn);margin:0 0 6px}
+.weak-note{display:inline-flex;align-items:center;gap:4px;border-radius:10px;padding:3px 9px;border:1px solid var(--warn);color:var(--warn);background:color-mix(in srgb,var(--marigold) 10%,transparent);font-size:.82rem}
+.trust-numbers{margin:4px 0;font-variant-numeric:tabular-nums}
 /* responsive */
 @media (max-width:900px){
   .app{grid-template-columns:1fr}
@@ -795,6 +797,41 @@ function addGallery(card, images, generated) {
 }
 function setStatus(card, text) { var s = card.querySelector(".status-text"); if (s) s.textContent = text; }
 
+var LOW_CONFIDENCE = 0.5;
+var WARN_TEXT = {
+  en: "⚠ Not fully sure — check the sources",
+  hi: "⚠ पूरी तरह निश्चित नहीं — स्रोतों की जाँच करें",
+  te: "⚠ పూర్తిగా నమ్మకం లేదు — మూలాలను చూడండి",
+  ta: "⚠ முழுமையாக உறுதியாக இல்லை — மூலங்களைச் சரிபார்க்கவும்",
+  kn: "⚠ ಸಂಪೂರ್ಣ ಖಚಿತವಿಲ್ಲ — ಮೂಲಗಳನ್ನು ಪರಿಶೀಲಿಸಿ",
+  ml: "⚠ പൂർണ്ണമായും ഉറപ്പില്ല — സ്രോതസ്സുകൾ പരിശോധിക്കുക",
+  mr: "⚠ पूर्ण खात्री नाही — स्रोतांची तपासणी करा",
+  bn: "⚠ পুরোপুরি নিশ্চিত নয় — উৎসগুলো দেখে নিন",
+  gu: "⚠ સંપૂર્ણ ખાતરી નથી — સ્રોતો તપાસો",
+  pa: "⚠ ਪੂਰੀ ਤਰ੍ਹਾਂ ਯਕੀਨ ਨਹੀਂ — ਸਰੋਤਾਂ ਦੀ ਜਾਂਚ ਕਰੋ",
+  or: "⚠ ପୂରା ନିଶ୍ଚିତ ନୁହେଁ — ଉତ୍ସ ଯାଞ୍ଚ କରନ୍ତୁ",
+  as: "⚠ সম্পূৰ্ণ নিশ্চিত নহয় — উৎসসমূহ চাওক",
+  ur: "⚠ پوری طرح یقین نہیں — ذرائع دیکھ لیں",
+  sa: "⚠ न पूर्णतया निश्चितम् — स्रोतांसि पश्यतु",
+  de: "⚠ Nicht ganz sicher — bitte die Quellen prüfen"
+};
+var HELD_TEXT = {
+  en: "No reliable answer found — check the sources or upload a document",
+  hi: "भरोसेमंद उत्तर नहीं मिला — स्रोत जाँचें या दस्तावेज़ अपलोड करें",
+  te: "నమ్మదగిన సమాధానం దొరకలేదు — మూలాలను చూడండి లేదా పత్రాన్ని అప్‌లోడ్ చేయండి",
+  ta: "நம்பகமான பதில் கிடைக்கவில்லை — மூலங்களைச் சரிபார்க்கவும் அல்லது ஆவணத்தைப் பதிவேற்றவும்",
+  kn: "ವಿಶ್ವಾಸಾರ್ಹ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ — ಮೂಲಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಅಥವಾ ದಾಖಲೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ",
+  ml: "വിശ്വസനീയമായ ഉത്തരം കണ്ടെത്തിയില്ല — സ്രോതസ്സുകൾ പരിശോധിക്കുക അല്ലെങ്കിൽ രേഖ അപ്‌ലോഡ് ചെയ്യുക",
+  mr: "विश्वासार्ह उत्तर सापडले नाही — स्रोत तपासा किंवा दस्तऐवज अपलोड करा",
+  bn: "নির্ভরযোগ্য উত্তর পাওয়া যায়নি — উৎস দেখুন বা একটি নথি আপলোড করুন",
+  gu: "વિશ્વસનીય જવાબ મળ્યો નથી — સ્રોતો તપાસો અથવા દસ્તાવેજ અપલોડ કરો",
+  pa: "ਭਰੋਸੇਯੋਗ ਜਵਾਬ ਨਹੀਂ ਮਿਲਿਆ — ਸਰੋਤ ਜਾਂਚੋ ਜਾਂ ਦਸਤਾਵੇਜ਼ ਅੱਪਲੋਡ ਕਰੋ",
+  or: "ନିର୍ଭରଯୋଗ୍ୟ ଉତ୍ତର ମିଳିଲା ନାହିଁ — ଉତ୍ସ ଯାଞ୍ଚ କରନ୍ତୁ କିମ୍ବା ଏକ ଦଲିଲ ଅପଲୋଡ୍ କରନ୍ତୁ",
+  as: "নিৰ্ভৰযোগ্য উত্তৰ পোৱা নগ'ল — উৎস চাওক বা এটা নথি আপলোড কৰক",
+  ur: "قابلِ اعتماد جواب نہیں ملا — ذرائع دیکھیں یا دستاویز اپ لوڈ کریں",
+  sa: "विश्वसनीयं उत्तरं न प्राप्तम् — स्रोतांसि पश्यतु वा दस्तावेजम् आरोपयतु",
+  de: "Keine verlässliche Antwort gefunden — Quellen prüfen oder Dokument hochladen"
+};
 function finalize(card, data, question, restoring) {
   data = data || {};
   while (card.firstChild) card.removeChild(card.firstChild);
@@ -837,25 +874,26 @@ function finalize(card, data, question, restoring) {
   /* trust panel */
   if (data.mode !== "chat" && data.mode !== "error" && data.mode !== "stopped") {
     var trust = el("div", "trust");
-    var conf = typeof data.confidence === "number" ? Math.round(Math.max(0, Math.min(1, data.confidence)) * 100) : null;
-    if (conf !== null && !data.abstained) {
-      var m = el("span", "meter"); m.setAttribute("role", "img"); m.setAttribute("aria-label", "Confidence " + conf + " percent");
-      m.appendChild(el("span", "", "Confidence"));
-      var bar = el("span", "bar"); var fill = el("i"); fill.style.width = conf + "%"; bar.appendChild(fill); m.appendChild(bar);
-      m.appendChild(el("span", "", conf + "%")); trust.appendChild(m);
-    }
     var tp = data.trust_panel || {};
-    if (typeof tp.grounded_pct === "number") trust.appendChild(el("span", "tag", "Grounded " + Math.round(tp.grounded_pct) + "%"));
-    if (data.abstained) trust.appendChild(el("span", "tag", "Held back: not enough evidence"));
+    /* No numeric scores on the answer itself (per Lokesh, 16 Dec 2026).
+       Only a plain-language note when the answer is weak. */
+    var lowConf = typeof data.confidence === "number" && data.confidence < LOW_CONFIDENCE;
+    var g = (tp.metrics && tp.metrics.grounding) || {};
+    var weakGround = g.status === "fail" || (typeof tp.grounded_pct === "number" && tp.grounded_pct < 50);
+    if (data.abstained || lowConf || weakGround) {
+      var wlang = WARN_TEXT[card.lang] ? card.lang : "en";
+      var w = el("span", "weak-note", data.abstained ? HELD_TEXT[wlang] : WARN_TEXT[wlang]);
+      w.lang = wlang; if (wlang === "ur") w.dir = "rtl";
+      w.setAttribute("role", "note");
+      trust.appendChild(w);
+    }
     var sb = el("button", "act", "📚 " + citations.length + (citations.length === 1 ? " source" : " sources")); sb.type = "button";
     sb.disabled = !citations.length; sb.addEventListener("click", function () { openSources(data, text, null); });
     trust.appendChild(sb);
-    if (!data.abstained && data.verification && typeof data.verification.passed === "boolean")
-      trust.appendChild(el("span", "tag", data.verification.passed ? "✓ Checks passed" : "⚠ Check flagged"));
     card.appendChild(trust);
     var metrics = tp.metrics && typeof tp.metrics === "object" ? tp.metrics : null;
     var checks = data.verification && data.verification.checks && typeof data.verification.checks === "object" ? data.verification.checks : null;
-    if (metrics || checks) {
+    if (metrics || checks || typeof data.confidence === "number") {
       var td = el("details", "trust-more"); td.appendChild(el("summary", "", "How was this checked?"));
       var ul = el("ul", "checks");
       [metrics, checks].forEach(function (obj) {
@@ -868,6 +906,11 @@ function finalize(card, data, question, restoring) {
         });
       });
       td.appendChild(ul);
+      var nums = [];
+      if (typeof data.confidence === "number") nums.push("Confidence " + Math.round(Math.max(0, Math.min(1, data.confidence)) * 100) + "%");
+      if (typeof tp.grounded_pct === "number") nums.push("Grounded " + Math.round(tp.grounded_pct) + "%");
+      if (typeof tp.score === "number") nums.push("Trust score " + Math.round(tp.score) + (tp.score <= 1 ? "" : "/100"));
+      if (nums.length) td.appendChild(el("p", "trust-numbers", nums.join(" · ")));
       if (tp.how_calculated) td.appendChild(el("p", "muted", String(tp.how_calculated)));
       card.appendChild(td);
     }
