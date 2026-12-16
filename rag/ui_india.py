@@ -1251,19 +1251,24 @@ function finalize(card, data, question, restoring) {
       w.setAttribute("role", "note");
       trust.appendChild(w);
     }
-    citations.slice(0, 4).forEach(function (c, i) {
+    var groups = [], byLabel = {};
+    citations.forEach(function (c, i) {
       var n = typeof c.number === "number" ? c.number : i + 1;
       var label = c.kind === "checked" ? "DocuMind knowledge base" : (c.title || c.source || "Source");
       var href = c.url && safeHref(c.url);
       if (href) { try { label = new URL(href).hostname.replace(/^www\\./, ""); } catch (e) { /* keep title */ } }
+      if (byLabel[label]) { byLabel[label].nums.push(n); return; }
+      byLabel[label] = { label: label, nums: [n] }; groups.push(byLabel[label]);
+    });
+    groups.slice(0, 4).forEach(function (g) {
       var chip = el("button", "src-chip"); chip.type = "button";
-      chip.appendChild(el("i", "", String(n))); chip.appendChild(el("span", "", label));
-      chip.setAttribute("aria-label", "Source " + n + ": " + label);
-      chip.addEventListener("click", function () { openSources(data, text, n); });
+      chip.appendChild(el("i", "", g.nums.length > 2 ? g.nums[0] + "–" + g.nums[g.nums.length - 1] : g.nums.join(","))); chip.appendChild(el("span", "", g.label));
+      chip.setAttribute("aria-label", "Source " + g.nums.join(", ") + ": " + g.label); chip.title = g.label;
+      chip.addEventListener("click", function () { openSources(data, text, g.nums[0]); });
       trust.appendChild(chip);
     });
-    if (citations.length > 4) {
-      var more = el("button", "src-chip"); more.type = "button"; more.appendChild(el("span", "", "+" + (citations.length - 4) + " more"));
+    if (groups.length > 4) {
+      var more = el("button", "src-chip"); more.type = "button"; more.appendChild(el("span", "", "+" + (groups.length - 4) + " more"));
       more.addEventListener("click", function () { openSources(data, text, null); });
       trust.appendChild(more);
     }
