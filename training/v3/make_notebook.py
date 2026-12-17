@@ -24,7 +24,17 @@ code("""
 # 1) Install: keep Kaggle's preinstalled torch/transformers (newest CUDA), only upgrade the QLoRA pieces.
 #    (Pinning old versions breaks on new Kaggle images: old bitsandbytes has no CUDA 13 binary.)
 %pip install -q -U bitsandbytes peft accelerate
-import os; os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+import os, sys, subprocess, importlib.metadata
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+try:
+    from packaging.version import Version
+    if Version(importlib.metadata.version("torchao")) < Version("0.16.0"):
+        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
+        print("removed incompatible torchao before importing peft", flush=True)
+except importlib.metadata.PackageNotFoundError:
+    pass
+except Exception:
+    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
 import torch, transformers, peft, bitsandbytes, accelerate
 print("torch", torch.__version__, "cuda", torch.version.cuda, "| transformers", transformers.__version__,
       "| peft", peft.__version__, "| bnb", bitsandbytes.__version__, "| GPU:", torch.cuda.is_available() and torch.cuda.get_device_name(0))
@@ -204,12 +214,21 @@ print("ignored TrainingArguments (not in this transformers version):", [k for k 
 trainer = Trainer(model=model, args=args, train_dataset=train_ds, data_collator=collate,
                   callbacks=[TimeBudget()])
 resume = None
-ck = sorted(glob.glob(f"{CKPT_DIR}/checkpoint-*"), key=lambda p: int(p.rsplit("-", 1)[1]))
-prev = sorted(glob.glob("/kaggle/input/**/checkpoints/checkpoint-*", recursive=True),
-              key=lambda p: int(p.rsplit("-", 1)[1]))   # attach a previous run's output to resume
-if ck: resume = ck[-1]
+ck = sorted([d for d in glob.glob(f"{CKPT_DIR}/checkpoint-*")
+             if os.path.isdir(d) and os.path.exists(os.path.join(d, "trainer_state.json"))],
+            key=lambda p: int(p.rsplit("-", 1)[1]))
+prev = sorted([d for d in glob.glob("/kaggle/input/**/checkpoint-*", recursive=True)
+               if os.path.isdir(d) and os.path.exists(os.path.join(d, "trainer_state.json"))],
+              key=lambda p: int(p.rsplit("-", 1)[1]))   # attach a previous run's output or checkpoint dataset to resume
+if ck:
+    resume = ck[-1]
 elif prev:
-    import shutil; shutil.copytree(prev[-1], f"{CKPT_DIR}/{os.path.basename(prev[-1])}"); resume = f"{CKPT_DIR}/{os.path.basename(prev[-1])}"
+    import shutil
+    os.makedirs(CKPT_DIR, exist_ok=True)
+    dst = f"{CKPT_DIR}/{os.path.basename(prev[-1])}"
+    shutil.copytree(prev[-1], dst)
+    resume = dst
+    print("copied resume checkpoint from", prev[-1], "->", dst, flush=True)
 print("resume from:", resume, "| steps/epoch ≈", math.ceil(len(train_ds) / (BATCH * GRAD_ACC)))
 result = trainer.train(resume_from_checkpoint=resume)
 print(result)
@@ -241,17 +260,40 @@ PROMPTS = {
 samples = {}
 for k, p in PROMPTS.items():
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": p}]
-    x = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to(model.device)
+    enc = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+    if isinstance(enc, dict) or hasattr(enc, "keys"):
+        input_ids = enc["input_ids"].to(model.device)
+        gen_kw = {"input_ids": input_ids}
+        if "attention_mask" in enc and enc["attention_mask"] is not None:
+            gen_kw["attention_mask"] = enc["attention_mask"].to(model.device)
+    else:
+        input_ids = enc.to(model.device)
+        gen_kw = {"input_ids": input_ids}
     with torch.no_grad():
-        y = model.generate(x, max_new_tokens=220, do_sample=False, repetition_penalty=1.1)
-    samples[k] = tok.decode(y[0][x.shape[1]:], skip_special_tokens=True).strip()
+        y = model.generate(**gen_kw, max_new_tokens=220, do_sample=False, repetition_penalty=1.1)
+    samples[k] = tok.decode(y[0][input_ids.shape[1]:], skip_special_tokens=True).strip()
     print(f"\\n### [{k}] {p}\\n{samples[k]}")
 json.dump(samples, open("/kaggle/working/sample_generations.json", "w"), ensure_ascii=False, indent=1)
 """)
 
 code("""
 # 9) Merge adapter into fp16 base and save (this folder is what you serve / push)
-import gc
+import gc, sys, subprocess, importlib, importlib.metadata
+try:
+    from packaging.version import Version
+    if Version(importlib.metadata.version("torchao")) < Version("0.16.0"):
+        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
+        for _k in [k for k in sys.modules if k == "torchao" or k.startswith("torchao.")]:
+            sys.modules.pop(_k, None)
+        importlib.invalidate_caches()
+        print("removed incompatible torchao before merge", flush=True)
+except importlib.metadata.PackageNotFoundError:
+    pass
+except Exception:
+    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
+    for _k in [k for k in sys.modules if k == "torchao" or k.startswith("torchao.")]:
+        sys.modules.pop(_k, None)
+    importlib.invalidate_caches()
 from peft import PeftModel
 del trainer, model; gc.collect(); torch.cuda.empty_cache()
 base = AutoModelForCausalLM.from_pretrained(BASE_MODEL, device_map={"": 0}, **{DTYPE_KW: torch.float16})

@@ -28,7 +28,17 @@ given document**, and **abstaining** when the document / live data doesn't have 
 code("""
 # 1) Install: keep Kaggle's torch/transformers, add TRL + QLoRA pieces
 %pip install -q -U "trl>=0.19" peft bitsandbytes accelerate
-import os; os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+import os, sys, subprocess, importlib.metadata
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+try:
+    from packaging.version import Version
+    if Version(importlib.metadata.version("torchao")) < Version("0.16.0"):
+        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
+        print("removed incompatible torchao before importing peft", flush=True)
+except importlib.metadata.PackageNotFoundError:
+    pass
+except Exception:
+    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
 import torch, transformers, trl, peft, bitsandbytes
 print("torch", torch.__version__, "| transformers", transformers.__version__, "| trl", trl.__version__,
       "| peft", peft.__version__, "| GPU:", torch.cuda.is_available() and torch.cuda.get_device_name(0))
@@ -144,17 +154,40 @@ model = trainer.model; model.eval(); model.config.use_cache = True
 samples = {}
 for k, p in PROBES.items():
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": p}]
-    x = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to(model.device)
+    enc = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+    if isinstance(enc, dict) or hasattr(enc, "keys"):
+        input_ids = enc["input_ids"].to(model.device)
+        gen_kw = {"input_ids": input_ids}
+        if "attention_mask" in enc and enc["attention_mask"] is not None:
+            gen_kw["attention_mask"] = enc["attention_mask"].to(model.device)
+    else:
+        input_ids = enc.to(model.device)
+        gen_kw = {"input_ids": input_ids}
     with torch.no_grad():
-        y = model.generate(x, max_new_tokens=160, do_sample=False, repetition_penalty=1.1)
-    samples[k] = tok.decode(y[0][x.shape[1]:], skip_special_tokens=True).strip()
+        y = model.generate(**gen_kw, max_new_tokens=160, do_sample=False, repetition_penalty=1.1)
+    samples[k] = tok.decode(y[0][input_ids.shape[1]:], skip_special_tokens=True).strip()
     print(f"\\n### [{k}] {p}\\n{samples[k]}")
 json.dump(samples, open("/kaggle/working/dpo_sample_generations.json", "w"), ensure_ascii=False, indent=1)
 """)
 
 code("""
 # 8) Merge adapter into the fp16 v3 base and save
-import gc
+import gc, sys, subprocess, importlib, importlib.metadata
+try:
+    from packaging.version import Version
+    if Version(importlib.metadata.version("torchao")) < Version("0.16.0"):
+        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
+        for _k in [k for k in sys.modules if k == "torchao" or k.startswith("torchao.")]:
+            sys.modules.pop(_k, None)
+        importlib.invalidate_caches()
+        print("removed incompatible torchao before merge", flush=True)
+except importlib.metadata.PackageNotFoundError:
+    pass
+except Exception:
+    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"], check=False)
+    for _k in [k for k in sys.modules if k == "torchao" or k.startswith("torchao.")]:
+        sys.modules.pop(_k, None)
+    importlib.invalidate_caches()
 from peft import PeftModel
 del trainer, model; gc.collect(); torch.cuda.empty_cache()
 base = AutoModelForCausalLM.from_pretrained(BASE_MODEL, device_map={"": 0}, **{DTYPE_KW: torch.float16})
