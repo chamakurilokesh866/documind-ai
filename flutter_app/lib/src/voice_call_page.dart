@@ -493,37 +493,63 @@ class _OrbPainter extends CustomPainter {
     return path;
   }
 
+  List<Color> get _colors => switch (state) {
+        'Muted' => const [Color(0xFF5B6B80), Color(0xFF3D4C63), Color(0xFF7D8DA3), Color(0xFF2A3648)],
+        'Thinking' => const [Color(0xFF22D3EE), Color(0xFF4F46E5), Color(0xFF7C3AED), Color(0xFF312E81)],
+        'Speaking' => const [Color(0xFF22D3EE), Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFFE879F9)],
+        _ => const [Color(0xFF67E8F9), Color(0xFF22D3EE), Color(0xFF38BDF8), Color(0xFF6366F1)],
+      };
+
+  void _swirl(Canvas canvas, Offset center, double base, double energy, double spin, int harmonics, double turn, double alpha) {
+    final colors = _colors;
+    final path = _blob(center, base, energy, spin, harmonics);
+    canvas.save();
+    canvas.clipPath(path);
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(turn);
+    final span = base * 1.8;
+    final wash = Paint()
+      ..shader = LinearGradient(
+        begin: const Alignment(-1, -0.4),
+        end: const Alignment(1, 0.6),
+        colors: colors,
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: span))
+      ..color = Colors.white.withValues(alpha: alpha);
+    canvas.drawRect(Rect.fromCircle(center: Offset.zero, radius: span * 2), wash);
+    final glow = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.25, -0.32),
+        radius: 0.9,
+        colors: [Colors.white.withValues(alpha: 0.85), colors[0], colors[0].withValues(alpha: 0)],
+        stops: const [0, 0.28, 1],
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: base));
+    canvas.drawCircle(Offset.zero, base, glow);
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final energy = _energy;
-    final dim = state == 'Muted' ? 0.4 : 1.0;
-    final base = (state == 'Muted' ? 78 : 92) + energy * 18;
-    final ink = dark ? const Color(0xFFECECEC) : const Color(0xFF1C1C1C);
-    final mist = dark ? const Color(0xFFD2D2D2) : const Color(0xFF5A5A5A);
-    final core = dark ? Colors.white : const Color(0xFF4A4A4A);
+    final dim = state == 'Muted' ? 0.42 : 1.0;
+    final base = (state == 'Muted' ? 78.0 : 92.0) + energy * 18;
     final spin = state == 'Thinking' ? t * pi * 4 : t * pi * 2;
     final harmonics = state == 'Speaking' ? 6 : 4;
-
     canvas.drawPath(
-      _blob(center, base * 1.16, energy * 0.7, spin, 3),
+      _blob(center, base * 1.2, energy * 0.65, spin, 3),
       Paint()
-        ..color = mist.withValues(alpha: 0.28 * dim)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28),
+        ..color = _colors[0].withValues(alpha: 0.45 * dim)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 36),
     );
+    _swirl(canvas, center, base, energy, spin + 0.15, harmonics, spin * 0.45, 0.96 * dim);
+    canvas.saveLayer(Offset.zero & size, Paint()..blendMode = BlendMode.screen);
+    _swirl(canvas, center + const Offset(8, 10), base * 0.76, energy * 1.1, spin + 1.2, 5, -spin * 0.8, 0.55 * dim);
+    canvas.restore();
     canvas.drawPath(
-      _blob(center, base, energy, spin + 0.2, harmonics),
-      Paint()..color = ink.withValues(alpha: (dark ? 0.62 : 0.78) * dim),
-    );
-    canvas.drawPath(
-      _blob(center + const Offset(0, 6), base * 0.7, energy * 1.1, spin + 1.2, 5),
-      Paint()..color = core.withValues(alpha: (dark ? 0.45 : 0.3) * dim),
-    );
-    canvas.drawPath(
-      _blob(center + const Offset(-16, -24), base * 0.32, energy * 0.35, spin + 2, 2),
+      _blob(center + Offset(-base * 0.16, -base * 0.22), base * 0.3, energy * 0.35, spin + 2, 2),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.34 * dim)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+        ..color = const Color(0xFFF4FEFF).withValues(alpha: 0.55 * dim)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
     );
   }
 

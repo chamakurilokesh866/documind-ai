@@ -2435,9 +2435,15 @@ function readLevel(now, stateName) {
   callLevel += (target - callLevel) * 0.22;
   return callLevel;
 }
-function paintBlob(ctx, cx, cy, base, energy, time, harmonics, spin, fill) {
+function orbColors(stateName) {
+  if (stateName === "Muted") return ["#5b6b80", "#3d4c63", "#7d8da3", "#2a3648"];
+  if (stateName === "Thinking") return ["#22d3ee", "#4f46e5", "#7c3aed", "#312e81"];
+  if (stateName === "Speaking") return ["#22d3ee", "#2563eb", "#7c3aed", "#e879f9"];
+  return ["#67e8f9", "#22d3ee", "#38bdf8", "#6366f1"];
+}
+function traceBlob(ctx, cx, cy, base, energy, time, harmonics, spin) {
   ctx.beginPath();
-  var steps = 110;
+  var steps = 120;
   for (var i = 0; i <= steps; i++) {
     var a = (i / steps) * 6.283185;
     var wobble = 0;
@@ -2451,8 +2457,30 @@ function paintBlob(ctx, cx, cy, base, energy, time, harmonics, spin, fill) {
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
+}
+function fillSwirl(ctx, cx, cy, base, energy, time, harmonics, spin, colors, turn, alpha) {
+  ctx.save();
+  traceBlob(ctx, cx, cy, base, energy, time, harmonics, spin);
+  ctx.clip();
+  ctx.translate(cx, cy);
+  ctx.rotate(turn);
+  var span = base * 1.8;
+  var wash = ctx.createLinearGradient(-span, -span * 0.4, span, span * 0.6);
+  wash.addColorStop(0, colors[0]);
+  wash.addColorStop(0.38, colors[1]);
+  wash.addColorStop(0.7, colors[2]);
+  wash.addColorStop(1, colors[3]);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = wash;
+  ctx.fillRect(-span * 2, -span * 2, span * 4, span * 4);
+  var glow = ctx.createRadialGradient(-base * 0.25, -base * 0.32, base * 0.05, 0, 0, base);
+  glow.addColorStop(0, "rgba(255,255,255,0.85)");
+  glow.addColorStop(0.28, colors[0]);
+  glow.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.fillStyle = glow;
+  ctx.fillRect(-span * 2, -span * 2, span * 4, span * 4);
+  ctx.restore();
 }
 function orbLoop() {
   if (orbRunning) return;
@@ -2462,24 +2490,32 @@ function orbLoop() {
   function draw(now) {
     if ($("voice-call").hidden) { orbRunning = false; return; }
     var stateName = $("voice-call").getAttribute("data-state") || "Listening";
-    var dark = document.documentElement.getAttribute("data-theme") === "dark";
     var energy = readLevel(now, stateName);
     var w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
     ctx.clearRect(0, 0, w, h);
-    var t = now / (stateName === "Thinking" ? 280 : stateName === "Speaking" ? 160 : 420);
+    var t = now / (stateName === "Thinking" ? 240 : stateName === "Speaking" ? 140 : 420);
     var base = stateName === "Muted" ? 118 : 132 + energy * 28;
-    var ink = dark ? "236,236,236" : "28,28,28";
-    var mist = dark ? "210,210,210" : "90,90,90";
-    var dim = stateName === "Muted" ? 0.35 : 1;
+    var colors = orbColors(stateName);
+    var dim = stateName === "Muted" ? 0.42 : 1;
+    var spin = stateName === "Thinking" ? t * 0.9 : t * 0.45;
     ctx.save();
-    ctx.filter = "blur(26px)";
-    paintBlob(ctx, cx, cy, base * 1.18, energy * 0.7, t, 3, 0.4, "rgba(" + mist + "," + (0.28 * dim) + ")");
+    ctx.filter = "blur(34px)";
+    ctx.globalAlpha = 0.55 * dim;
+    traceBlob(ctx, cx, cy, base * 1.22, energy * 0.65, t, 3, 0.3);
+    ctx.fillStyle = colors[0];
+    ctx.fill();
     ctx.restore();
-    paintBlob(ctx, cx, cy, base, energy, t, stateName === "Speaking" ? 6 : 4, 0.2, "rgba(" + ink + "," + ((dark ? 0.55 : 0.72) * dim) + ")");
-    paintBlob(ctx, cx, cy + 6, base * 0.72, energy * 1.15, t * 1.35, 5, 1.1, "rgba(" + (dark ? "255,255,255" : "70,70,70") + "," + ((dark ? 0.42 : 0.28) * dim) + ")");
+    fillSwirl(ctx, cx, cy, base, energy, t, stateName === "Speaking" ? 6 : 4, 0.15, colors, spin, 0.96 * dim);
     ctx.save();
-    ctx.filter = "blur(10px)";
-    paintBlob(ctx, cx - 18, cy - 28, base * 0.34, energy * 0.4, t * 0.8, 2, 2, "rgba(" + (dark ? "255,255,255" : "255,255,255") + "," + (0.35 * dim) + ")");
+    ctx.globalCompositeOperation = "screen";
+    fillSwirl(ctx, cx + 8, cy + 10, base * 0.78, energy * 1.15, t * 1.35, 5, 1.2, [colors[3], colors[2], colors[0], colors[1]], -spin * 1.6, 0.55 * dim);
+    ctx.restore();
+    ctx.save();
+    ctx.filter = "blur(12px)";
+    ctx.globalAlpha = 0.55 * dim;
+    traceBlob(ctx, cx - base * 0.16, cy - base * 0.22, base * 0.32, energy * 0.35, t * 0.8, 2, 2);
+    ctx.fillStyle = "#f4feff";
+    ctx.fill();
     ctx.restore();
     requestAnimationFrame(draw);
   }
