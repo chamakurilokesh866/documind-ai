@@ -197,6 +197,7 @@ from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
 from .ui_india import INDIA_CSS, INDIA_HTML, INDIA_JS
+from .apk_download import inject as apk_inject  # Android APK download popup
 from . import core_features  # v16: voice, OCR, history/share, links, study
 from .studio import webhooks as studio_web  # v16 document studio
 from .student import webhooks as student_web  # v16.1 student hub
@@ -236,7 +237,8 @@ def _render_page(page: str) -> str:
 
 def _rendered_page() -> str:
     """The / page with studio assets injected and versioned asset URLs."""
-    return _render_page(_default_page())
+    # APK popup is added after the cache so DOCUMIND_APK_URL is read live.
+    return apk_inject(_render_page(_default_page()))
 
 
 def _default_page() -> str:
@@ -3424,7 +3426,7 @@ def make_handler(app: RagWebApp):
                 send_asset(self, _rendered_page(), "text/html; charset=utf-8")
                 return
             if path == "/classic":
-                send_asset(self, INDEX_HTML, "text/html; charset=utf-8")
+                send_asset(self, apk_inject(INDEX_HTML), "text/html; charset=utf-8")
                 return
             asset = _UI_ASSETS.get(path)
             if asset is not None:
