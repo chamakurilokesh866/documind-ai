@@ -76,7 +76,7 @@ void main() {
       autoHealth: false,
     );
     addTearDown(controller.dispose);
-    await controller.ask('What is UPI and how does it work?');
+    await controller.ask('Explain photosynthesis simply');
     final meta = controller.activeChat!.turns.last.meta;
     expect(controller.asking, isFalse);
     expect(meta?['suggestions'], ['How do I set up UPI?']);

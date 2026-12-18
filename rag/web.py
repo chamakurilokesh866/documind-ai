@@ -754,29 +754,31 @@ class RagWebApp:
             except UploadError as exc:
                 return 400, {"error": str(exc)}
             if suffix in IMAGE_SUFFIXES:
-                return 200, {
-                    "ok": False,
-                    "needs_ocr": True,
-                    "filename": filename,
-                    "message": (
-                        "Images are OCRed in your browser, not on the server. "
-                        "The app will extract the text locally and upload only the text."
-                    ),
-                }
-            try:
-                extracted = extract_upload_text(filename, data)
-            except UploadError as exc:
-                return 400, {"error": str(exc)}
-            if not extracted.strip():
-                return 200, {
-                    "ok": False,
-                    "needs_ocr": True,
-                    "filename": filename,
-                    "message": (
-                        "No extractable text found — this looks like a scanned "
-                        "PDF/image. OCR will run in your browser."
-                    ),
-                }
+                extracted = ""
+            else:
+                try:
+                    extracted = extract_upload_text(filename, data)
+                except UploadError as exc:
+                    return 400, {"error": str(exc)}
+            if not str(extracted).strip() and suffix in IMAGE_SUFFIXES | {".pdf"}:
+                from .ocr_bitmap import text_from_visual
+                extracted = text_from_visual(data)
+                if str(extracted).strip() and suffix in IMAGE_SUFFIXES:
+                    filename = safe_filename(f"{Path(filename).stem}.txt")
+            if not str(extracted).strip():
+                if suffix in IMAGE_SUFFIXES or suffix == ".pdf":
+                    return 200, {
+                        "ok": False,
+                        "needs_ocr": True,
+                        "filename": filename,
+                        "message": (
+                            "No text could be read from this file. Text PDFs "
+                            "are indexed directly. A photo or scan needs a "
+                            "clear picture of the page — retake it, or paste "
+                            "the text."
+                        ),
+                    }
+                return 400, {"error": "No text found in that file."}
         else:
             return 400, {
                 "error": "Provide either 'content_base64' (file) or 'text' (pasted/OCR)."

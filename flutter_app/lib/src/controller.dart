@@ -578,57 +578,66 @@ class AppController extends ChangeNotifier {
     }
     if (files.isEmpty) return;
     for (final file in files) {
-      await _uploadOne(file);
+      Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } catch (_) {
+        showToast('Could not read ${file.name}.');
+        continue;
+      }
+      await uploadBytes(file.name, bytes);
     }
   }
 
-  Future<void> _uploadOne(PlatformFile file) async {
-    Uint8List bytes;
-    try {
-      bytes = await file.readAsBytes();
-    } catch (_) {
-      showToast('Could not read ${file.name}.');
-      return;
-    }
+  /// Index a PDF, text file, or image. Returns the server source name
+  /// when the text was stored for the next question.
+  Future<String?> uploadBytes(String filename, Uint8List bytes) async {
     if (bytes.length > 10 * 1024 * 1024) {
-      showToast('${file.name} is larger than 10 MB.');
-      return;
+      showToast('$filename is larger than 10 MB.');
+      return null;
     }
-    showToast('Uploading ${file.name}…');
+    showToast('Uploading $filename…');
     try {
       final body = await client.postJson('/api/upload', {
         'session_id': sessionId,
-        'filename': file.name,
+        'filename': filename,
         'content_base64': base64Encode(bytes),
       });
       if (body['needs_ocr'] == true) {
-        final name = file.name.toLowerCase();
+        final name = filename.toLowerCase();
         final image = name.endsWith('.png') ||
             name.endsWith('.jpg') ||
             name.endsWith('.jpeg') ||
             name.endsWith('.webp') ||
             name.endsWith('.gif');
-        if (image) {
-          await _ocrThenUpload(file.name, bytes);
-          return;
-        }
+        if (image) return await _ocrThenUpload(filename, bytes);
         showToast(body['message']?.toString() ??
-            'No text found. Paste the text, or upload a text-based PDF.');
-        return;
+            'No text could be read from $filename. Paste the text, or upload a text-based PDF.');
+        return null;
       }
-      uploads = mapList(body['uploads']);
-      final source = asMap(body['document'])['source']?.toString();
-      if (source != null) {
-        pendingNames = [...pendingNames, file.name];
-        pendingSource = pendingNames.length == 1 ? source : null;
+      if (body['ok'] == false) {
+        showToast(body['message']?.toString() ?? 'Upload failed.');
+        return null;
       }
-      showToast(body['message']?.toString() ?? 'Uploaded ${file.name}');
+      return _rememberUpload(filename, body);
     } on ApiException catch (error) {
       showToast(error.message);
+      return null;
     }
   }
 
-  Future<void> _ocrThenUpload(String filename, Uint8List bytes) async {
+  String? _rememberUpload(String filename, Map<String, dynamic> body) {
+    uploads = mapList(body['uploads']);
+    final source = asMap(body['document'])['source']?.toString();
+    if (source != null) {
+      pendingNames = [...pendingNames, filename];
+      pendingSource = pendingNames.length == 1 ? source : null;
+    }
+    showToast(body['message']?.toString() ?? 'Uploaded $filename');
+    return source;
+  }
+
+  Future<String?> _ocrThenUpload(String filename, Uint8List bytes) async {
     try {
       final ocr = await client.postJson('/api/ocr', {
         'image_base64': base64Encode(bytes),
@@ -637,8 +646,8 @@ class AppController extends ChangeNotifier {
       final text = ocr['text']?.toString() ?? '';
       if (text.trim().isEmpty) {
         showToast(ocr['error']?.toString() ??
-            'No text found in that image. You can paste it instead.');
-        return;
+            'No text could be read from that image. Retake it in even light, or paste the text.');
+        return null;
       }
       final stem = filename.replaceAll(RegExp(r'\.[A-Za-z0-9]{1,5}$'), '');
       final body = await client.postJson('/api/upload', {
@@ -646,15 +655,10 @@ class AppController extends ChangeNotifier {
         'filename': '${stem.isEmpty ? 'scan' : stem}.txt',
         'text': text,
       });
-      uploads = mapList(body['uploads']);
-      final source = asMap(body['document'])['source']?.toString();
-      if (source != null) {
-        pendingNames = [...pendingNames, filename];
-        pendingSource = pendingNames.length == 1 ? source : null;
-      }
-      showToast(body['message']?.toString() ?? 'Read the image and indexed the text');
+      return _rememberUpload(filename, body);
     } on ApiException catch (error) {
       showToast(error.message);
+      return null;
     }
   }
 

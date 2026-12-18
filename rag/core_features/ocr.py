@@ -183,6 +183,11 @@ def extract(payload) -> tuple[int, dict]:
                               "(PNG, JPEG, WebP, GIF, BMP, TIFF)."}
     language = str(payload.get("language") or "").strip().lower()[:5]
     found = engines()
+    if mime == "image/png":
+        from ..ocr_bitmap import read_image_text
+        local = read_image_text(data)
+        if local:
+            return 200, {"text": local, "engine": "local-bitmap", "empty": False}
     if not found:
         return 503, {"error": friendly("no_token"), "code": "no_token",
                      "fallback": "browser",

@@ -72,6 +72,10 @@ INDIA_HTML = """<!DOCTYPE html>
     <div class="scroll" id="scroll">
       <div class="thread" id="thread" aria-live="polite" aria-busy="false">
         <section class="welcome" id="welcome" aria-labelledby="namaste">
+          <div class="hero-mark">
+            <canvas id="hero-particles" width="360" height="150" aria-hidden="true"></canvas>
+            <p class="wordmark">Documind</p>
+          </div>
           <h1 class="namaste" id="namaste">What can I help with?</h1>
           <p class="greet" aria-hidden="true"><span>Namaste</span> 🙏</p>
           <div class="starters" id="starters"></div>
@@ -212,6 +216,9 @@ a{color:var(--link)}
 .main.is-empty .scroll{flex:none;overflow:visible}
 .main.is-empty .composer-wrap{padding-top:6px}
 .welcome{text-align:center;padding:8px 0 4px}
+.hero-mark{position:relative;height:132px;max-width:360px;margin:0 auto 4px;display:grid;place-items:end center}
+.hero-mark canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.wordmark{position:relative;margin:0 0 6px;font-size:1.45rem;font-weight:600;letter-spacing:.14em}
 .namaste{font-size:clamp(1.55rem,4.5vw,2rem);font-weight:600;line-height:1.3;margin:0 0 6px}
 .greet{color:var(--ink2);margin:0 0 22px;min-height:1.6em;font-size:1.02rem}
 .starters{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 auto;max-width:var(--col)}
@@ -1777,18 +1784,17 @@ $("composer").addEventListener("submit", function (e) { e.preventDefault(); subm
 
 /* ---------------- starters & greeting ---------------- */
 var STARTERS = [
-  { t: "What is UPI and how does it work?", s: "India · payments" },
-  { t: "ISRO గురించి సరళంగా చెప్పండి", s: "తెలుగు · Telugu", lang: "te" },
-  { t: "आधार कार्ड में पता कैसे बदलें?", s: "हिन्दी · Hindi", lang: "hi" },
-  { t: "How many hours can a Werkstudent work in Germany?", s: "Study abroad" },
-  { t: "Write a Python function that checks if a string is a palindrome", s: "Code", agent: "codemind-1b" },
-  { t: "Summarise my uploaded document", s: "Your documents", upload: true }
+  { t: "Explain photosynthesis simply", s: "Education" },
+  { t: "Write a Python function", s: "Coding", agent: "codemind-1b" },
+  { t: "Draft a one-page business plan", s: "Business" },
+  { t: "Summarise my uploaded PDF", s: "Documents", upload: true },
+  { t: "What is Ayushman Bharat?", s: "Healthcare" }
 ];
 var headerNew = $("header-new");
 if (headerNew) headerNew.addEventListener("click", function () { $("new-chat").click(); });
 function renderStarters() {
   var box = $("starters");
-  STARTERS.slice(0, 4).forEach(function (st) {
+  STARTERS.forEach(function (st) {
     var b = el("button", "starter", st.t); b.type = "button"; b.title = st.s; if (st.lang) b.lang = st.lang;
     b.addEventListener("click", function () {
       if (st.upload) {
@@ -2249,6 +2255,35 @@ window.DocuMind = {
 };
 
 /* ---------------- boot ---------------- */
+(function heroParticles() {
+  var canvas = $("hero-particles");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var dots = [];
+  for (var i = 0; i < 42; i++) dots.push({ x: Math.random(), y: Math.random(), vx: (Math.random() - 0.5) * 0.0016, vy: (Math.random() - 0.5) * 0.0016, r: 1 + Math.random() * 1.4 });
+  function frame() {
+    var welcome = $("welcome");
+    if (welcome && welcome.hidden) { requestAnimationFrame(frame); return; }
+    var w = canvas.width, h = canvas.height;
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    ctx.clearRect(0, 0, w, h);
+    var ink = dark ? "rgba(236,236,236," : "rgba(13,13,13,";
+    for (var a = 0; a < dots.length; a++) {
+      for (var b = a + 1; b < dots.length; b++) {
+        var dx = (dots[a].x - dots[b].x) * w, dy = (dots[a].y - dots[b].y) * h;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 78) { ctx.strokeStyle = ink + (1 - dist / 78) * 0.28 + ")"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(dots[a].x * w, dots[a].y * h); ctx.lineTo(dots[b].x * w, dots[b].y * h); ctx.stroke(); }
+      }
+    }
+    dots.forEach(function (d) {
+      ctx.fillStyle = ink + "0.85)"; ctx.beginPath(); ctx.arc(d.x * w, d.y * h, d.r, 0, 6.28); ctx.fill();
+      if (!reduce) { d.x += d.vx; d.y += d.vy; if (d.x < 0 || d.x > 1) d.vx *= -1; if (d.y < 0 || d.y > 1) d.vy *= -1; }
+    });
+    requestAnimationFrame(frame);
+  }
+  frame();
+})();
 renderLangUI(); renderStarters(); renderChatList(); updateSend();
 loadHealth(); refreshUploads(); loadMe();
 var params = new URLSearchParams(location.search);

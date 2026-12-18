@@ -5,27 +5,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'controller.dart';
+import 'particles.dart';
 import 'markdown_view.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 class _Starter {
-  const _Starter(this.text, this.hint, {this.lang, this.agent, this.upload = false});
+  const _Starter(this.text, this.hint, {this.agent, this.upload = false});
   final String text;
   final String hint;
-  final String? lang;
   final String? agent;
   final bool upload;
 }
 
 const _starters = [
-  _Starter('What is UPI and how does it work?', 'India · payments'),
-  _Starter('ISRO గురించి సరళంగా చెప్పండి', 'తెలుగు · Telugu', lang: 'te'),
-  _Starter('आधार कार्ड में पता कैसे बदलें?', 'हिन्दी · Hindi', lang: 'hi'),
-  _Starter('How many hours can a Werkstudent work in Germany?', 'Study abroad'),
-  _Starter('Write a Python function that checks if a string is a palindrome', 'Code', agent: 'codemind-1b'),
-  _Starter('Summarise my uploaded document', 'Your documents', upload: true),
+  _Starter('Explain photosynthesis simply', 'Education'),
+  _Starter('Write a Python function', 'Coding', agent: 'codemind-1b'),
+  _Starter('Draft a one-page business plan', 'Business'),
+  _Starter('Summarise my uploaded PDF', 'Documents', upload: true),
+  _Starter('What is Ayushman Bharat?', 'Healthcare'),
 ];
 
 class ChatPage extends StatefulWidget {
@@ -161,11 +160,17 @@ class _Welcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight - 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+        const DocumindMark(),
+        const SizedBox(height: 8),
         Text(
           'What can I help with?',
           textAlign: TextAlign.center,
@@ -177,7 +182,7 @@ class _Welcome extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final starter in _starters.take(4))
+            for (final starter in _starters)
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   shape: const StadiumBorder(),
@@ -199,7 +204,7 @@ class _Welcome extends StatelessWidget {
                     return;
                   }
                   if (starter.agent != null) controller.setModel(starter.agent!);
-                  controller.ask(starter.text, replyLang: starter.lang);
+                  controller.ask(starter.text);
                 },
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 280),
@@ -208,8 +213,11 @@ class _Welcome extends StatelessWidget {
               ),
           ],
         ),
-        ],
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

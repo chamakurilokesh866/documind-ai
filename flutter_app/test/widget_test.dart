@@ -55,12 +55,12 @@ class FakeClient implements DocumindClient {
 
   @override
   Stream<SseEvent> postSse(String path, Map<String, dynamic> body) async* {
-    expect(body['question'], 'What is UPI and how does it work?');
+    expect(body['question'], 'Explain photosynthesis simply');
     expect(body['model'], 'auto');
     yield const SseEvent('meta', {'active_agent': 'Documind-1B', 'intent': 'conversation'});
-    yield const SseEvent('delta', {'text': 'UPI moves money between bank accounts in real time.'});
+    yield const SseEvent('delta', {'text': 'Photosynthesis turns light into sugar inside a leaf.'});
     yield const SseEvent('done', {
-      'answer': 'UPI moves money between bank accounts in real time.',
+      'answer': 'Photosynthesis turns light into sugar inside a leaf.',
       'suggestions': ['How do I set up UPI?'],
       'active_agent': 'Documind-1B',
       'mode': 'general-ai',
@@ -91,27 +91,31 @@ void main() {
 
     expect(find.text('What can I help with?'), findsOneWidget);
     await tester.tap(find.byKey(const Key('menu-button')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
     expect(find.text('AI online'), findsOneWidget);
     await tester.tap(find.byKey(const Key('theme-toggle')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(controller.themeMode, ThemeMode.dark);
-    Navigator.of(tester.element(find.byKey(const Key('menu-button')))).pop();
-    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(700, 300));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.text('What is UPI and how does it work?'));
+    await tester.ensureVisible(find.text('Explain photosynthesis simply'));
+    await tester.tap(find.text('Explain photosynthesis simply'));
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.textContaining('UPI moves money'), findsWidgets);
+    expect(find.textContaining('photosynthesis'), findsWidgets);
     expect(
       find.text('How do I set up UPI?'),
       findsOneWidget,
       reason: 'meta=${controller.activeChat?.turns.last.meta}',
     );
 
-    final context = tester.element(find.textContaining('UPI moves money').first);
+    final context = tester.element(find.textContaining('photosynthesis').first);
     expect(Theme.of(context).brightness, Brightness.dark);
   });
 
@@ -163,4 +167,96 @@ void main() {
     expect(find.text('Done · 100%'), findsOneWidget);
     expect(finished, isTrue);
   });
+
+  test('uploaded pdf is attached to the next answer', () async {
+    final client = RecordingClient();
+    final controller = AppController(
+      store: MemoryStore(),
+      client: client,
+      autoHealth: false,
+    );
+    addTearDown(controller.dispose);
+    final source = await controller.uploadBytes('notes.pdf', Uint8List.fromList(const [37, 80, 68, 70]));
+    expect(source, 'notes.pdf');
+    await controller.ask('What total is in the PDF?');
+    expect(client.askSource, 'notes.pdf');
+    expect(controller.activeChat!.turns.last.content, contains('4821'));
+  });
+
+  test('a photo that needs ocr is read and then indexed', () async {
+    final client = RecordingClient(needsOcr: true);
+    final controller = AppController(
+      store: MemoryStore(),
+      client: client,
+      autoHealth: false,
+    );
+    addTearDown(controller.dispose);
+    final source = await controller.uploadBytes('scan.png', Uint8List.fromList(const [1, 2, 3]));
+    expect(source, 'scan.txt');
+    expect(client.ocrText, 'INVOICE 4821');
+    await controller.ask('What is the invoice total?');
+    expect(client.askSource, 'scan.txt');
+    expect(controller.activeChat!.turns.last.content, contains('4821'));
+  });
+}
+
+class RecordingClient implements DocumindClient {
+  RecordingClient({this.needsOcr = false});
+
+  final bool needsOcr;
+  String? askSource;
+  String? ocrText;
+
+  @override
+  String baseUrl = kDefaultApiBase;
+
+  @override
+  String? cookie;
+
+  @override
+  Future<Map<String, dynamic>> getJson(String path) async => {};
+
+  @override
+  Future<Map<String, dynamic>> deleteJson(String path) async => {'ok': true};
+
+  @override
+  Future<Uint8List> getBytes(String url) async => Uint8List(0);
+
+  @override
+  Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) async {
+    if (path == '/api/ocr') {
+      ocrText = 'INVOICE 4821';
+      return {'text': ocrText, 'engine': 'local-bitmap'};
+    }
+    if (needsOcr && body['content_base64'] != null) {
+      return {
+        'ok': false,
+        'needs_ocr': true,
+        'message': 'No text could be read from this file.',
+      };
+    }
+    final name = body['filename']?.toString() ?? 'notes.pdf';
+    return {
+      'ok': true,
+      'message': 'Indexed $name',
+      'document': {'source': name},
+      'uploads': [
+        {'source': name},
+      ],
+    };
+  }
+
+  @override
+  Stream<SseEvent> postSse(String path, Map<String, dynamic> body) async* {
+    askSource = body['source']?.toString();
+    yield const SseEvent('meta', {'active_agent': 'Documind-1B', 'intent': 'document'});
+    yield const SseEvent('done', {
+      'answer': 'The invoice total is 4821.',
+      'active_agent': 'Documind-1B',
+      'mode': 'ai',
+      'citations': [
+        {'source': 'notes.pdf', 'title': 'notes.pdf'},
+      ],
+    });
+  }
 }
