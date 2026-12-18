@@ -42,7 +42,13 @@ INDIA_HTML = """<!DOCTYPE html>
       <button class="rail-item" type="button" data-panel="settings"><svg class="ic" data-icon="sliders" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><span>Settings</span></button>
       <button class="rail-item" type="button" data-panel="account"><svg class="ic" data-icon="user" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><span id="account-label">Sign in</span></button>
     </nav>
-    <div class="rail-foot"><span id="version">DocuMind AI</span><a href="/classic">Classic view</a></div>
+    <div class="rail-foot">
+      <span class="pill" id="ai-pill" role="status" title="Server status"><span class="dot"></span><span class="txt">Checking…</span></span>
+      <div class="lang-wrap" title="Answer language"><svg class="ic" data-icon="globe" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><label class="sr-only" for="reply-lang">Answer language</label><select class="lang-select" id="reply-lang"></select></div>
+      <button class="icon-btn" id="share-btn" type="button" aria-label="Share this chat" title="Share this chat"><svg class="ic" data-icon="share" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+      <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch to dark theme" title="Switch theme"><svg class="ic" data-icon="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+      <span id="version">DocuMind AI</span><a href="/classic">Classic view</a>
+    </div>
   </aside>
   <main class="main" id="main">
     <header class="topbar">
@@ -60,10 +66,7 @@ INDIA_HTML = """<!DOCTYPE html>
       </div>
       <div class="title sr-only" id="chat-title">New chat</div>
       <span class="spacer"></span>
-      <span class="pill" id="ai-pill" role="status" title="Server status"><span class="dot"></span><span class="txt">Checking…</span></span>
-      <div class="lang-wrap" title="Answer language"><svg class="ic" data-icon="globe" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><label class="sr-only" for="reply-lang">Answer language</label><select class="lang-select" id="reply-lang"></select></div>
-      <button class="icon-btn" id="share-btn" type="button" aria-label="Share this chat" title="Share this chat"><svg class="ic" data-icon="share" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
-      <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch to dark theme" title="Switch theme"><svg class="ic" data-icon="moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+      <button class="icon-btn" id="header-new" type="button" aria-label="New chat" title="New chat"><svg class="ic" data-icon="edit" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
     </header>
     <div class="notice" id="notice" hidden></div>
     <div class="scroll" id="scroll">
@@ -117,11 +120,11 @@ INDIA_CSS = """
   color-scheme:light;
 }
 :root[data-theme="dark"]{
-  --bg:#212121;--sidebar:#171717;--surface:#303030;--ink:#ececec;--ink2:#b4b4b4;--muted:#a0a0a0;--line:#424242;--hover:#2a2a2a;
+  --bg:#212121;--sidebar:#171717;--surface:#2f2f2f;--ink:#ececec;--ink2:#b4b4b4;--muted:#a0a0a0;--line:#424242;--hover:#2a2a2a;
   --primary:#ffffff;--primary-ink:#000000;
   --accent:#10a37f;--link:#3ccfa5;--focus:#3ccfa5;
   --ok:#3ccfa5;--warn:#f0b35b;--bad:#ff8a80;
-  --code-bg:#151515;--code-ink:#ececec;
+  --code-bg:#151515;--code-ink:#ececec;--chip:#303030;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 16px rgba(0,0,0,.25);
   --shadow-pop:0 8px 30px rgba(0,0,0,.5);
   color-scheme:dark;
@@ -166,7 +169,9 @@ a{color:var(--link)}
 .chat-list li button.del:hover{color:var(--bad)}
 @media (hover:none){.chat-list li button.del{opacity:1}}
 .rail-nav{border-top:1px solid var(--line);padding-top:6px;margin-top:4px;display:grid;gap:2px}
-.rail-foot{font-size:.74rem;color:var(--muted);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:4px 10px 2px}
+.rail-foot{font-size:.74rem;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 6px 2px}
+.rail-foot .lang-wrap{flex:1;min-width:0}
+.rail-foot .lang-select{max-width:none;width:100%}
 /* buttons */
 .btn{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:8px 16px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:40px}
 .btn:hover{background:var(--hover)}
@@ -184,7 +189,7 @@ a{color:var(--link)}
 #menu-btn{display:none}
 .app.collapsed #menu-btn{display:inline-grid}
 .spacer{flex:1}
-.mode-wrap{position:relative;display:inline-flex;align-items:center;border-radius:10px}
+.mode-wrap{position:relative;display:inline-flex;align-items:center;border-radius:999px;border:1px solid var(--line)}
 .mode-wrap:hover{background:var(--hover)}
 .main:not(.is-empty) .notice{display:none}
 .mode-select{appearance:none;-webkit-appearance:none;border:0;background:transparent;font-size:1.05rem;font-weight:600;padding:8px 30px 8px 12px;border-radius:10px;cursor:pointer;min-height:40px;max-width:230px;text-overflow:ellipsis}
@@ -302,7 +307,9 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
 /* composer */
 .composer-wrap{padding:6px 16px 8px}
 .composer{max-width:var(--col);margin:0 auto;background:var(--surface);border-radius:28px;padding:6px 8px;display:flex;align-items:flex-end;gap:4px;border:1px solid transparent}
-:root:not([data-theme="dark"]) .composer{background:var(--bg);border-color:var(--line);box-shadow:var(--shadow)}
+:root:not([data-theme="dark"]) .composer{background:var(--surface);border-color:var(--line);box-shadow:none}
+:root[data-theme="dark"] .composer{background:#2f2f2f;border-color:#424242;box-shadow:none}
+:root[data-theme="dark"] .msg-user{background:#2f2f2f}
 .composer:focus-within{border-color:var(--ink2)}
 .composer textarea{flex:1;border:0;background:transparent;resize:none;min-height:40px;max-height:200px;padding:9px 6px;outline:none;line-height:1.5;font-size:1rem}
 .composer textarea::placeholder{color:var(--muted)}
@@ -364,7 +371,7 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
   .mode-select{font-size:.98rem;max-width:150px;padding-left:8px}
   .lang-select{max-width:44px;color:transparent;padding-right:0}
   .lang-select option{color:var(--ink)}
-  #share-btn{display:none}
+  #share-btn{display:inline-grid}
 }
 @media (max-width:480px){
   body{font-size:15px}
@@ -416,6 +423,49 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
 @keyframes imgph{50%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){.img-ph-frame{animation:none}}
 .short.full{font-size:1rem}
+
+/* Phone layout. Desktop rules above stay as they are. */
+html,body{overflow-x:hidden}
+.app{height:100dvh;max-height:100dvh}
+.topbar{padding-top:max(8px,env(safe-area-inset-top))}
+.composer-wrap{padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.md pre,.md .table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.md pre code{white-space:pre}
+.thread,.composer,.composer-wrap,.notice,.attach-list{max-width:100%}
+.gallery img,.gallery.generated-gallery img,.img-ph{max-width:100%}
+.attach-list .pill{max-width:100%;min-height:36px}
+.chip,.starter{overflow-wrap:anywhere}
+html.kb .disclaimer{display:none}
+html.kb .app{height:var(--vvh,100dvh)}
+@media (max-width:900px){
+  .rail{width:min(88vw,320px);padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom));transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s}
+  .scrim{background:rgba(0,0,0,.5)}
+  .sheet.side{max-height:min(92dvh,100%);padding-bottom:env(safe-area-inset-bottom)}
+  .sheet .body{overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  .scroll{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+  .composer .icon-btn,#menu-btn,.icon-btn{width:44px;height:44px}
+  .composer textarea,.field input,.field textarea,.field select{font-size:16px}
+  .act{width:44px;height:44px}
+  .chips.inline{gap:8px}
+  .chips.inline .chip{min-height:44px;padding:8px 14px}
+  .img-ph{max-width:100%}
+  .img-ph-frame{max-height:70vw}
+}
+@media (max-width:430px){
+  .mode-select{max-width:46vw}
+  .topbar{gap:0;padding-left:2px;padding-right:2px}
+  .namaste{font-size:1.45rem}
+  .starter{min-height:44px}
+  .lang-ribbon button{min-height:40px;padding:8px 10px}
+  .msg-user{max-width:92%}
+}
+@media (max-height:500px) and (orientation:landscape){
+  .greet{display:none}
+  .welcome{padding-top:52px}
+  .lang-ribbon{margin-top:8px}
+  .disclaimer{display:none}
+  .namaste{font-size:1.25rem;margin-bottom:8px}
+}
 """
 
 INDIA_JS = """/* DocuMind AI - India-first interface (v15 "Bharat").
@@ -1687,6 +1737,22 @@ q.addEventListener("input", function () { autoGrow(); updateSend(); });
 q.addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit ? $("composer").requestSubmit() : submit(); }
 });
+q.addEventListener("focus", function () {
+  setTimeout(function () { var box = $("composer"); if (box && box.scrollIntoView) box.scrollIntoView({ block: "nearest" }); }, 80);
+});
+if (window.visualViewport) {
+  var fitViewport = function () {
+    var vv = window.visualViewport;
+    var keyboard = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty("--vvh", vv.height + "px");
+    document.documentElement.classList.toggle("kb", keyboard > 80);
+    var app = $("app");
+    if (app) app.style.height = vv.height + "px";
+  };
+  window.visualViewport.addEventListener("resize", fitViewport);
+  window.visualViewport.addEventListener("scroll", fitViewport);
+  fitViewport();
+}
 var DOC_PROMPT = { en: "Summarize this document", hi: "इस दस्तावेज़ का सारांश दीजिए", te: "ఈ పత్రాన్ని సంక్షిప్తంగా వివరించండి", ta: "இந்த ஆவணத்தைச் சுருக்கமாகக் கூறுங்கள்", kn: "ಈ ದಾಖಲೆಯ ಸಾರಾಂಶ ನೀಡಿ", ml: "ഈ രേഖയുടെ സംഗ്രഹം നൽകൂ", mr: "या दस्तऐवजाचा सारांश द्या", bn: "এই নথির সারাংশ দিন", gu: "આ દસ્તાવેજનો સાર આપો", pa: "ਇਸ ਦਸਤਾਵੇਜ਼ ਦਾ ਸਾਰ ਦਿਓ" };
 function submit() {
   if (state.asking) return;
@@ -1718,9 +1784,11 @@ var STARTERS = [
   { t: "Write a Python function that checks if a string is a palindrome", s: "Code", agent: "codemind-1b" },
   { t: "Summarise my uploaded document", s: "Your documents", upload: true }
 ];
+var headerNew = $("header-new");
+if (headerNew) headerNew.addEventListener("click", function () { $("new-chat").click(); });
 function renderStarters() {
   var box = $("starters");
-  STARTERS.forEach(function (st) {
+  STARTERS.slice(0, 4).forEach(function (st) {
     var b = el("button", "starter", st.t); b.type = "button"; b.title = st.s; if (st.lang) b.lang = st.lang;
     b.addEventListener("click", function () {
       if (st.upload) {
