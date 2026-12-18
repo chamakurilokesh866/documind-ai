@@ -1,6 +1,6 @@
 {
-    "name": "documind_ai",
-    "short_name": "documind_ai",
+    "name": "documind",
+    "short_name": "documind",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

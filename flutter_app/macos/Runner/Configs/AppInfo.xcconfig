@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = documind_ai
+PRODUCT_NAME = documind
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.documind.documindAi
+PRODUCT_BUNDLE_IDENTIFIER = ai.documind.documind
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.documind. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 ai.documind. All rights reserved.

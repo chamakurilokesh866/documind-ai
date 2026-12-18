@@ -64,6 +64,7 @@ from __future__ import annotations
 import base64
 import binascii
 import gzip
+from functools import lru_cache
 import hashlib
 import hmac
 import html
@@ -98,7 +99,6 @@ from .answer import (
     general_messages,
     online_answer,
     deepseek_status,
-    gpt_oss_status,
     set_requested_provider,
     stream_chat_text,
 )
@@ -121,6 +121,11 @@ from .imagegen import (
     image_generation_configured,
     image_status,
 )
+from .imageprompt import english_image_prompt
+from .v17 import (
+    enforce_language, history_language, is_language_directive,
+    strip_language_directives,
+)
 from .features import (
     cv_job_match,
     document_xray,
@@ -137,6 +142,8 @@ from .features import (
 from .languages import (
     INDIAN_LANGUAGE_CODES,
     LANGUAGE_CODES,
+    detect_language,
+    mentioned_language,
     public_languages,
     resolve_reply_language,
 )
@@ -161,6 +168,7 @@ from .decider import (
     routing_question,
 )
 from .router import (AI_LABELS, SOURCE_LABELS, classify,
+                     image_followup_prompt,
                      is_complex_reasoning, resolve_agent)
 from .text import tokenize
 from .images import search_images, wants_images
@@ -179,9 +187,19 @@ from .model import (
 )
 from .model_registry import model_registry_summary
 from .feedback import record_feedback, record_preference, export_training
+from .learning import get_service as learning_service
+from .learning.retriever import wrap as learning_wrap
+from .perf.static import send_asset, versioned_page
+from .perf.cache import (gzip_bytes, normalize_question,
+                         response_cache_from_env, warm_up)
+from .perf.fastpath import fast_answer
 from .ingest import ingest_many
 from .retrieval import HybridRetriever
 from .ui import INDEX_HTML
+from .ui_india import INDIA_CSS, INDIA_HTML, INDIA_JS
+from . import core_features  # v16: voice, OCR, history/share, links, study
+from .studio import webhooks as studio_web  # v16 document studio
+from .student import webhooks as student_web  # v16.1 student hub
 from .uploads import (
     IMAGE_SUFFIXES,
     SUPPORTED_SUFFIXES,
@@ -194,6 +212,39 @@ from .uploads import (
     valid_session_id,
     validate_upload_bytes,
 )
+
+
+_UI_ASSETS = {
+    "/static/india.css": (INDIA_CSS, "text/css; charset=utf-8"),
+    "/static/india.js": (INDIA_JS, "text/javascript; charset=utf-8"),
+}
+
+
+def _asset_content(path: str):
+    """Content of any same-origin /static asset (for ?v= hashes)."""
+    if path in _UI_ASSETS:
+        return _UI_ASSETS[path][0]
+    if path in core_features.STATIC:
+        return core_features.STATIC[path][0]
+    return studio_web.static_content(path) or student_web.static_content(path)
+
+
+@lru_cache(maxsize=4)
+def _render_page(page: str) -> str:
+    return versioned_page(student_web.inject(studio_web.inject(page)), _asset_content)
+
+
+def _rendered_page() -> str:
+    """The / page with studio assets injected and versioned asset URLs."""
+    return _render_page(_default_page())
+
+
+def _default_page() -> str:
+    """HTML for ``/``: the India-first UI unless DOCUMIND_UI=classic."""
+    if os.environ.get("DOCUMIND_UI", "").strip().lower() == "classic":
+        return INDEX_HTML
+    return INDIA_HTML
+
 
 MAX_ASK_BODY_BYTES = 128 * 1024
 # Base64 inflates by ~4/3; allow a 10 MB file plus JSON overhead.
@@ -237,7 +288,7 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
 }
@@ -337,7 +388,7 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
             f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
             f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}), "
                 f"{DEEPSEEK_NAME} ({DEEPSEEK_ID}), "
-            f"{GPT_OSS_NAME} ({GPT_OSS_ID})."
+                f"{GPT_OSS_NAME} ({GPT_OSS_ID})."
         ),
         "code": "unknown_model",
     })
@@ -423,6 +474,20 @@ def _relevant(question: str, texts: list[str], *, limit: int) -> list[int]:
 _DUMMY_PASSWORD_HASH = hash_password("documind-dummy-password")
 
 
+_IMAGE_ERROR_REASONS = {
+    "auth": "the image service rejected the server key",
+    "rate_limited": "the image services are busy (rate limit)",
+    "timeout": "the image services took too long to answer",
+    "network": "the server could not reach the image services",
+    "model_not_found": "the configured image model is unavailable",
+    "invalid_image": "the image service returned an unusable image",
+    "bad_request": "the image request was rejected",
+    "provider_error": "the image services returned an error",
+    "bad_response": "the image service returned an unreadable response",
+    "empty_response": "the image service returned no image",
+}
+
+
 class RagWebApp:
     """Transport-independent API logic (unit-testable without sockets)."""
 
@@ -459,7 +524,9 @@ class RagWebApp:
         self._db_ping_thread: threading.Thread | None = None
         # Small response cache: repeated questions (example chips,
         # regenerate) answer instantly.
-        self._cache: dict[str, tuple[float, dict]] = {}
+        # v15.1: LRU + TTL (rag/perf/cache.py), keyed on the normalized
+        # question + document set, tagged so feedback can evict entries.
+        self._cache = response_cache_from_env()
         self._cache_lock = threading.Lock()
         # Per-IP rate limiting (enforced in the HTTP handler, where
         # the client address is known). Tests may tighten
@@ -526,7 +593,7 @@ class RagWebApp:
         img = image_status()
         return {
             "status": "ok",
-            "version": "v14.2",
+            "version": "v16",
             "model": MODEL_NAME,
             "documents": len(self._sources),
             "chunks": len(self.retriever.chunks),
@@ -541,7 +608,7 @@ class RagWebApp:
                 "auto_routing": True,
                 "agents": ["auto", MODEL_NAME, CODEMIND_NAME,
                            VISIONMIND_NAME, RESEARCHMIND_NAME,
-                           DEEPSEEK_NAME, GPT_OSS_NAME],
+                           DEEPSEEK_NAME],
                 "auto_switch": True,
                 "coding": True,
                 "conversation": True,
@@ -561,6 +628,9 @@ class RagWebApp:
                     img["attempted_models"],
                 "image_generation_candidate_models":
                     img["candidate_models"],
+                # v14.4: free fallbacks tried after the main provider.
+                "image_generation_fallback_providers":
+                    img.get("fallback_providers", []),
                 # VisionMind-1B agent + its current engine (honest
                 # disclosure; engine swaps via env, brand stays).
                 "visionmind": VISIONMIND_NAME,
@@ -595,7 +665,7 @@ class RagWebApp:
                 "backend_sources_hidden": True,
                 "health_instant": True,
                 # v11 worldwide / India-first simple answers.
-                "version": "v14.2",
+                "version": "v16",
                 "worldwide": True,
                 "india_first": True,
                 "simple_mode": True,
@@ -622,7 +692,6 @@ class RagWebApp:
                 "correction_detection": True,
                 "natural_self_correction": True,
                 "deepseek_provider": True,
-                "gpt_oss_provider": True,
                 "answer_verification": True,
                 "honest_trust_metrics": True,
                 "knowledge_routing": ["general", "document",
@@ -689,29 +758,31 @@ class RagWebApp:
             except UploadError as exc:
                 return 400, {"error": str(exc)}
             if suffix in IMAGE_SUFFIXES:
-                return 200, {
-                    "ok": False,
-                    "needs_ocr": True,
-                    "filename": filename,
-                    "message": (
-                        "Images are OCRed in your browser, not on the server. "
-                        "The app will extract the text locally and upload only the text."
-                    ),
-                }
-            try:
-                extracted = extract_upload_text(filename, data)
-            except UploadError as exc:
-                return 400, {"error": str(exc)}
-            if not extracted.strip():
-                return 200, {
-                    "ok": False,
-                    "needs_ocr": True,
-                    "filename": filename,
-                    "message": (
-                        "No extractable text found — this looks like a scanned "
-                        "PDF/image. OCR will run in your browser."
-                    ),
-                }
+                extracted = ""
+            else:
+                try:
+                    extracted = extract_upload_text(filename, data)
+                except UploadError as exc:
+                    return 400, {"error": str(exc)}
+            if not str(extracted).strip() and suffix in IMAGE_SUFFIXES | {".pdf"}:
+                from .ocr_bitmap import text_from_visual
+                extracted = text_from_visual(data)
+                if str(extracted).strip() and suffix in IMAGE_SUFFIXES:
+                    filename = safe_filename(f"{Path(filename).stem}.txt")
+            if not str(extracted).strip():
+                if suffix in IMAGE_SUFFIXES or suffix == ".pdf":
+                    return 200, {
+                        "ok": False,
+                        "needs_ocr": True,
+                        "filename": filename,
+                        "message": (
+                            "No text could be read from this file. Text PDFs "
+                            "are indexed directly. A photo or scan needs a "
+                            "clear picture of the page — retake it, or paste "
+                            "the text."
+                        ),
+                    }
+                return 400, {"error": "No text found in that file."}
         else:
             return 400, {
                 "error": "Provide either 'content_base64' (file) or 'text' (pasted/OCR)."
@@ -1326,10 +1397,39 @@ class RagWebApp:
         # still wins; otherwise the router's topic sources are
         # searched first, with a full-corpus retry in ask/stream
         # when the routed subset is not confident.
+        # v17: a bare language switch ("In English", "telugu lo
+        # cheppu") re-answers the previous request in that language
+        # instead of being a new question or an image prompt.
+        if clean_history and is_language_directive(question):
+            from .languages import language_name as _lang_name
+            from .router import image_generation_prompt as _img_prompt
+            prev_q = ""
+            for turn in reversed(clean_history):
+                content = str(turn.get("content") or "").strip()
+                if turn.get("role") == "user" and content and \
+                        not is_language_directive(content):
+                    prev_q = content
+                    break
+            switch_code = mentioned_language(question)
+            if prev_q and switch_code and _img_prompt(prev_q) is None:
+                question = (f"{prev_q}\n\nAnswer in "
+                            f"{_lang_name(switch_code)}.")
         route = classify(
             question, has_uploads=bool(uploads),
             has_history=bool(clean_history),
         )
+        # v14.4: follow-ups to a generated image ("Create a variation
+        # in a different style", "Make it more realistic and
+        # detailed", "Turn this into a poster", "make it night").
+        if route.intent != "image_generate" and clean_history and                 model_id in ("auto", VISIONMIND_ID, MODEL_ID):
+            followup = image_followup_prompt(question, clean_history)
+            if followup:
+                route.intent = "image_generate"
+                route.image_prompt = followup
+                route.image_query = followup
+                route.wants_images = False
+                route.sources, route.source_labels = [], []
+                route.knowledge_mode = "general"
         # Manual ResearchMind-1B: research report for substantive
         # questions (smalltalk still chats, image/code keep agents).
         if model_id == RESEARCHMIND_ID and route.intent in (
@@ -1342,6 +1442,14 @@ class RagWebApp:
         # detection, else English.
         route.language = resolve_reply_language(
             question, reply_language)
+        # v17: a language switch ("answer in Hindi", "telugu lo
+        # cheppu") persists for the following turns of the chat.
+        if (not reply_language or reply_language == "auto") \
+                and clean_history and not mentioned_language(question):
+            switched = history_language(clean_history)
+            typed = detect_language(question)
+            if switched and (not typed or typed == "en"):
+                route.language = switched
         # v14: corrections outrank every other intent/agent.  They
         # re-answer the original request; never research/image/
         # memory-recall the correction words themselves.
@@ -1357,7 +1465,8 @@ class RagWebApp:
         # description ("the Taj Mahal at sunrise") is an image prompt;
         # questions/coding/chat redirect to the other agents.
         visionmind_redirect = False
-        if model_id == VISIONMIND_ID and route.intent != "image_generate":
+        if model_id == VISIONMIND_ID and route.intent != "image_generate" \
+                and not is_language_directive(question):
             lowered_q = question.strip().lower()
             question_like = (
                 lowered_q.endswith("?")
@@ -1441,7 +1550,9 @@ class RagWebApp:
                  or os.environ.get("DEEPSEEK_AUTO_CODING") == "1")
             and is_complex_reasoning(question, route.intent)
             and deepseek_status()["deepseek_configured"])
-        set_requested_provider("gpt-oss" if model_id == GPT_OSS_ID else "deepseek" if _want_ds else None)
+        set_requested_provider(
+            "gpt-oss" if model_id == GPT_OSS_ID
+            else "deepseek" if _want_ds else None)
         if _want_ds and model_id == "auto":
             active_agent, auto_switched = DEEPSEEK_NAME, True
 
@@ -1452,7 +1563,8 @@ class RagWebApp:
         # "Decision confidence" percentage — never slugs/probabilities.
         decision = local_routing_decision(route.intent)
         decision_source = "local-router"
-        if model_id == "auto" and decider_enabled():
+        if model_id == "auto" and decider_enabled() and route.intent in (
+                "document", "follow_up", "cv", "conversation", "creative"):
             try:
                 result = decide(
                     f"User message: {question[:2000]}\n"
@@ -1485,6 +1597,10 @@ class RagWebApp:
                         }
                         if choice in intent_by_choice:
                             route.intent = intent_by_choice[choice]
+                            if choice == "visionmind-1b" and \
+                                    is_language_directive(question):
+                                choice = "documind-1b"
+                                route.intent = "conversation"
                             if choice == "visionmind-1b":
                                 route.image_prompt = question
                                 route.image_query = question
@@ -1509,7 +1625,7 @@ class RagWebApp:
         direct_answer = None
         memory_text = extract_memory(question)
         if model_id not in (CODEMIND_ID, VISIONMIND_ID,
-                            RESEARCHMIND_ID, DEEPSEEK_ID) \
+                            RESEARCHMIND_ID, DEEPSEEK_ID, GPT_OSS_ID) \
                 and route.intent not in ("image_generate", "research",
                                          "correction", "language"):
             if memory_text and user is not None and self.db is not None:
@@ -1539,7 +1655,7 @@ class RagWebApp:
                 saved["memory_used"] = [memory_saved] + saved["memory_used"]
             if direct_answer is None and model_id not in (
                         CODEMIND_ID, VISIONMIND_ID, RESEARCHMIND_ID,
-                        DEEPSEEK_ID) \
+                        DEEPSEEK_ID, GPT_OSS_ID) \
                     and route.intent != "research":
                 lowered = question.lower()
                 if any(phrase in lowered for phrase in _RECALL_PHRASES):
@@ -1556,6 +1672,14 @@ class RagWebApp:
                             "\"remember that ...\" and I'll keep it in "
                             "your dashboard."
                         )
+        if direct_answer is None and not uploads \
+                and model_id not in (CODEMIND_ID, VISIONMIND_ID,
+                                     RESEARCHMIND_ID, DEEPSEEK_ID, GPT_OSS_ID) \
+                and route.intent not in ("image_generate", "research",
+                                         "correction", "language"):
+            # v15.1 fast path: maths / date / time / identity / "ok"
+            # answer instantly without retrieval or a model call.
+            direct_answer = fast_answer(question)
         if visionmind_redirect and direct_answer is None:
             direct_answer = (
                 "I'm VisionMind-1B, I only generate images — "
@@ -1573,7 +1697,12 @@ class RagWebApp:
             "session_id": session_id,
             "history": clean_history,
             "uploads": uploads,
-            "retriever": retriever,
+            # v15.1: memoized search + learned answers / demotions
+            # (learned answers only for the shared corpus, not uploads).
+            "retriever": learning_wrap(retriever, learning_service(),
+                                       learned=not uploads),
+            "learn_consent": payload.get("learn_consent") is True
+            and not privacy_mode,
             "source": source,
             "allowed_sources": allowed_sources,
             "threshold": threshold,
@@ -1600,8 +1729,8 @@ class RagWebApp:
 
     def _cache_key(self, prep: dict) -> str:
         raw = json.dumps({
-            "q": prep["question"].lower(),
-            "rq": prep["retrieval_query"].lower(),
+            "q": normalize_question(prep["question"]),
+            "rq": normalize_question(prep["retrieval_query"]),
             "top_k": prep["top_k"],
             "source": prep["source"],
             "allowed": sorted(prep["allowed_sources"] or []),
@@ -1657,6 +1786,28 @@ class RagWebApp:
         return public
 
     def _body_from_answer(self, prep: dict, answer, images: list) -> dict:
+        route = prep["route"]
+        if (getattr(route, "intent", "") == "image"
+                and getattr(answer, "abstained", False)):
+            # v14.3: "show me pictures of Berlin" is an image request,
+            # not a document question - never answer "I don't have
+            # reliable evidence" next to a gallery of real pictures.
+            subject = (prep.get("image_query") or "").strip() or "that"
+            german = (prep.get("reply_language") or route.language) == "de"
+            if images:
+                answer.text = (
+                    f"Hier sind einige frei lizenzierte Bilder zu {subject}."
+                    if german else
+                    f"Here are some openly licensed pictures of {subject}. "
+                    "Each one links to its original source and credit.")
+                answer.abstained = False
+            else:
+                answer.text = (
+                    "Ich konnte gerade keine passenden Bilder laden - "
+                    "bitte versuch es gleich noch einmal."
+                    if german else
+                    "I couldn't load matching pictures right now - "
+                    "please try again in a moment.")
         data = answer.to_dict()
         body = data["answer"].split("\n\nSources:")[0].strip()
         route = prep["route"]
@@ -1852,6 +2003,9 @@ class RagWebApp:
         """
         if not prep["auto_routed"]:
             return
+        if getattr(prep["route"], "uploads_only", False):
+            # v14.3: "summarise my CV" must stay on the upload.
+            return
         if prep["route"].intent in ("greeting", "thanks", "help",
                                     "coding", "conversation", "creative",
                                     "image_generate", "research"):
@@ -1978,7 +2132,40 @@ class RagWebApp:
             "suggestions": body.get("suggestions") or [],
             "generated_images": body.get("generated_images") or [],
             "reply_language": body.get("reply_language"),
+            "ai_error": body.get("ai_error"),
         }
+
+    @staticmethod
+    def _dedupe_team_steps(steps: list[dict]) -> None:
+        """v14.3: never show identical canned text for two agents.
+
+        Without server AI, several agents fell back to the same
+        offline template (CodeMind and Documind returned the same
+        is_prime snippet). A repeated answer is replaced by an honest
+        note pointing at the step that already said it.
+        """
+        def _norm(text: str) -> str:
+            text = (text or "").split(chr(10) * 2 + "Sources:")[0]
+            return " ".join(text.lower().split())[:600]
+
+        seen: dict[str, int] = {}
+        for step in steps:
+            if step.get("status") == "skipped":
+                continue
+            key = _norm(step.get("answer") or "")
+            if not key:
+                continue
+            if key in seen:
+                step["status"] = "duplicate"
+                step["answer"] = (
+                    f"{step.get('agent') or 'This agent'} had nothing "
+                    f"new to add beyond step {seen[key]}. Server AI is "
+                    "not responding right now, so the agents cannot "
+                    "generate distinct work - please try the team "
+                    "again in a minute.")
+                step["citations"] = []
+            else:
+                seen[key] = step.get("step")
 
     def team(self, user, payload):
         """Agent Team: agents collaborate with visible steps.
@@ -2046,13 +2233,21 @@ class RagWebApp:
                 "answer": "No visual requested — ask for a poster "
                           "or image and VisionMind-1B joins in.",
                 "trust_panel": None})
+        self._dedupe_team_steps(steps)
+        final_answer = synthesis["answer"]
+        if steps[1].get("status") == "duplicate" or synthesis.get("abstained"):
+            usable = [st for st in steps
+                      if st.get("status") in ("done", "fallback")
+                      and not st.get("abstained") and st.get("answer")]
+            if usable:
+                final_answer = usable[0]["answer"]
         scores = []  # v14: no fabricated truth scores to average
         return 200, {"team": {
             "task": task,
             "agents": [MODEL_NAME, CODEMIND_NAME, VISIONMIND_NAME,
                        RESEARCHMIND_NAME],
             "steps": steps,
-            "final_answer": synthesis["answer"],
+            "final_answer": final_answer,
             "trust_panel": synthesis.get("trust_panel"),
             "average_truth_score": (
                 round(sum(scores) / len(scores)) if scores else None),
@@ -2076,7 +2271,9 @@ class RagWebApp:
         elif not isinstance(requested, list):
             return 400, {"error": "Field 'agents' must be a list."}
         allowed = {MODEL_ID: MODEL_NAME, CODEMIND_ID: CODEMIND_NAME,
-                   DEEPSEEK_ID: DEEPSEEK_NAME, GPT_OSS_ID: GPT_OSS_NAME,
+                   DEEPSEEK_ID: DEEPSEEK_NAME,
+                   GPT_OSS_ID: GPT_OSS_NAME,
+                   GPT_OSS_ID: GPT_OSS_NAME,
                    VISIONMIND_ID: VISIONMIND_NAME,
                    RESEARCHMIND_ID: RESEARCHMIND_NAME}
         agents = []
@@ -2102,7 +2299,39 @@ class RagWebApp:
         }}
 
     def feedback(self, user, payload):
-        return record_feedback(payload, (user or {}).get("id"))
+        """v15.1: consent-gated, PII-scrubbed learning feedback.
+
+        Thumbs up/down (+ optional correction). With consent the
+        scrubbed row feeds learned answers and the training export;
+        without it nothing textual is stored. Either way the cached
+        answer for that question is evicted.
+        """
+        if isinstance(payload, dict) and not payload.get("sources") \
+                and str(payload.get("rating") or "").lower() in (
+                    "dislike", "down") \
+                and isinstance(payload.get("question"), str):
+            # Built-in citations never reach the browser (v8), so the
+            # chunks to demote are re-derived server-side.
+            try:
+                hits = self.retriever.search(
+                    payload["question"][:2000], top_k=3)
+                payload = {**payload, "sources": [
+                    {"source": h.chunk.source, "chunk_id": h.chunk.chunk_id}
+                    for h in hits]}
+            except Exception:
+                pass
+        status, body = learning_service().record_feedback(
+            payload, (user or {}).get("id"), legacy=record_feedback)
+        if status == 200:
+            if body.get("stored") == "feedback":
+                self._cache.clear()  # learned answers changed
+            else:
+                self._cache.invalidate_tag(body.get("question_norm") or "")
+        return status, body
+
+    def learning_stats(self) -> dict:
+        return {"learning": learning_service().stats(),
+                "cache": self._cache.stats()}
 
     def preference(self, user, payload):
         return record_preference(payload, (user or {}).get("id"))
@@ -2219,6 +2448,7 @@ class RagWebApp:
         Best-effort: a DB hiccup while saving must not lose the
         answer the user is already looking at.
         """
+        self._learning_log(prep, answer_text)
         user = prep.get("user")
         chat_id = prep.get("chat_id")
         if user is None or chat_id is None or self.db is None:
@@ -2233,6 +2463,22 @@ class RagWebApp:
             self.db.update_chat(user["id"], chat_id, title=title)
         except DbError:
             pass
+
+    def _learning_log(self, prep: dict, answer_text: str) -> None:
+        """v15.1: consented, PII-scrubbed turn log (rag/learning)."""
+        if not prep.get("learn_consent"):
+            return
+        try:
+            route = prep.get("route")
+            learning_service().log_turn(
+                question=prep.get("question") or "", answer=answer_text or "",
+                consent=True, user_id=(prep.get("user") or {}).get("id"),
+                session_id=prep.get("session_id"),
+                intent=getattr(route, "intent", None),
+                language=prep.get("reply_language"),
+                agent=prep.get("agent_mode"))
+        except Exception:
+            pass  # learning must never break answering
 
     def _direct_answer(self, prep: dict) -> Answer:
         return Answer(
@@ -2253,6 +2499,14 @@ class RagWebApp:
         """
         route = prep["route"]
         prompt = route.image_prompt or prep["question"]
+        # v17: a language request ("in English", "తెలుగులో") is never
+        # the picture subject.
+        stripped = strip_language_directives(prompt)
+        if not stripped and prep.get("history"):
+            from .router import _previous_image_subject
+            stripped = _previous_image_subject(prep["history"]) or ""
+        prompt = stripped
+        display_prompt = prompt
         prep["generated_images"] = []
         if prep["agent_mode"] == CODEMIND_ID:
             prep["image_generation"] = {
@@ -2264,8 +2518,22 @@ class RagWebApp:
                 confidence=1.0, abstained=False, mode="chat",
                 route=route.to_dict(), label="CodeMind-1B — coding only",
             ), []
+        # v14.4: image models misread Indian-language prompts, so
+        # translate them to English first (glossary, then server AI).
+        model_prompt, prompt_method = english_image_prompt(prompt)
+        model_prompt = strip_language_directives(model_prompt) or prompt
+        if not model_prompt.strip() or model_prompt.strip().lower() in (
+                "generate an image", "generate image", "image"):
+            return Answer(
+                question=prep["question"],
+                text="What should the image show? Describe it, for "
+                     "example: “generate an image of a tiger in a "
+                     "forest”.",
+                confidence=1.0, abstained=False, mode="image",
+                route=route.to_dict(), label="Image prompt needed",
+            ), []
         try:
-            generated = generate_image(prompt)
+            generated = generate_image(model_prompt)
         except ImageGenError as exc:
             prep["image_generation"] = {
                 **image_status(),
@@ -2281,25 +2549,27 @@ class RagWebApp:
                 {**img, "generated": False, "retrieved": True}
                 for img in retrieved
             ]
+            reason = _IMAGE_ERROR_REASONS.get(
+                exc.category, exc.category.replace("_", " "))
             if exc.category == "not_configured":
                 text = (
-                    "Image generation is not configured on this server "
-                    "yet, so I can't create a new image. "
+                    "Image generation is not configured on this server, "
+                    "so I can't create a new image. "
                     + ("Here are retrieved pictures of "
-                       f"{prompt} instead — these are existing photos, "
-                       "not AI-generated."
+                       f"{display_prompt} instead — these are existing "
+                       "photos, not AI-generated."
                        if retrieved else
                        "I also couldn't find retrieved pictures of "
-                       f"{prompt} right now.")
+                       f"{display_prompt} right now.")
                 )
             else:
                 text = (
-                    "I couldn't generate that image right now "
-                    f"({exc.category.replace('_', ' ')}). "
+                    "Sorry, I couldn't generate that image right now: "
+                    f"{reason}. "
                     + ("Here are retrieved pictures instead — existing "
                        "photos, not AI-generated."
                        if retrieved else
-                       "Please try again in a moment.")
+                       "Please try again in a minute.")
                 )
             return Answer(
                 question=prep["question"], text=text, confidence=1.0,
@@ -2307,6 +2577,10 @@ class RagWebApp:
                 label="Retrieved pictures — not generated"
                     if retrieved else "Image generation unavailable",
             ), retrieved
+        generated = {**generated, "prompt": display_prompt}
+        if model_prompt != prompt:
+            generated["model_prompt"] = model_prompt
+            generated["prompt_translation"] = prompt_method
         prep["generated_images"] = [generated]
         prep["image_generation"] = {
             **image_status(), "configured": True,
@@ -2314,9 +2588,14 @@ class RagWebApp:
             "provider": generated.get("provider"),
             "model": generated.get("model"),
         }
+        text = f"Here's your VisionMind-1B image of {display_prompt}."
+        if generated.get("fallback_used") and \
+                generated.get("primary_error") != "not_configured":
+            text += (" (The main image service didn't respond, so a "
+                     "backup image service created it.)")
         return Answer(
             question=prep["question"],
-            text=f"Here's your VisionMind-1B image of {prompt}.",
+            text=text,
             confidence=1.0, abstained=False, mode="image",
             route=route.to_dict(), label=AI_LABELS["image_generate"],
         ), []
@@ -2449,7 +2728,9 @@ class RagWebApp:
 
     # -- v11 guest answer cache (10 minutes) ----------------------
     _CACHE_TTL_SECONDS = 600
-    _CACHE_MODES = ("chat", "extractive", "general-ai")
+    # v15.1: grounded AI answers ("ai") cache too - the key already
+    # includes the document set, uploads and session.
+    _CACHE_MODES = ("chat", "extractive", "general-ai", "ai")
 
     def _cacheable(self, prep: dict) -> bool:
         """Guest, history-free, non-personal answers only."""
@@ -2461,21 +2742,17 @@ class RagWebApp:
         )
 
     def _cache_get(self, cache_key: str) -> dict | None:
-        with self._cache_lock:
-            hit = self._cache.get(cache_key)
-            if hit and time.time() - hit[0] < self._CACHE_TTL_SECONDS:
-                return json.loads(json.dumps(hit[1]))
+        hit = self._cache.get(cache_key)
+        if hit is not None:
+            return json.loads(hit)
         return None
 
     def _cache_put(self, cache_key: str, body: dict) -> None:
         if body.get("mode") not in self._CACHE_MODES \
                 or body.get("ai_error"):
             return
-        with self._cache_lock:
-            if len(self._cache) > 128:
-                self._cache.clear()
-            self._cache[cache_key] = (
-                time.time(), json.loads(json.dumps(body)))
+        tag = normalize_question(body.get("question") or "")
+        self._cache.put(cache_key, json.dumps(body), tags=(tag,))
 
     def ask(self, payload, user: dict | None = None) -> tuple[int, dict]:
         """Validate and answer one /api/ask payload. Returns (status, body)."""
@@ -2728,6 +3005,9 @@ class RagWebApp:
                     ai_error = exc.category
                     ai_error_detail = exc.detail
                     streamed = ""
+            if streamed.strip() and route.intent != "coding":
+                streamed = enforce_language(
+                    config, streamed, prep.get("reply_language") or "en")
             if streamed.strip():
                 answer = Answer(
                     question=prep["question"], text=streamed.strip(),
@@ -2815,6 +3095,9 @@ class RagWebApp:
                         ai_error = exc.category
                         ai_error_detail = exc.detail
                     if streamed.strip():
+                        streamed = enforce_language(
+                            config, streamed,
+                            prep.get("reply_language") or "en")
                         answer = Answer(
                             question=prep["question"], text=streamed.strip(),
                             confidence=confidence, abstained=False,
@@ -2876,6 +3159,8 @@ class RagWebApp:
                         ai_error_detail = exc.detail
                         streamed = ""
                 if streamed.strip():
+                    streamed = enforce_language(
+                        config, streamed, prep.get("reply_language") or "en")
                     citations = [
                         Citation(
                             i, r.chunk.source, r.chunk.heading,
@@ -2937,7 +3222,7 @@ class RagWebApp:
 
 def make_handler(app: RagWebApp):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "DocuMindAI/14.2"
+        server_version = "DocuMindAI/16"
         sys_version = ""  # do not fingerprint the Python version
 
         def log_message(self, format, *args):  # noqa: A002 - stdlib name
@@ -3129,22 +3414,34 @@ def make_handler(app: RagWebApp):
         def _handle_get(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
+            # v15: the India-first UI is the default page; the previous
+            # single-file UI stays at /classic (DOCUMIND_UI=classic
+            # restores it as the default).
+            # v16: pages revalidate via ETag (304); /static assets are
+            # referenced with ?v=<hash> and cached immutably; gzip is
+            # computed once per asset (rag/perf/static.py).
             if path in ("/", "/index.html"):
-                body = INDEX_HTML.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
-                    body = gzip.compress(body, compresslevel=6)
-                    self.send_header("Content-Encoding", "gzip")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self._security_headers()
-                self.end_headers()
-                if self.command != "HEAD":
-                    self.wfile.write(body)
+                send_asset(self, _rendered_page(), "text/html; charset=utf-8")
+                return
+            if path == "/classic":
+                send_asset(self, INDEX_HTML, "text/html; charset=utf-8")
+                return
+            asset = _UI_ASSETS.get(path)
+            if asset is not None:
+                send_asset(self, asset[0], asset[1], parsed.query)
+                return
+            if core_features.handle_get(self, app, path):  # v16 routes
                 return
             if path == "/api/health":
                 self._send_json(200, app.health())
+                return
+            if path == "/api/learning/stats":
+                self._send_json(200, app.learning_stats())
+                return
+            # v16: document studio (static assets, downloads, meta).
+            if studio_web.handle_get(self, path, parsed.query):
+                return
+            if student_web.handle_get(self, path, parsed.query):  # v16.1
                 return
             user, db_down = self._current_user()
             if path == "/api/sources":
@@ -3233,6 +3530,8 @@ def make_handler(app: RagWebApp):
                     status, body = app.clear_session(session_id)
                     self._send_json(status, body)
                     return
+                if core_features.handle_delete(self, app, path):  # v16
+                    return
                 for prefix, deleter in (
                     ("/api/chats/", app.delete_chat),
                     ("/api/documents/", app.delete_document),
@@ -3278,10 +3577,11 @@ def make_handler(app: RagWebApp):
                                   "/api/poster", "/api/xray",
                                   "/api/cv-match", "/api/exam",
                                   "/api/export")
+                or path in studio_web.HEAVY_PATHS
                 else "upload" if path == "/api/upload"
                 else "auth" if path in ("/api/auth/signup",
                                         "/api/auth/login")
-                else None
+                else core_features.rate_bucket(path)  # v16 routes
             )
             if self._rate_limited(bucket):
                 return
@@ -3391,6 +3691,11 @@ def make_handler(app: RagWebApp):
                     pass
                 return
 
+            # v16 core features (rag/core_features): voice, OCR,
+            # history/share, web links, study mode.
+            if core_features.handle_post(self, app, path, user):
+                return
+
             routes = {
                 "/api/ask": (MAX_ASK_BODY_BYTES,
                              lambda payload: app.ask(payload, user)),
@@ -3431,6 +3736,8 @@ def make_handler(app: RagWebApp):
                     MAX_SMALL_BODY_BYTES,
                     lambda payload: app.whatsapp_webhook(payload)),
             }
+            routes.update(studio_web.post_routes(app, user))  # v16 studio
+            routes.update(student_web.post_routes(app, user))  # v16.1 student hub
             if path not in routes:
                 self._send_json(404, {"error": f"Not found: {path}"})
                 return
@@ -3449,6 +3756,20 @@ def make_handler(app: RagWebApp):
 
     return Handler
 
+def _warm_up(app: "RagWebApp") -> None:
+    try:
+        warm_up(app.retriever)
+        learning_service().learned_index()
+        from .perf.static import prepared
+        prepared(_rendered_page())
+        for text in (INDIA_CSS, INDIA_JS, INDEX_HTML):
+            prepared(text)
+        for content, _ in core_features.STATIC.values():
+            prepared(content)
+    except Exception:
+        pass
+
+
 def serve(
     corpus: str | Path,
     datasets: str | Path | None = None,
@@ -3457,6 +3778,10 @@ def serve(
     port: int = 8000,
 ) -> None:
     app = RagWebApp.from_directories(corpus, datasets)
+    # v15.1 warm-up: build lazy retrieval structures, the learned-answer
+    # index and the gzip'd UI before the first user arrives (background,
+    # never delays the port binding Render waits for).
+    threading.Thread(target=_warm_up, args=(app,), daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
     ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer((host, port), make_handler(app))

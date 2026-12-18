@@ -21,6 +21,7 @@ MB = 1024 * 1024
 POST_ROUTES = {
     "/api/voice/transcribe": (9 * MB, "upload"),
     "/api/voice/speak": (64 * 1024, "ask"),
+    "/api/voice/neural": (64 * 1024, "ask"),
     "/api/ocr": (12 * MB, "upload"),
     "/api/link": (16 * 1024, "ask"),
     "/api/study": (256 * 1024, "ask"),
@@ -105,6 +106,10 @@ def handle_get(handler, app, path: str) -> bool:
     if path == "/api/features/status":
         handler._send_json(200, features_status())
         return True
+    if path == "/api/voice/catalog":
+        from ..neural_voice import catalog
+        handler._send_json(200, catalog())
+        return True
     match = API_SHARE_PATH.match(path)
     if match:
         handler._send_json(*history.get_share(match.group(1)))
@@ -139,6 +144,9 @@ def handle_post(handler, app, path: str, user) -> bool:
         return True
     if path == "/api/voice/transcribe":
         result = voice.transcribe(payload)
+    elif path == "/api/voice/neural":
+        _send_neural(handler, payload)
+        return True
     elif path == "/api/voice/speak":
         result = voice.speak(payload)
     elif path == "/api/ocr":
@@ -155,6 +163,32 @@ def handle_post(handler, app, path: str, user) -> bool:
         result = history.create_share(_owner(handler, user), payload)
     handler._send_json(*result)
     return True
+
+
+def _send_neural(handler, payload) -> None:
+    """MPEG audio when Edge neural TTS works, otherwise JSON fallback."""
+    from ..neural_voice import synthesize
+    text = payload.get("text") if isinstance(payload, dict) else ""
+    choice = payload.get("voice") if isinstance(payload, dict) else "auto"
+    if not isinstance(text, str):
+        text = ""
+    if not isinstance(choice, str):
+        choice = "auto"
+    result = synthesize(text, choice or "auto")
+    audio = result.get("audio")
+    if audio:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "audio/mpeg")
+        handler.send_header("Content-Length", str(len(audio)))
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("X-Documind-Voice", result["voice"])
+        handler.send_header("X-Documind-Language", result["language"])
+        handler._security_headers()
+        handler.end_headers()
+        if handler.command != "HEAD":
+            handler.wfile.write(audio)
+        return
+    handler._send_json(200, {key: value for key, value in result.items() if key != "audio"})
 
 
 # ------------------------------------------------------------ actions
