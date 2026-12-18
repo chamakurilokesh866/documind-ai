@@ -12,10 +12,16 @@ import 'controller.dart';
 /// If the microphone or neural audio is unavailable, it says so and
 /// keeps the call screen usable.
 class VoiceCallPage extends StatefulWidget {
-  const VoiceCallPage({super.key, required this.controller, this.autostart = true});
+  const VoiceCallPage({
+    super.key,
+    required this.controller,
+    this.autostart = true,
+    this.previewState,
+  });
 
   final AppController controller;
   final bool autostart;
+  final String? previewState;
 
   @override
   State<VoiceCallPage> createState() => _VoiceCallPageState();
@@ -61,15 +67,17 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
   String _voice = 'auto';
   List<Map<String, dynamic>> _voices = const [];
   bool _muted = false;
-  bool _captions = true;
+  bool _captions = false;
   bool _alive = true;
   bool _micReady = false;
   String _caption = '';
   int _gen = 0;
+  double _level = 0;
 
   @override
   void initState() {
     super.initState();
+    if (widget.previewState != null) _state = widget.previewState!;
     _boot();
   }
 
@@ -151,6 +159,10 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
         if (mounted && _captions) setState(() => _caption = result.recognizedWords);
         if (result.finalResult && !done.isCompleted) done.complete(result.recognizedWords);
       },
+      onSoundLevelChange: (raw) {
+        final next = ((raw + 2) / 14).clamp(0.0, 1.0);
+        _level = _level * 0.55 + next * 0.45;
+      },
       listenOptions: SpeechListenOptions(
         localeId: _locale,
         listenFor: const Duration(seconds: 8),
@@ -199,6 +211,118 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
     if (_alive && !_muted) _loop();
   }
 
+  String get _languageLabel =>
+      _languages.firstWhere((item) => item.$1 == _language, orElse: () => _languages.first).$2;
+
+  String get _voiceLabel {
+    if (_voice == 'auto') return 'Auto voice';
+    for (final voice in _voices) {
+      if (voice['id']?.toString() == _voice) return voice['label']?.toString() ?? 'Voice';
+    }
+    return 'Auto voice';
+  }
+
+  void _openPicker() {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: dark ? const Color(0xFF212121) : Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheet) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 16 + MediaQuery.paddingOf(sheetContext).bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: dark ? const Color(0xFF424242) : const Color(0xFFE5E5E5),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  Text('Language and voice', style: Theme.of(sheetContext).textTheme.titleMedium),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _language,
+                    decoration: const InputDecoration(labelText: 'Language'),
+                    items: [for (final item in _languages) DropdownMenuItem(value: item.$1, child: Text(item.$2))],
+                    onChanged: (value) {
+                      setState(() => _language = value ?? 'auto');
+                      setSheet(() {});
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: _voice,
+                    decoration: const InputDecoration(labelText: 'Voice'),
+                    items: [
+                      const DropdownMenuItem(value: 'auto', child: Text('Auto voice')),
+                      for (final voice in _voices.where((v) => v['id'] != null))
+                        DropdownMenuItem(value: voice['id']?.toString(), child: Text(voice['label']?.toString() ?? '')),
+                    ],
+                    onChanged: (value) {
+                      setState(() => _voice = value ?? 'auto');
+                      setSheet(() {});
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _dockButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+    bool active = false,
+    bool hot = false,
+    bool danger = false,
+    Key? key,
+  }) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final Color bg;
+    final Color fg;
+    if (danger) {
+      bg = const Color(0xFFD32F2F);
+      fg = Colors.white;
+    } else if (active) {
+      bg = dark ? const Color(0xFFECECEC) : const Color(0xFF0D0D0D);
+      fg = dark ? const Color(0xFF0D0D0D) : Colors.white;
+    } else {
+      bg = dark ? const Color(0xFF2F2F2F) : const Color(0xFFF4F4F4);
+      fg = dark ? const Color(0xFFECECEC) : const Color(0xFF0D0D0D);
+    }
+    return IconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: bg,
+        foregroundColor: fg,
+        fixedSize: const Size(58, 58),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: hot ? (dark ? Colors.white : const Color(0xFF0D0D0D)) : Colors.transparent,
+            width: hot ? 2 : 0,
+          ),
+        ),
+      ),
+      icon: Icon(icon),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -208,41 +332,54 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
       backgroundColor: canvas,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
           child: Column(
             children: [
-              Text('Documind', style: TextStyle(letterSpacing: 2.2, fontWeight: FontWeight.w600, color: ink)),
-              Expanded(
-                child: AnimatedBuilder(
-                  animation: _clock,
-                  builder: (context, _) => CustomPaint(
-                    painter: _OrbPainter(t: _clock.value, state: _state, ink: ink),
-                    child: const SizedBox.expand(),
+              Row(
+                children: [
+                  Text('Documind', style: TextStyle(letterSpacing: 2.2, fontWeight: FontWeight.w600, color: ink)),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: _openPicker,
+                    icon: const Icon(Icons.tune_rounded, size: 16),
+                    label: Text('$_languageLabel · $_voiceLabel'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: ink,
+                      backgroundColor: dark ? const Color(0xFF2F2F2F) : const Color(0xFFF4F4F4),
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    ),
                   ),
+                ],
+              ),
+              Expanded(
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedBuilder(
+                      animation: _clock,
+                      builder: (context, _) => CustomPaint(
+                        painter: _OrbPainter(t: _clock.value, state: _state, dark: dark, level: _level),
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                    if (_captions && _caption.isNotEmpty)
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        bottom: 8,
+                        child: Text(
+                          _caption,
+                          key: const Key('voice-caption'),
+                          textAlign: TextAlign.center,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              Text(_state, key: const Key('voice-state'), style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              if (_captions)
-                Text(_caption, key: const Key('voice-caption'), textAlign: TextAlign.center, maxLines: 4, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _language,
-                decoration: const InputDecoration(labelText: 'Language'),
-                items: [for (final item in _languages) DropdownMenuItem(value: item.$1, child: Text(item.$2))],
-                onChanged: (value) => setState(() => _language = value ?? 'auto'),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _voice,
-                decoration: const InputDecoration(labelText: 'Voice'),
-                items: [
-                  const DropdownMenuItem(value: 'auto', child: Text('Auto voice')),
-                  for (final voice in _voices)
-                    DropdownMenuItem(value: voice['id']?.toString(), child: Text(voice['label']?.toString() ?? '')),
-                ],
-                onChanged: (value) => setState(() => _voice = value ?? 'auto'),
-              ),
+              Text(_state, key: const Key('voice-state'), style: Theme.of(context).textTheme.titleLarge),
               if (!_micReady) ...[
                 const SizedBox(height: 8),
                 TextField(
@@ -263,13 +400,21 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
                   },
                 ),
               ],
-              const SizedBox(height: 12),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  OutlinedButton(
+                  _dockButton(
+                    icon: Icons.closed_caption_rounded,
+                    tooltip: 'Captions',
+                    active: _captions,
+                    onPressed: () => setState(() => _captions = !_captions),
+                  ),
+                  const SizedBox(width: 16),
+                  _dockButton(
+                    icon: _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                    tooltip: _muted ? 'Unmute' : 'Mute',
+                    active: _muted,
                     onPressed: () {
                       setState(() => _muted = !_muted);
                       if (_muted) {
@@ -281,17 +426,21 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
                         _loop();
                       }
                     },
-                    child: Text(_muted ? 'Unmute' : 'Mute'),
                   ),
-                  OutlinedButton(onPressed: _interrupt, child: const Text('Stop speaking')),
-                  OutlinedButton(
-                    onPressed: () => setState(() => _captions = !_captions),
-                    child: Text(_captions ? 'Hide captions' : 'Captions'),
+                  const SizedBox(width: 16),
+                  _dockButton(
+                    icon: Icons.front_hand_rounded,
+                    tooltip: 'Stop speaking',
+                    hot: _state == 'Speaking',
+                    onPressed: _interrupt,
                   ),
-                  FilledButton(
+                  const SizedBox(width: 16),
+                  _dockButton(
                     key: const Key('end-call'),
+                    icon: Icons.close_rounded,
+                    tooltip: 'End call',
+                    danger: true,
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('End call'),
                   ),
                 ],
               ),
@@ -304,30 +453,81 @@ class _VoiceCallPageState extends State<VoiceCallPage> with SingleTickerProvider
 }
 
 class _OrbPainter extends CustomPainter {
-  _OrbPainter({required this.t, required this.state, required this.ink});
+  _OrbPainter({required this.t, required this.state, required this.dark, required this.level});
   final double t;
   final String state;
-  final Color ink;
+  final bool dark;
+  final double level;
+
+  double get _energy {
+    final live = level.clamp(0.0, 1.0);
+    final fallback = switch (state) {
+      'Speaking' => 0.5 + 0.38 * sin(t * pi * 2 * 6).abs() * sin(t * pi * 2 * 3.4).abs(),
+      'Thinking' => 0.24 + 0.14 * sin(t * pi * 2 * 2),
+      'Muted' => 0.05,
+      _ => 0.16 + 0.1 * sin(t * pi * 2),
+    };
+    if (state == 'Muted') return 0.05;
+    return (live > 0.08 ? live * 0.72 + fallback * 0.28 : fallback).clamp(0.0, 1.0);
+  }
+
+  Path _blob(Offset center, double base, double energy, double spin, int harmonics) {
+    final path = Path();
+    const steps = 100;
+    for (var i = 0; i <= steps; i++) {
+      final angle = (i / steps) * pi * 2;
+      var wobble = 0.0;
+      for (var h = 1; h <= harmonics; h++) {
+        wobble += sin(angle * h + t * pi * 2 * (0.8 + h * 0.35) + spin) * (energy * base * 0.2 / h);
+        wobble += cos(angle * (h + 0.5) - t * pi * 2 * 0.5) * (energy * base * 0.07 / h);
+      }
+      final radius = base + wobble;
+      final point = center + Offset(cos(angle) * radius, sin(angle) * radius * 0.93);
+      if (i == 0) {
+        path.moveTo(point.dx, point.dy);
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
+    }
+    path.close();
+    return path;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final pulse = state == 'Muted' ? 0.0 : sin(t * pi * 2);
-    final radius = 72 + (state == 'Speaking' ? 16 : 8) * pulse;
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..color = ink.withValues(alpha: 0.9);
-    canvas.drawCircle(center, radius, ring);
-    final dots = state == 'Thinking' ? 16 : 26;
-    final fill = Paint()..color = ink.withValues(alpha: state == 'Muted' ? 0.35 : 0.8);
-    for (var i = 0; i < dots; i++) {
-      final angle = (i / dots) * pi * 2 + t * (state == 'Thinking' ? 4 : 1.2);
-      final orbit = radius + 18 + (state == 'Speaking' ? 8 * sin(t * pi * 4 + i) : 0);
-      canvas.drawCircle(center + Offset(cos(angle), sin(angle)) * orbit, state == 'Muted' ? 1.4 : 2.2, fill);
-    }
+    final energy = _energy;
+    final dim = state == 'Muted' ? 0.4 : 1.0;
+    final base = (state == 'Muted' ? 78 : 92) + energy * 18;
+    final ink = dark ? const Color(0xFFECECEC) : const Color(0xFF1C1C1C);
+    final mist = dark ? const Color(0xFFD2D2D2) : const Color(0xFF5A5A5A);
+    final core = dark ? Colors.white : const Color(0xFF4A4A4A);
+    final spin = state == 'Thinking' ? t * pi * 4 : t * pi * 2;
+    final harmonics = state == 'Speaking' ? 6 : 4;
+
+    canvas.drawPath(
+      _blob(center, base * 1.16, energy * 0.7, spin, 3),
+      Paint()
+        ..color = mist.withValues(alpha: 0.28 * dim)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 28),
+    );
+    canvas.drawPath(
+      _blob(center, base, energy, spin + 0.2, harmonics),
+      Paint()..color = ink.withValues(alpha: (dark ? 0.62 : 0.78) * dim),
+    );
+    canvas.drawPath(
+      _blob(center + const Offset(0, 6), base * 0.7, energy * 1.1, spin + 1.2, 5),
+      Paint()..color = core.withValues(alpha: (dark ? 0.45 : 0.3) * dim),
+    );
+    canvas.drawPath(
+      _blob(center + const Offset(-16, -24), base * 0.32, energy * 0.35, spin + 2, 2),
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.34 * dim)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+    );
   }
 
   @override
-  bool shouldRepaint(_OrbPainter old) => old.t != t || old.state != state || old.ink != ink;
+  bool shouldRepaint(_OrbPainter old) =>
+      old.t != t || old.state != state || old.dark != dark || old.level != level;
 }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import 'controller.dart';
 import 'particles.dart';
@@ -223,7 +225,7 @@ class _Welcome extends StatelessWidget {
   }
 }
 
-class _Composer extends StatelessWidget {
+class _Composer extends StatefulWidget {
   const _Composer({
     required this.controller,
     required this.input,
@@ -235,6 +237,63 @@ class _Composer extends StatelessWidget {
   final TextEditingController input;
   final FocusNode focus;
   final VoidCallback onSend;
+
+  @override
+  State<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<_Composer> {
+  final _speech = SpeechToText();
+  bool _dictating = false;
+
+  AppController get controller => widget.controller;
+  TextEditingController get input => widget.input;
+  FocusNode get focus => widget.focus;
+  VoidCallback get onSend => widget.onSend;
+
+  @override
+  void dispose() {
+    unawaited(_speech.stop().catchError((_) => false));
+    super.dispose();
+  }
+
+  Future<void> _dictate() async {
+    if (_dictating) {
+      await _speech.stop();
+      if (mounted) setState(() => _dictating = false);
+      return;
+    }
+    var ready = false;
+    try {
+      ready = await _speech.initialize();
+    } catch (_) {
+      ready = false;
+    }
+    if (!ready || !mounted) return;
+    setState(() => _dictating = true);
+    await _speech.listen(
+      onResult: (result) {
+        input.text = result.recognizedWords;
+        input.selection = TextSelection.collapsed(offset: input.text.length);
+        if (result.finalResult && mounted) setState(() => _dictating = false);
+      },
+      listenOptions: SpeechListenOptions(
+        partialResults: true,
+        listenFor: const Duration(seconds: 20),
+        pauseFor: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _openCall() {
+    Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (context, animation, secondary) => FadeTransition(
+        opacity: animation,
+        child: VoiceCallPage(controller: controller),
+      ),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -269,73 +328,90 @@ class _Composer extends StatelessWidget {
                   borderRadius: BorderRadius.circular(28),
                   border: Border.all(color: border),
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    IconButton(
-                      tooltip: 'Upload a PDF or document',
-                      onPressed: controller.asking ? null : controller.pickAndUpload,
-                      icon: const Icon(Icons.add_rounded),
-                    ),
-                    IconButton(
-                      key: const Key('voice-call'),
-                      tooltip: 'Voice call',
-                      onPressed: () {
-                        Navigator.of(context).push(PageRouteBuilder<void>(
-                          transitionDuration: const Duration(milliseconds: 280),
-                          pageBuilder: (context, animation, secondary) => FadeTransition(
-                            opacity: animation,
-                            child: VoiceCallPage(controller: controller),
-                          ),
-                        ));
-                      },
-                      icon: const Icon(Icons.graphic_eq_rounded),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        key: const Key('composer'),
-                        controller: input,
-                        focusNode: focus,
-                        minLines: 1,
-                        maxLines: 6,
-                        textInputAction: TextInputAction.newline,
-                        decoration: const InputDecoration(
-                          hintText: 'Ask anything',
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+                child: ListenableBuilder(
+                  listenable: input,
+                  builder: (context, _) {
+                    final typed = input.text.trim().isNotEmpty || controller.pendingNames.isNotEmpty;
+                    final showSend = controller.asking || typed;
+                    final ink = dark ? Colors.white : const Color(0xFF0D0D0D);
+                    final onInk = dark ? const Color(0xFF0D0D0D) : Colors.white;
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          tooltip: 'Upload a PDF or document',
+                          onPressed: controller.asking ? null : controller.pickAndUpload,
+                          icon: const Icon(Icons.add_rounded),
                         ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: controller.asking
-                          ? IconButton.filled(
-                              key: const Key('stop-button'),
-                              tooltip: 'Stop',
-                              style: IconButton.styleFrom(
-                                backgroundColor: dark ? Colors.white : const Color(0xFF0D0D0D),
-                                foregroundColor: dark ? const Color(0xFF0D0D0D) : Colors.white,
-                                shape: const CircleBorder(),
-                              ),
-                              onPressed: controller.stop,
-                              icon: const Icon(Icons.stop_rounded),
-                            )
-                          : IconButton.filled(
-                              key: const Key('send-button'),
-                              tooltip: 'Send',
-                              style: IconButton.styleFrom(
-                                backgroundColor: dark ? Colors.white : const Color(0xFF0D0D0D),
-                                foregroundColor: dark ? const Color(0xFF0D0D0D) : Colors.white,
-                                shape: const CircleBorder(),
-                              ),
-                              onPressed: onSend,
-                              icon: const Icon(Icons.arrow_upward_rounded),
+                        Expanded(
+                          child: TextField(
+                            key: const Key('composer'),
+                            controller: input,
+                            focusNode: focus,
+                            minLines: 1,
+                            maxLines: 6,
+                            textInputAction: TextInputAction.newline,
+                            decoration: const InputDecoration(
+                              hintText: 'Ask anything',
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 12),
                             ),
-                    ),
-                  ],
+                          ),
+                        ),
+                        if (!showSend || _dictating)
+                          IconButton(
+                            key: const Key('dictate'),
+                            tooltip: _dictating ? 'Stop dictation' : 'Dictate',
+                            onPressed: controller.asking ? null : _dictate,
+                            icon: Icon(
+                              Icons.mic_none_rounded,
+                              color: _dictating ? const Color(0xFFD32F2F) : null,
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: controller.asking
+                              ? IconButton.filled(
+                                  key: const Key('stop-button'),
+                                  tooltip: 'Stop',
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: ink,
+                                    foregroundColor: onInk,
+                                    shape: const CircleBorder(),
+                                  ),
+                                  onPressed: controller.stop,
+                                  icon: const Icon(Icons.stop_rounded),
+                                )
+                              : typed
+                                  ? IconButton.filled(
+                                      key: const Key('send-button'),
+                                      tooltip: 'Send',
+                                      style: IconButton.styleFrom(
+                                        backgroundColor: ink,
+                                        foregroundColor: onInk,
+                                        shape: const CircleBorder(),
+                                      ),
+                                      onPressed: onSend,
+                                      icon: const Icon(Icons.arrow_upward_rounded),
+                                    )
+                                  : IconButton.filled(
+                                      key: const Key('voice-call'),
+                                      tooltip: 'Voice call',
+                                      style: IconButton.styleFrom(
+                                        backgroundColor: ink,
+                                        foregroundColor: onInk,
+                                        shape: const CircleBorder(),
+                                      ),
+                                      onPressed: _openCall,
+                                      icon: const Icon(Icons.graphic_eq_rounded),
+                                    ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],

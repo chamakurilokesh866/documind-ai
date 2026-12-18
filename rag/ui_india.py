@@ -90,9 +90,9 @@ INDIA_HTML = """<!DOCTYPE html>
         <input type="file" id="file-input" hidden accept=".txt,.md,.csv,.json,.jsonl,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff">
         <label class="sr-only" for="q">Your question</label>
         <textarea id="q" rows="1" placeholder="Ask anything" maxlength="8000"></textarea>
+        <button class="icon-btn round call" type="button" id="voice-call-btn" aria-label="Start voice call" title="Voice call"><svg class="ic" data-icon="wave" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
         <button class="icon-btn round stop" type="button" id="stop-btn" aria-label="Stop generating" title="Stop" hidden><svg class="ic" data-icon="stop" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
-        <button class="icon-btn round" type="button" id="voice-call-btn" aria-label="Start voice call" title="Voice call"><svg class="ic" data-icon="mic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
-        <button class="icon-btn round send" type="submit" id="send-btn" aria-label="Send question" title="Send (Enter)" disabled><svg class="ic" data-icon="arrowup" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+        <button class="icon-btn round send" type="submit" id="send-btn" aria-label="Send question" title="Send (Enter)" hidden><svg class="ic" data-icon="arrowup" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
       </form>
       <p class="disclaimer" id="comp-hint">DocuMind AI can make mistakes. Check important information with the sources.</p>
     </div>
@@ -104,19 +104,31 @@ INDIA_HTML = """<!DOCTYPE html>
   <div class="body" id="sheet-body"></div>
 </section>
 <div class="voice-call" id="voice-call" hidden>
-  <canvas id="voice-orb" width="320" height="320" aria-hidden="true"></canvas>
-  <p class="voice-kicker">Documind</p>
-  <p class="voice-state" id="voice-state">Listening</p>
-  <p class="voice-caption" id="voice-caption" hidden></p>
-  <div class="voice-picks">
-    <label>Language<select id="voice-lang"></select></label>
-    <label>Voice<select id="voice-id"></select></label>
+  <header class="voice-top">
+    <span class="voice-kicker">Documind</span>
+    <button type="button" class="voice-pill" id="voice-picker" aria-haspopup="dialog" aria-controls="voice-sheet">
+      <span id="voice-pill-label">Auto · Auto voice</span>
+      <svg class="ic" data-icon="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
+    </button>
+  </header>
+  <div class="voice-stage">
+    <canvas id="voice-orb" width="640" height="640" aria-hidden="true"></canvas>
+    <p class="voice-state" id="voice-state">Listening</p>
+    <p class="voice-caption" id="voice-caption" hidden></p>
   </div>
-  <div class="voice-controls">
-    <button type="button" id="voice-mute">Mute</button>
-    <button type="button" id="voice-interrupt">Stop speaking</button>
-    <button type="button" id="voice-captions">Captions</button>
-    <button type="button" id="voice-end">End call</button>
+  <div class="voice-dock">
+    <button type="button" class="voice-round" id="voice-captions" aria-label="Captions" title="Captions"><span class="cc-mark">CC</span></button>
+    <button type="button" class="voice-round" id="voice-mute" aria-label="Mute" title="Mute"><svg class="ic" data-icon="mic" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+    <button type="button" class="voice-round" id="voice-interrupt" aria-label="Stop speaking" title="Stop speaking"><svg class="ic" data-icon="hand" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+    <button type="button" class="voice-round danger" id="voice-end" aria-label="End call" title="End call"><svg class="ic" data-icon="x" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+  </div>
+  <div class="voice-sheet" id="voice-sheet" hidden role="dialog" aria-modal="true" aria-label="Language and voice">
+    <div class="voice-sheet-card">
+      <p class="voice-sheet-title">Language and voice</p>
+      <label>Language<select id="voice-lang"></select></label>
+      <label>Voice<select id="voice-id"></select></label>
+      <button type="button" id="voice-sheet-done">Done</button>
+    </div>
   </div>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -338,9 +350,11 @@ details.trust-more summary{cursor:pointer;color:var(--muted);min-height:28px;fon
 .composer textarea{flex:1;border:0;background:transparent;resize:none;min-height:40px;max-height:200px;padding:9px 6px;outline:none;line-height:1.5;font-size:1rem}
 .composer textarea::placeholder{color:var(--muted)}
 .composer .icon-btn{width:36px;height:36px;margin-bottom:2px}
-.composer .send,.composer .stop{background:var(--primary);color:var(--primary-ink)}
-.composer .send:hover,.composer .stop:hover{background:var(--primary);color:var(--primary-ink);opacity:.85}
+.composer [hidden]{display:none!important}
+.composer .send,.composer .stop,.composer .call{background:var(--primary);color:var(--primary-ink);border-radius:50%}
+.composer .send:hover,.composer .stop:hover,.composer .call:hover{background:var(--primary);color:var(--primary-ink);opacity:.85}
 .composer .send[disabled]{opacity:.2;cursor:not-allowed}
+#mic-btn.recording{color:#fff;background:#d93025;border-radius:50%}
 .composer.busy .send{display:none}
 .disclaimer{max-width:var(--col);margin:6px auto 0;text-align:center;font-size:.74rem;color:var(--muted);line-height:1.4}
 .attach-list{max-width:var(--col);margin:0 auto 6px;display:flex;gap:6px;flex-wrap:wrap}
@@ -490,19 +504,29 @@ html.kb .app{height:var(--vvh,100dvh)}
   .disclaimer{display:none}
   .namaste{font-size:1.25rem;margin-bottom:8px}
 }
-.voice-call{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 16px calc(20px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink)}
+.voice-call{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);padding:calc(8px + env(safe-area-inset-top)) 18px calc(14px + env(safe-area-inset-bottom))}
 .voice-call[hidden]{display:none!important}
-.voice-call canvas{width:min(280px,70vw);height:min(280px,70vw)}
-.voice-kicker{margin:0;letter-spacing:.16em;font-weight:600}
-.voice-state{margin:0;font-size:1.35rem;font-weight:600}
-.voice-caption{margin:0;max-width:36rem;text-align:center;color:var(--ink2);min-height:1.4em}
-.voice-picks{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(520px,100%)}
-.voice-picks label{display:flex;flex-direction:column;gap:4px;font-size:.75rem;color:var(--muted);flex:1;min-width:140px}
-.voice-picks select{min-height:44px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);padding:0 14px;font:inherit}
-.voice-controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-.voice-controls button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
-.voice-controls button.on{background:var(--ink);color:var(--bg)}
-#voice-end{background:var(--ink);color:var(--bg)}
+.voice-top{display:flex;align-items:center;justify-content:space-between;min-height:48px;gap:12px}
+.voice-kicker{letter-spacing:.2em;font-weight:600;font-size:.82rem}
+.voice-pill{display:inline-flex;align-items:center;gap:6px;height:36px;max-width:62%;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.voice-pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.voice-stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
+.voice-call canvas{width:min(360px,86vw);height:min(360px,86vw)}
+.voice-state{margin:2px 0 0;font-size:1.02rem;font-weight:600;letter-spacing:.02em}
+.voice-caption{position:absolute;left:8px;right:8px;bottom:0;margin:0;text-align:center;color:var(--ink2);max-height:4.6em;overflow:hidden;font-size:.95rem}
+.voice-dock{display:flex;justify-content:center;align-items:center;gap:22px;padding:18px 0 6px}
+.voice-round{width:58px;height:58px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+.cc-mark{font-size:.78rem;font-weight:700;letter-spacing:.04em}
+.voice-round.on{background:var(--ink);color:var(--bg)}
+.voice-round.hot{box-shadow:0 0 0 2px var(--ink)}
+.voice-round.danger{background:#d32f2f;border-color:#d32f2f;color:#fff}
+.voice-sheet{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;z-index:3}
+.voice-sheet[hidden]{display:none!important}
+.voice-sheet-card{width:100%;background:var(--bg);color:var(--ink);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.voice-sheet-title{margin:0;font-weight:600}
+.voice-sheet-card label{display:flex;flex-direction:column;gap:4px;font-size:.78rem;color:var(--muted)}
+.voice-sheet-card select{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:0 12px;font:inherit}
+#voice-sheet-done{min-height:44px;border:0;border-radius:999px;background:var(--ink);color:var(--bg);font:inherit;cursor:pointer}
 """
 
 INDIA_JS = """/* DocuMind AI - India-first interface (v15 "Bharat").
@@ -532,6 +556,10 @@ var ICONS = {
   sun: '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>',
   plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
   mic: '<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/>',
+  micoff: '<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
+  wave: '<path d="M3 10v4M7 7v10M12 4v16M17 7v10M21 10v4"/>',
+  cc: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 12.2c.5.8 1.2 1.2 2 1.2 1.2 0 1.8-.7 1.8-1.5s-.6-1.5-1.8-1.5c-.8 0-1.5.4-2 1.2M13 12.2c.5.8 1.2 1.2 2 1.2 1.2 0 1.8-.7 1.8-1.5s-.6-1.5-1.8-1.5c-.8 0-1.5.4-2 1.2"/>',
+  hand: '<path d="M8 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M11 10V5a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10.5V7a1.5 1.5 0 0 1 3 0v7.5"/><path d="M8 11.5c-1.8 0-3 1.4-3 3.2 0 3.2 2.4 5.3 6.2 5.3h2.2c3.2 0 5.6-2 5.6-5.1V12a1.5 1.5 0 0 0-3 0"/>',
   arrowup: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
@@ -1667,7 +1695,17 @@ function setAsking(on) {
   $("thread").setAttribute("aria-busy", String(on));
   $("stop-btn").hidden = !on; $("composer").classList.toggle("busy", on); updateSend();
 }
-function updateSend() { $("send-btn").disabled = state.asking || (!$("q").value.trim() && !state.pending.length); }
+function updateSend() {
+  var empty = (!$("q").value.trim() && !state.pending.length);
+  var mic = $("mic-btn");
+  var dictating = !!(mic && mic.classList.contains("recording"));
+  var ready = !state.asking && !empty;
+  var idle = !state.asking && empty && !dictating;
+  $("send-btn").hidden = !ready;
+  $("send-btn").disabled = state.asking || empty;
+  if (mic) mic.hidden = state.asking || (!idle && !dictating);
+  if ($("voice-call-btn")) $("voice-call-btn").hidden = !idle;
+}
 function parseSSE(buffer, onEvent) {
   var idx;
   while ((idx = buffer.indexOf("\\n\\n")) >= 0) {
@@ -2327,11 +2365,18 @@ var VOICE_LOCALES = { te: "te-IN", hi: "hi-IN", ta: "ta-IN", kn: "kn-IN", ml: "m
 function setCallState(name) {
   $("voice-state").textContent = name;
   $("voice-call").setAttribute("data-state", name);
+  if ($("voice-interrupt")) $("voice-interrupt").classList.toggle("hot", name === "Speaking");
 }
-function setCallCaption(text) { var c = $("voice-caption"); c.hidden = !callCaptions && $("voice-call").getAttribute("data-state") !== "Listening"; c.textContent = text || ""; if (callCaptions) c.hidden = false; }
+function setCallCaption(text) { var c = $("voice-caption"); c.hidden = !callCaptions; c.textContent = text || ""; if (callCaptions && text) c.hidden = false; }
+function refreshVoicePill() {
+  var lang = $("voice-lang"), voice = $("voice-id");
+  var lt = lang.selectedIndex >= 0 ? lang.options[lang.selectedIndex].text : "Auto";
+  var vt = voice.selectedIndex >= 0 ? voice.options[voice.selectedIndex].text : "Auto voice";
+  $("voice-pill-label").textContent = lt + " · " + vt;
+}
 function fillVoicePickers(data) {
   var lang = $("voice-lang"), voice = $("voice-id");
-  if (lang.options.length) return;
+  if (lang.options.length) { refreshVoicePill(); return; }
   [["auto", "Auto"], ["te", "Telugu"], ["hi", "Hindi"], ["ta", "Tamil"], ["kn", "Kannada"], ["ml", "Malayalam"], ["bn", "Bengali"], ["mr", "Marathi"], ["gu", "Gujarati"], ["pa", "Punjabi"], ["ur", "Urdu"], ["en", "English · India"], ["en-US", "English · US"], ["en-GB", "English · UK"], ["de", "German"], ["es", "Spanish"], ["fr", "French"], ["it", "Italian"], ["pt", "Portuguese"], ["ar", "Arabic"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Mandarin"]].forEach(function (pair) {
     var o = el("option", "", pair[1]); o.value = pair[0]; lang.appendChild(o);
   });
@@ -2339,28 +2384,103 @@ function fillVoicePickers(data) {
   (data && data.voices || []).forEach(function (v) {
     var o = el("option", "", v.label || v.id); o.value = v.id; voice.appendChild(o);
   });
+  refreshVoicePill();
+}
+var audioCtx = null, analyser = null, levelBuf = null, callLevel = 0, micStream = null, orbRunning = false;
+function ensureAudio() {
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!audioCtx) audioCtx = new AC();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  if (!analyser) { analyser = audioCtx.createAnalyser(); analyser.fftSize = 256; levelBuf = new Uint8Array(analyser.fftSize); }
+  return audioCtx;
+}
+function wirePlayback(audio) {
+  try {
+    var ctx = ensureAudio();
+    if (!ctx || audio._wired) return;
+    var src = ctx.createMediaElementSource(audio);
+    src.connect(analyser);
+    src.connect(ctx.destination);
+    audio._wired = true;
+  } catch (e) { /* device motion keeps the orb alive */ }
+}
+function startMicMeter() {
+  if (micStream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    micStream = stream;
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+  }).catch(function () { /* no mic meter; the orb still breathes */ });
+}
+function stopMicMeter() {
+  if (!micStream) return;
+  micStream.getTracks().forEach(function (track) { track.stop(); });
+  micStream = null;
+}
+function readLevel(now, stateName) {
+  var measured = 0;
+  if (analyser && levelBuf) {
+    analyser.getByteTimeDomainData(levelBuf);
+    var sum = 0;
+    for (var i = 0; i < levelBuf.length; i++) { var v = (levelBuf[i] - 128) / 128; sum += v * v; }
+    measured = Math.min(1, Math.sqrt(sum / levelBuf.length) * 3.4);
+  }
+  var alive = stateName === "Speaking" ? (0.46 + 0.4 * Math.abs(Math.sin(now / 140) * Math.sin(now / 86)))
+    : stateName === "Thinking" ? (0.22 + 0.14 * Math.sin(now / 240))
+    : stateName === "Listening" ? (0.14 + 0.1 * Math.sin(now / 480))
+    : 0.04;
+  var target = stateName === "Muted" ? 0.04 : (measured > 0.05 ? measured : alive);
+  callLevel += (target - callLevel) * 0.22;
+  return callLevel;
+}
+function paintBlob(ctx, cx, cy, base, energy, time, harmonics, spin, fill) {
+  ctx.beginPath();
+  var steps = 110;
+  for (var i = 0; i <= steps; i++) {
+    var a = (i / steps) * 6.283185;
+    var wobble = 0;
+    for (var h = 1; h <= harmonics; h++) {
+      wobble += Math.sin(a * h + time * (0.7 + h * 0.33) + spin) * (energy * base * 0.22 / h);
+      wobble += Math.cos(a * (h + 0.5) - time * 0.45) * (energy * base * 0.08 / h);
+    }
+    var r = base + wobble;
+    var x = cx + Math.cos(a) * r;
+    var y = cy + Math.sin(a) * r * 0.93;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
 }
 function orbLoop() {
+  if (orbRunning) return;
   var canvas = $("voice-orb"); if (!canvas) return;
+  orbRunning = true;
   var ctx = canvas.getContext("2d");
   function draw(now) {
-    if ($("voice-call").hidden) return;
-    var w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
-    var state = $("voice-call").getAttribute("data-state") || "Listening";
+    if ($("voice-call").hidden) { orbRunning = false; return; }
+    var stateName = $("voice-call").getAttribute("data-state") || "Listening";
     var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    var energy = readLevel(now, stateName);
+    var w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
     ctx.clearRect(0, 0, w, h);
-    var pulse = state === "Muted" ? 0 : Math.sin(now / (state === "Speaking" ? 180 : 420));
-    var radius = 70 + (state === "Speaking" ? 18 : 8) * pulse;
-    ctx.strokeStyle = dark ? "rgba(236,236,236,0.85)" : "rgba(13,13,13,0.85)";
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, 6.2832); ctx.stroke();
-    var n = state === "Thinking" ? 18 : 28;
-    for (var i = 0; i < n; i++) {
-      var a = (i / n) * 6.2832 + now / (state === "Thinking" ? 700 : 1600);
-      var rr = radius + 16 + (state === "Speaking" ? 10 * Math.sin(now / 140 + i) : 0);
-      ctx.fillStyle = dark ? "rgba(236,236,236,0.8)" : "rgba(13,13,13,0.75)";
-      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, state === "Muted" ? 1.2 : 2.1, 0, 6.2832); ctx.fill();
-    }
+    var t = now / (stateName === "Thinking" ? 280 : stateName === "Speaking" ? 160 : 420);
+    var base = stateName === "Muted" ? 118 : 132 + energy * 28;
+    var ink = dark ? "236,236,236" : "28,28,28";
+    var mist = dark ? "210,210,210" : "90,90,90";
+    var dim = stateName === "Muted" ? 0.35 : 1;
+    ctx.save();
+    ctx.filter = "blur(26px)";
+    paintBlob(ctx, cx, cy, base * 1.18, energy * 0.7, t, 3, 0.4, "rgba(" + mist + "," + (0.28 * dim) + ")");
+    ctx.restore();
+    paintBlob(ctx, cx, cy, base, energy, t, stateName === "Speaking" ? 6 : 4, 0.2, "rgba(" + ink + "," + ((dark ? 0.55 : 0.72) * dim) + ")");
+    paintBlob(ctx, cx, cy + 6, base * 0.72, energy * 1.15, t * 1.35, 5, 1.1, "rgba(" + (dark ? "255,255,255" : "70,70,70") + "," + ((dark ? 0.42 : 0.28) * dim) + ")");
+    ctx.save();
+    ctx.filter = "blur(10px)";
+    paintBlob(ctx, cx - 18, cy - 28, base * 0.34, energy * 0.4, t * 0.8, 2, 2, "rgba(" + (dark ? "255,255,255" : "255,255,255") + "," + (0.35 * dim) + ")");
+    ctx.restore();
     requestAnimationFrame(draw);
   }
   requestAnimationFrame(draw);
@@ -2397,6 +2517,7 @@ function playNeural(text) {
         if (mine !== callGen) return;
         var url = URL.createObjectURL(blob);
         var audio = new Audio(url); callAudio = audio;
+        wirePlayback(audio);
         return new Promise(function (resolve) {
           audio.onended = function () { URL.revokeObjectURL(url); resolve(); };
           audio.onerror = function () { resolve(deviceSpeak(text, "en-IN")); };
@@ -2473,19 +2594,24 @@ function openVoice(preview) {
   setCallState(preview || "Listening");
   orbLoop();
   api("/api/voice/catalog").then(fillVoicePickers).catch(function () { fillVoicePickers(null); });
-  if (!preview) callLoop();
+  if (!preview) { startMicMeter(); callLoop(); }
 }
 function closeVoice() {
   callOn = false; callPreview = false;
   stopCallAudio();
+  stopMicMeter();
+  $("voice-sheet").hidden = true;
   $("voice-call").hidden = true;
 }
+function openVoiceSheet() { $("voice-sheet").hidden = false; }
 $("voice-call-btn").addEventListener("click", function () { openVoice(false); });
 $("voice-end").addEventListener("click", closeVoice);
 $("voice-mute").addEventListener("click", function () {
   callMuted = !callMuted;
-  $("voice-mute").textContent = callMuted ? "Unmute" : "Mute";
   $("voice-mute").classList.toggle("on", callMuted);
+  $("voice-mute").setAttribute("aria-label", callMuted ? "Unmute" : "Mute");
+  $("voice-mute").title = callMuted ? "Unmute" : "Mute";
+  setIcon($("voice-mute"), callMuted ? "micoff" : "mic");
   if (callMuted) { stopCallAudio(); setCallState("Muted"); }
   else if (callOn) callLoop();
 });
@@ -2498,8 +2624,25 @@ $("voice-captions").addEventListener("click", function () {
   $("voice-captions").classList.toggle("on", callCaptions);
   $("voice-caption").hidden = !callCaptions;
 });
-$("voice-lang").addEventListener("change", function () { if ($("voice-lang").value !== "auto") $("voice-id").value = "auto"; });
+$("voice-picker").addEventListener("click", openVoiceSheet);
+$("voice-sheet-done").addEventListener("click", function () { $("voice-sheet").hidden = true; refreshVoicePill(); });
+$("voice-sheet").addEventListener("click", function (e) { if (e.target === $("voice-sheet")) $("voice-sheet").hidden = true; });
+$("voice-lang").addEventListener("change", function () { if ($("voice-lang").value !== "auto") $("voice-id").value = "auto"; refreshVoicePill(); });
+$("voice-id").addEventListener("change", refreshVoicePill);
+setTimeout(function () {
+  var mic = $("mic-btn"), call = $("voice-call-btn"), link = $("link-btn");
+  if (mic && call) call.parentNode.insertBefore(mic, call);
+  var nav = document.querySelector(".rail-nav");
+  if (link && nav) {
+    link.className = "rail-item";
+    if (!link.querySelector("span")) link.appendChild(el("span", "", "Web link"));
+    nav.appendChild(link);
+  }
+  if (mic) new MutationObserver(function () { updateSend(); }).observe(mic, { attributes: true, attributeFilter: ["class"] });
+  updateSend();
+}, 0);
 if (params.get("call") === "1") openVoice("Listening");
+if (params.get("call") === "speaking") openVoice("Speaking");
 })();
 try { setTimeout(pruneStoredImages, 1500); } catch (e) { /* ignore */ }
 """

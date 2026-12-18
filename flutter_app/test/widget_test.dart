@@ -218,9 +218,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(find.text('Listening'), findsOneWidget);
-    expect(find.text('Mute'), findsOneWidget);
-    expect(find.text('End call'), findsOneWidget);
-    expect(find.text('Auto'), findsWidgets);
+    expect(find.byTooltip('Mute'), findsOneWidget);
+    expect(find.byTooltip('End call'), findsOneWidget);
+    expect(find.byTooltip('Captions'), findsOneWidget);
+    expect(find.textContaining('Auto'), findsWidgets);
   });
 }
 

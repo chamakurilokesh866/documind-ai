@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat_page.dart';
@@ -8,6 +9,7 @@ import 'settings_page.dart';
 import 'student_page.dart';
 import 'studio_page.dart';
 import 'tools_page.dart';
+import 'voice_call_page.dart';
 import 'widgets.dart';
 
 class DocumindShell extends StatefulWidget {
@@ -28,6 +30,18 @@ class _DocumindShellState extends State<DocumindShell> {
   void initState() {
     super.initState();
     c.addListener(_onChange);
+    if (kIsWeb && Uri.base.queryParameters['call'] == 'speaking') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).push(PageRouteBuilder<void>(
+          pageBuilder: (context, animation, secondary) => VoiceCallPage(
+            controller: c,
+            autostart: false,
+            previewState: 'Speaking',
+          ),
+        ));
+      });
+    }
   }
 
   @override
