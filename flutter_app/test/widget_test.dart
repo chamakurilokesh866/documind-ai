@@ -7,6 +7,7 @@ import 'package:documind/src/markdown_view.dart';
 import 'package:documind/src/models.dart';
 import 'package:documind/src/sse.dart';
 import 'package:documind/src/store.dart';
+import 'package:documind/src/voice_call_page.dart';
 import 'package:documind/src/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,10 @@ class FakeClient implements DocumindClient {
 
   @override
   Future<Uint8List> getBytes(String url) async => Uint8List(0);
+
+  @override
+  Future<VoiceClip> speak(String text, {String voice = 'auto'}) async =>
+      VoiceClip(spoken: text, voice: voice, locale: 'en-IN', fallback: true);
 }
 
 void main() {
@@ -198,6 +203,25 @@ void main() {
     expect(client.askSource, 'scan.txt');
     expect(controller.activeChat!.turns.last.content, contains('4821'));
   });
+
+  testWidgets('voice call screen shows listening controls', (tester) async {
+    final controller = AppController(
+      store: MemoryStore(),
+      client: FakeClient(),
+      autoHealth: false,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(brightness: Brightness.dark),
+      home: VoiceCallPage(controller: controller, autostart: false),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('Listening'), findsOneWidget);
+    expect(find.text('Mute'), findsOneWidget);
+    expect(find.text('End call'), findsOneWidget);
+    expect(find.text('Auto'), findsWidgets);
+  });
 }
 
 class RecordingClient implements DocumindClient {
@@ -221,6 +245,10 @@ class RecordingClient implements DocumindClient {
 
   @override
   Future<Uint8List> getBytes(String url) async => Uint8List(0);
+
+  @override
+  Future<VoiceClip> speak(String text, {String voice = 'auto'}) async =>
+      VoiceClip(spoken: text, voice: voice, locale: 'en-IN', fallback: true);
 
   @override
   Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body) async {

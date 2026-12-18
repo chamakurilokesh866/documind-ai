@@ -333,6 +333,7 @@ class AppController extends ChangeNotifier {
     List<String> attachments = const [],
     bool regenerate = false,
     String? replyLang,
+    bool spoken = false,
   }) async {
     var text = question.trim();
     final names = attachments.isNotEmpty ? attachments : List<String>.from(pendingNames);
@@ -378,7 +379,9 @@ class AppController extends ChangeNotifier {
     _emit();
 
     final body = buildAskBody(
-      question: text,
+      question: spoken
+          ? '$text\n\nReply out loud in two or three short sentences. No lists, headings, or markdown.'
+          : text,
       sessionId: sessionId,
       model: model,
       replyLanguage: replyLang ?? replyLanguage,

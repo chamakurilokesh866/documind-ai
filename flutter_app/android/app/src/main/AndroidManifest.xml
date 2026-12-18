@@ -3,6 +3,7 @@
          allowed so a user-configured http backend (LAN / local proxy) works.
          The default server is HTTPS. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="Documind"
         android:usesCleartextTraffic="true"

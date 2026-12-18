@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'controller.dart';
 import 'particles.dart';
+import 'voice_call_page.dart';
 import 'markdown_view.dart';
 import 'models.dart';
 import 'theme.dart';
@@ -275,6 +276,20 @@ class _Composer extends StatelessWidget {
                       tooltip: 'Upload a PDF or document',
                       onPressed: controller.asking ? null : controller.pickAndUpload,
                       icon: const Icon(Icons.add_rounded),
+                    ),
+                    IconButton(
+                      key: const Key('voice-call'),
+                      tooltip: 'Voice call',
+                      onPressed: () {
+                        Navigator.of(context).push(PageRouteBuilder<void>(
+                          transitionDuration: const Duration(milliseconds: 280),
+                          pageBuilder: (context, animation, secondary) => FadeTransition(
+                            opacity: animation,
+                            child: VoiceCallPage(controller: controller),
+                          ),
+                        ));
+                      },
+                      icon: const Icon(Icons.graphic_eq_rounded),
                     ),
                     Expanded(
                       child: TextField(

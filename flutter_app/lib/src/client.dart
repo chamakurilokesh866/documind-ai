@@ -25,6 +25,22 @@ class ApiException implements Exception {
 /// is present). Guests work without it; we send it anyway, matching the
 /// web UI. Cookies are stored manually off the web, where the browser
 /// keeps `documind_session` itself.
+class VoiceClip {
+  const VoiceClip({
+    required this.spoken,
+    required this.voice,
+    required this.locale,
+    required this.fallback,
+    this.audio,
+  });
+
+  final String spoken;
+  final String voice;
+  final String locale;
+  final bool fallback;
+  final Uint8List? audio;
+}
+
 abstract class DocumindClient {
   String get baseUrl;
   set baseUrl(String value);
@@ -35,6 +51,9 @@ abstract class DocumindClient {
   Future<Map<String, dynamic>> deleteJson(String path);
   Stream<SseEvent> postSse(String path, Map<String, dynamic> body);
   Future<Uint8List> getBytes(String url);
+
+  /// Neural speech, or a device-voice fallback when the service is busy.
+  Future<VoiceClip> speak(String text, {String voice = 'auto'});
 }
 
 class HttpDocumindClient implements DocumindClient {
@@ -217,6 +236,43 @@ class HttpDocumindClient implements DocumindClient {
       throw ApiException('The download timed out. Please try again.', waking: true);
     } catch (_) {
       throw ApiException('Could not download that file.');
+    }
+  }
+
+  @override
+  Future<VoiceClip> speak(String text, {String voice = 'auto'}) async {
+    try {
+      final request = http.Request('POST', _uri('/api/voice/neural'));
+      request.headers.addAll(_headers(write: true, accept: 'audio/mpeg, application/json'));
+      request.body = jsonEncode({'text': text, 'voice': voice});
+      final streamed = await _http.send(request).timeout(const Duration(seconds: 30));
+      _captureCookie(streamed.headers);
+      final bytes = await streamed.stream.toBytes();
+      final type = streamed.headers['content-type'] ?? '';
+      if (type.startsWith('audio/') && bytes.isNotEmpty) {
+        return VoiceClip(
+          spoken: text,
+          voice: streamed.headers['x-documind-voice'] ?? voice,
+          locale: streamed.headers['x-documind-language'] ?? 'en',
+          fallback: false,
+          audio: bytes,
+        );
+      }
+      Map<String, dynamic> body = {};
+      try {
+        final decoded = jsonDecode(utf8.decode(bytes));
+        if (decoded is Map) body = Map<String, dynamic>.from(decoded);
+      } on FormatException {
+        body = {};
+      }
+      return VoiceClip(
+        spoken: body['spoken']?.toString() ?? text,
+        voice: body['voice']?.toString() ?? voice,
+        locale: body['locale']?.toString() ?? 'en-IN',
+        fallback: true,
+      );
+    } catch (_) {
+      return VoiceClip(spoken: text, voice: voice, locale: 'en-IN', fallback: true);
     }
   }
 

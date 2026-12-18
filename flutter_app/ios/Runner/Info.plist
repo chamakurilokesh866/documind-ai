@@ -56,6 +56,10 @@
 	</dict>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Documind uses photos you pick so it can read text in them.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Documind uses the microphone for live voice calls.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Documind turns your speech into a question during a voice call.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

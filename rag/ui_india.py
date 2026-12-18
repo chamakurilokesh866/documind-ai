@@ -91,6 +91,7 @@ INDIA_HTML = """<!DOCTYPE html>
         <label class="sr-only" for="q">Your question</label>
         <textarea id="q" rows="1" placeholder="Ask anything" maxlength="8000"></textarea>
         <button class="icon-btn round stop" type="button" id="stop-btn" aria-label="Stop generating" title="Stop" hidden><svg class="ic" data-icon="stop" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
+        <button class="icon-btn round" type="button" id="voice-call-btn" aria-label="Start voice call" title="Voice call"><svg class="ic" data-icon="mic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
         <button class="icon-btn round send" type="submit" id="send-btn" aria-label="Send question" title="Send (Enter)" disabled><svg class="ic" data-icon="arrowup" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>
       </form>
       <p class="disclaimer" id="comp-hint">DocuMind AI can make mistakes. Check important information with the sources.</p>
@@ -102,6 +103,22 @@ INDIA_HTML = """<!DOCTYPE html>
   <header><h2 id="sheet-title">Panel</h2><button class="icon-btn" type="button" id="sheet-close" aria-label="Close panel"><svg class="ic" data-icon="x" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button></header>
   <div class="body" id="sheet-body"></div>
 </section>
+<div class="voice-call" id="voice-call" hidden>
+  <canvas id="voice-orb" width="320" height="320" aria-hidden="true"></canvas>
+  <p class="voice-kicker">Documind</p>
+  <p class="voice-state" id="voice-state">Listening</p>
+  <p class="voice-caption" id="voice-caption" hidden></p>
+  <div class="voice-picks">
+    <label>Language<select id="voice-lang"></select></label>
+    <label>Voice<select id="voice-id"></select></label>
+  </div>
+  <div class="voice-controls">
+    <button type="button" id="voice-mute">Mute</button>
+    <button type="button" id="voice-interrupt">Stop speaking</button>
+    <button type="button" id="voice-captions">Captions</button>
+    <button type="button" id="voice-end">End call</button>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="/static/india.js" defer></script>
 <script src="/static/features.js" defer></script>
@@ -473,6 +490,19 @@ html.kb .app{height:var(--vvh,100dvh)}
   .disclaimer{display:none}
   .namaste{font-size:1.25rem;margin-bottom:8px}
 }
+.voice-call{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 16px calc(20px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink)}
+.voice-call[hidden]{display:none!important}
+.voice-call canvas{width:min(280px,70vw);height:min(280px,70vw)}
+.voice-kicker{margin:0;letter-spacing:.16em;font-weight:600}
+.voice-state{margin:0;font-size:1.35rem;font-weight:600}
+.voice-caption{margin:0;max-width:36rem;text-align:center;color:var(--ink2);min-height:1.4em}
+.voice-picks{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:min(520px,100%)}
+.voice-picks label{display:flex;flex-direction:column;gap:4px;font-size:.75rem;color:var(--muted);flex:1;min-width:140px}
+.voice-picks select{min-height:44px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);padding:0 14px;font:inherit}
+.voice-controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.voice-controls button{min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.voice-controls button.on{background:var(--ink);color:var(--bg)}
+#voice-end{background:var(--ink);color:var(--bg)}
 """
 
 INDIA_JS = """/* DocuMind AI - India-first interface (v15 "Bharat").
@@ -501,6 +531,7 @@ var ICONS = {
   moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
   sun: '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>',
   plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  mic: '<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="8" y1="21" x2="16" y2="21"/>',
   arrowup: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
   x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
@@ -1669,7 +1700,7 @@ function ask(question, opts) {
   scrollBottom(); setAsking(true);
   var replyLang = opts.replyLang || state.replyLang || "auto";
   var payload = {
-    question: question, model: $("agent").value || "auto", top_k: state.settings.topk || 5,
+    question: opts.modelQuestion || question, model: $("agent").value || "auto", top_k: state.settings.topk || 5,
     session_id: sessionId, history: historyTurns(), images: !!state.settings.images,
     reply_language: replyLang, privacy_mode: !!state.settings.privacy,
     learn_consent: state.settings.learn === true && !state.settings.privacy
@@ -2288,6 +2319,187 @@ renderLangUI(); renderStarters(); renderChatList(); updateSend();
 loadHealth(); refreshUploads(); loadMe();
 var params = new URLSearchParams(location.search);
 if (params.get("q")) ask(params.get("q"));
+
+/* ---------------- live voice call ---------------- */
+var callOn = false, callMuted = false, callGen = 0, callAudio = null, callRec = null;
+var callVoice = "auto", callCaptions = false, callPreview = false;
+var VOICE_LOCALES = { te: "te-IN", hi: "hi-IN", ta: "ta-IN", kn: "kn-IN", ml: "ml-IN", bn: "bn-IN", mr: "mr-IN", gu: "gu-IN", pa: "pa-IN", ur: "ur-PK", en: "en-IN", "en-US": "en-US", "en-GB": "en-GB", de: "de-DE", es: "es-ES", fr: "fr-FR", it: "it-IT", pt: "pt-BR", ar: "ar-SA", ja: "ja-JP", ko: "ko-KR", zh: "zh-CN" };
+function setCallState(name) {
+  $("voice-state").textContent = name;
+  $("voice-call").setAttribute("data-state", name);
+}
+function setCallCaption(text) { var c = $("voice-caption"); c.hidden = !callCaptions && $("voice-call").getAttribute("data-state") !== "Listening"; c.textContent = text || ""; if (callCaptions) c.hidden = false; }
+function fillVoicePickers(data) {
+  var lang = $("voice-lang"), voice = $("voice-id");
+  if (lang.options.length) return;
+  [["auto", "Auto"], ["te", "Telugu"], ["hi", "Hindi"], ["ta", "Tamil"], ["kn", "Kannada"], ["ml", "Malayalam"], ["bn", "Bengali"], ["mr", "Marathi"], ["gu", "Gujarati"], ["pa", "Punjabi"], ["ur", "Urdu"], ["en", "English · India"], ["en-US", "English · US"], ["en-GB", "English · UK"], ["de", "German"], ["es", "Spanish"], ["fr", "French"], ["it", "Italian"], ["pt", "Portuguese"], ["ar", "Arabic"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Mandarin"]].forEach(function (pair) {
+    var o = el("option", "", pair[1]); o.value = pair[0]; lang.appendChild(o);
+  });
+  var o0 = el("option", "", "Auto voice"); o0.value = "auto"; voice.appendChild(o0);
+  (data && data.voices || []).forEach(function (v) {
+    var o = el("option", "", v.label || v.id); o.value = v.id; voice.appendChild(o);
+  });
+}
+function orbLoop() {
+  var canvas = $("voice-orb"); if (!canvas) return;
+  var ctx = canvas.getContext("2d");
+  function draw(now) {
+    if ($("voice-call").hidden) return;
+    var w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+    var state = $("voice-call").getAttribute("data-state") || "Listening";
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    ctx.clearRect(0, 0, w, h);
+    var pulse = state === "Muted" ? 0 : Math.sin(now / (state === "Speaking" ? 180 : 420));
+    var radius = 70 + (state === "Speaking" ? 18 : 8) * pulse;
+    ctx.strokeStyle = dark ? "rgba(236,236,236,0.85)" : "rgba(13,13,13,0.85)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, radius, 0, 6.2832); ctx.stroke();
+    var n = state === "Thinking" ? 18 : 28;
+    for (var i = 0; i < n; i++) {
+      var a = (i / n) * 6.2832 + now / (state === "Thinking" ? 700 : 1600);
+      var rr = radius + 16 + (state === "Speaking" ? 10 * Math.sin(now / 140 + i) : 0);
+      ctx.fillStyle = dark ? "rgba(236,236,236,0.8)" : "rgba(13,13,13,0.75)";
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, state === "Muted" ? 1.2 : 2.1, 0, 6.2832); ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+}
+function stopCallAudio() {
+  callGen++;
+  if (callAudio) { try { callAudio.pause(); } catch (e) { /* ignore */ } callAudio = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (callRec) { try { callRec.onend = null; callRec.stop(); } catch (e2) { /* ignore */ } callRec = null; }
+}
+function deviceSpeak(text, locale) {
+  return new Promise(function (resolve) {
+    var mine = callGen;
+    if (!window.speechSynthesis || !text) { resolve(); return; }
+    var utter = new SpeechSynthesisUtterance(text);
+    utter.lang = locale || "en-IN";
+    utter.onend = function () { if (mine === callGen) resolve(); };
+    utter.onerror = function () { resolve(); };
+    speechSynthesis.speak(utter);
+  });
+}
+function playNeural(text) {
+  var mine = ++callGen;
+  var voice = $("voice-id").value || "auto";
+  if ($("voice-lang").value !== "auto") voice = voice === "auto" ? $("voice-lang").value : voice;
+  return fetch("/api/voice/neural", {
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "Accept": "audio/mpeg, application/json", "X-DocuMind-Request": "1" },
+    body: JSON.stringify({ text: text || "", voice: voice })
+  }).then(function (res) {
+    var type = res.headers.get("content-type") || "";
+    if (type.indexOf("audio/") === 0) {
+      return res.blob().then(function (blob) {
+        if (mine !== callGen) return;
+        var url = URL.createObjectURL(blob);
+        var audio = new Audio(url); callAudio = audio;
+        return new Promise(function (resolve) {
+          audio.onended = function () { URL.revokeObjectURL(url); resolve(); };
+          audio.onerror = function () { resolve(deviceSpeak(text, "en-IN")); };
+          audio.play().catch(function () { resolve(deviceSpeak(text, "en-IN")); });
+        });
+      });
+    }
+    return res.json().then(function (d) { return deviceSpeak((d && d.spoken) || text, (d && d.locale) || "en-IN"); });
+  }).catch(function () { return deviceSpeak(text, VOICE_LOCALES[$("voice-lang").value] || "en-IN"); });
+}
+function listenOnce() {
+  return new Promise(function (resolve) {
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) { resolve(""); return; }
+    var rec = new Rec(); callRec = rec;
+    var lang = $("voice-lang").value;
+    rec.lang = VOICE_LOCALES[lang] || "en-IN";
+    rec.interimResults = true; rec.maxAlternatives = 1;
+    var heard = "", done = false;
+    function finish(value) { if (done) return; done = true; callRec = null; resolve(value || ""); }
+    rec.onresult = function (event) {
+      heard = "";
+      for (var i = 0; i < event.results.length; i++) heard += event.results[i][0].transcript;
+      if (callCaptions) setCallCaption(heard);
+      if (event.results[event.results.length - 1].isFinal) finish(heard.trim());
+    };
+    rec.onerror = function () { finish(heard.trim()); };
+    rec.onend = function () { finish(heard.trim()); };
+    setTimeout(function () { try { rec.stop(); } catch (e) { finish(heard.trim()); } }, 12000);
+    try { rec.start(); } catch (e2) { finish(""); }
+  });
+}
+function waitAsk(question) {
+  return new Promise(function (resolve) {
+    if (!question || state.asking) { resolve({}); return; }
+    window.DocuMindHooks = window.DocuMindHooks || {};
+    var previous = window.DocuMindHooks.answerDone;
+    var settled = false;
+    function finish(data) {
+      if (settled) return;
+      settled = true;
+      window.DocuMindHooks.answerDone = previous;
+      resolve(data || {});
+    }
+    window.DocuMindHooks.answerDone = function (data, card, q) {
+      if (typeof previous === "function") { try { previous(data, card, q); } catch (e) { /* ignore */ } }
+      finish(data);
+    };
+    setTimeout(function () { finish({}); }, 90000);
+    ask(question, { modelQuestion: question + "\\n\\nReply out loud in two or three short sentences. No lists, headings, or markdown." });
+    if (!state.asking) finish({});
+  });
+}
+function callLoop() {
+  if (!callOn || callMuted || callPreview) return;
+  setCallState("Listening");
+  listenOnce().then(function (heard) {
+    if (!callOn || callMuted) return;
+    if (!heard) { setCallCaption("Waiting for the microphone…"); setTimeout(callLoop, 700); return; }
+    setCallState("Thinking");
+    if (callCaptions) setCallCaption(heard);
+    waitAsk(heard).then(function (data) {
+      if (!callOn) return;
+      var answer = (data && (data.answer || data.answer_full)) || "";
+      setCallState("Speaking");
+      if (callCaptions) setCallCaption(answer);
+      playNeural(answer).then(function () { if (callOn && !callMuted) callLoop(); });
+    });
+  });
+}
+function openVoice(preview) {
+  callPreview = !!preview; callOn = !preview; callMuted = false;
+  $("voice-call").hidden = false;
+  setCallState(preview || "Listening");
+  orbLoop();
+  api("/api/voice/catalog").then(fillVoicePickers).catch(function () { fillVoicePickers(null); });
+  if (!preview) callLoop();
+}
+function closeVoice() {
+  callOn = false; callPreview = false;
+  stopCallAudio();
+  $("voice-call").hidden = true;
+}
+$("voice-call-btn").addEventListener("click", function () { openVoice(false); });
+$("voice-end").addEventListener("click", closeVoice);
+$("voice-mute").addEventListener("click", function () {
+  callMuted = !callMuted;
+  $("voice-mute").textContent = callMuted ? "Unmute" : "Mute";
+  $("voice-mute").classList.toggle("on", callMuted);
+  if (callMuted) { stopCallAudio(); setCallState("Muted"); }
+  else if (callOn) callLoop();
+});
+$("voice-interrupt").addEventListener("click", function () {
+  stopCallAudio();
+  if (callOn && !callMuted) { setCallState("Listening"); callLoop(); }
+});
+$("voice-captions").addEventListener("click", function () {
+  callCaptions = !callCaptions;
+  $("voice-captions").classList.toggle("on", callCaptions);
+  $("voice-caption").hidden = !callCaptions;
+});
+$("voice-lang").addEventListener("change", function () { if ($("voice-lang").value !== "auto") $("voice-id").value = "auto"; });
+if (params.get("call") === "1") openVoice("Listening");
 })();
 try { setTimeout(pruneStoredImages, 1500); } catch (e) { /* ignore */ }
 """
