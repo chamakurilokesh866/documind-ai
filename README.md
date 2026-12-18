@@ -1,6 +1,6 @@
 # DocuMind AI
 
-![DocuMind AI](assets/banner.svg)
+![DocuMind AI](assets/banner.png)
 
 [![CI](https://github.com/chamakurilokesh866/documind-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/chamakurilokesh866/documind-ai/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -29,88 +29,65 @@ Most RAG demos hide the interesting engineering behind a framework and an API ke
 - **OCR for scans & images** — scanned PDFs and images are OCRed *in your browser* with Tesseract.js (English + German, lazy-loaded from CDN only when needed; pdf.js renders scanned pages). Only the extracted text is uploaded.
 - **Server-configured AI** — the operator sets `NVIDIA_API_KEY` (or `OPENAI_API_KEY`) as a server environment variable, e.g. in the Render dashboard. No API key is ever asked for or stored in the browser, and client-supplied keys are ignored. No server key = extractive, offline-capable answers.
 - **Image retrieval** — visual questions (or the Images toggle) fetch relevant thumbnails from Wikimedia Commons / Openverse in parallel with attribution + licence links. Images are retrieved, never generated, and a failed lookup never blocks the text answer.
-- **World knowledge corpus** — 22 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, India & Telangana, Berlin/Germany life and admin, jobs, money & taxes, study skills, psychology, mathematics, programming & data science, German learning, Werkstudent/CV/interviews) plus 10 datasets (CSV/JSONL Q&A and vocabulary): **32 sources, 643 chunks** (as reported by `/api/health`).
+- **World knowledge corpus** — 14 built-in documents (geography, science & space, history, technology & AI, health, environment, languages, Berlin/Germany life, jobs, money & taxes, Werkstudent/CV/interviews) plus 5 sample datasets: 321 chunks total.
 
-## What's new in v15.1 — faster answers, learning from users
+## What's new in v14.2 — DeepSeek provider + v2 training
 
-**Speed** (`rag/perf/`, details and benchmark in [docs/SPEED.md](docs/SPEED.md)):
-hedged provider calls (if the own ZeroGPU model is silent for
-`AI_HEDGE_AFTER_SECONDS`, default 6 s, the next provider is raced in parallel),
-an LRU + TTL answer cache keyed on the normalized question and document set,
-a retrieval cache with start-up warm-up, an instant fast path for maths,
-date/time, "who are you" and small talk, prompt/history trimming and
-configurable `max_tokens`, and a new **llama.cpp provider** (`LLAMACPP_BASE_URL`)
-for the GGUF copy of Documind-1B on a free CPU Space
-([deploy/llamacpp-space/](deploy/llamacpp-space/README.md)). Mocked benchmark:
-cold own model 15.8 s → 6.9 s to first token, small talk 1.6 s → instant,
-re-asked questions 2.4 s → 0.6 s on average.
+- **DeepSeek (third-party)** in the model selector: deep reasoning
+  via Hugging Face Inference (`HF_TOKEN`, model `DEEPSEEK_MODEL`,
+  default `deepseek-ai/DeepSeek-V4.1-Flash-1214` where served),
+  falling back to NVIDIA NIM `deepseek-ai/deepseek-v4.1-flash`.
+  Always labelled third-party; Auto uses it only for complex
+  reasoning when configured (`DEEPSEEK_AUTO=0` disables).
+- **Documind v2 training package**: QLoRA Kaggle notebook from
+  `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B` (MIT; Qwen Apache-2.0
+  base) with feedback + Indian-script data mix and teacher
+  distillation plan — see `training/DEEPSEEK_V2.md`. V4.1-Flash is
+  provider/teacher only unless open weights/licence are verified.
 
-**Learning from users** (`rag/learning/`, [docs/LEARNING.md](docs/LEARNING.md)):
-👍/👎 with an optional correction on every answer, consent-gated (off by
-default, clear notice, privacy mode always off) and PII-scrubbed (emails,
-phones, Aadhaar/PAN, cards, addresses). Upvoted and approved answers become
-boosted "learned answers" in retrieval and downvoted ones are demoted, live,
-without retraining. `scripts/export_feedback_dataset.py` turns feedback into
-SFT rows and DPO pairs for the next Kaggle fine-tune; corrections are reviewed
-first (`scripts/review_feedback.py`). Supabase tables:
-`supabase/migrations/20261216_learning_feedback.sql`.
+## What's new in v14.1 — natural self-correction
 
-## What's new in v14.3 — reliable AI, honest health, better sources
+- When DocuMind catches its own mistake — a user correction
+  ("that is Hindi", "wrong source"), or its verification pipeline
+  failing on script/language/grounding — the corrected answer now
+  opens like a person, not a system message: *"Oh sorry! I made a
+  mistake — let me fix that. I used the wrong script. …"* then the
+  corrected answer.
+- The apology is localised in all 15 languages (English, Hindi,
+  Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati,
+  Punjabi, Odia, Assamese, Urdu, Sanskrit, German) and names what
+  went wrong (wrong script / wrong source) where known. For a
+  transliteration request it apologises in the language you spoke
+  and gives the name in the script you asked for.
+- `self_corrected: true` in the API response marks answers that
+  were caught and fixed by verification; health reports
+  `natural_self_correction`.
 
-> Production at the time of writing still runs v14.1; these fixes ship with the next Render deploy.
+## What's new in v14 — language, context, verification, honest trust
 
-- **Provider fallback chain** — every configured provider is tried in order
-  (`DOCUMIND_*` → `LLM_*` → `NVIDIA_*` → `OPENAI_*`) for normal and streaming
-  answers, instead of only the first one. When the own model
-  (Hugging Face Space `LokeshUE/documind-1b-api` on ZeroGPU) fails, NVIDIA answers.
-- **ZeroGPU aware** — quota errors (`ZeroGPUQuotaExceeded`) are detected
-  (`quota_exceeded`), the own model gets a longer timeout for cold starts
-  (`DOCUMIND_TIMEOUT_SECONDS`, default 50s), and calls are authenticated with
-  `DOCUMIND_API_KEY` or, for an `*.hf.space` endpoint, `HF_TOKEN`. No empty
-  `Bearer` header is sent when no key is set.
-- **Circuit breaker** — a provider that keeps failing is skipped for a cooldown
-  (quota: `AI_QUOTA_COOLDOWN_SECONDS`, default 300s; other failures after
-  `AI_BREAKER_THRESHOLD` = 2 failures, 30s → 10 min backoff). One overall
-  budget (`AI_TOTAL_BUDGET_SECONDS`, default 75s) caps the whole chain.
-- **Honest `/api/health`** — `ai_status` is `configured` (nothing tried yet),
-  `working`, `degraded` (fallback answering) or `failing`; `ai_reachable`,
-  `ai_provider_in_use` and per-provider `ai_providers` (state, last error
-  category, retry-in seconds, latency; never keys or URLs). Decider gets the
-  same non-blocking treatment (hard deadline + circuit breaker).
-- **"Summarise my CV" uses your upload** — "my CV / this document / summarise"
-  with an upload searches only the upload, and works offline too.
-- **Sources & languages** — typo'd long words count as covered
-  (*Werkstudnet hours* answers), sentences that only match via synonyms are
-  no longer cited over sentences with your own words, Indian-script text is
-  tokenised (Hindi, Telugu, Tamil, …), and the "no reliable evidence" reply is
-  localised (Indian languages first, German last).
-- **Images, code and agents** — "show me pictures of Berlin" no longer says
-  "no evidence" next to the gallery; offline coding answers match the task
-  (reverse a string, palindrome, binary search, …) or say honestly that AI is
-  needed — never the old `is_prime` template; Agent Team steps never repeat
-  the same canned text.
-
-### Server environment (Render dashboard)
-
-| Variable | Purpose |
-|---|---|
-| `DOCUMIND_BASE_URL` | Own model endpoint, e.g. `https://lokeshue-documind-1b-api.hf.space/v1` |
-| `DOCUMIND_MODEL` | `documind-1b` |
-| `DOCUMIND_API_KEY` | A Hugging Face token (`hf_…`) so ZeroGPU gives the app real quota (leave the Space's `SPACE_API_KEY` unset, or set both to the same value) |
-| `NVIDIA_API_KEY` | Automatic fallback provider (also image generation / Decider) |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Persistent storage (without them the app uses sqlite, which Render's free tier wipes on every deploy) |
-| `DOCUMIND_TIMEOUT_SECONDS`, `AI_TIMEOUT_SECONDS`, `AI_TOTAL_BUDGET_SECONDS`, `AI_QUOTA_COOLDOWN_SECONDS`, `AI_BREAKER_THRESHOLD`, `AI_PROVIDER_FALLBACK=0` | Optional tuning |
-
-
-## India-first interface (v15 "Bharat")
-
-`/` now serves a new India-first UI (`rag/ui_india.py`, loaded as same-origin `/static/india.css` + `/static/india.js`, no inline script). The previous UI stays at `/classic`; set `DOCUMIND_UI=classic` to make it the default again.
-
-- English + all Indian languages first, German last; Noto fonts for Devanagari, Telugu, Tamil, Kannada, Malayalam, Bengali, Gujarati, Gurmukhi and Odia with system fallbacks.
-- Short answer first with an expandable full answer, clickable [n] citations, a source drawer showing which sentences each source supports, and a compact trust panel (confidence, grounding, checks).
-- Per-answer language switcher (re-ask in any Indian language), read-aloud with Indian-language voices when installed, copy, share, export (Markdown, text, PDF), feedback, regenerate, follow-up chips, and an India-context card with official portals (UPI, Aadhaar, ISRO, PAN, passport ...).
-- Uploads (PDF, DOCX, text, photos and scanned PDFs via in-browser OCR), Document X-ray, CV-job match, flashcards, sign-in with memory, privacy mode, local chat history with search.
-- Light and dark themes, works from 360 px wide, keyboard and screen-reader friendly. All model and document text is rendered with textContent (no HTML sinks).
+- **Correction understanding**: "that is Hindi" / "wrong answer" /
+  "you misunderstood" resolve against the previous request and
+  answer, apologise, and re-answer the original request — e.g.
+  "You're right. I used Hindi script instead of Telugu. The
+  correct Telugu spelling is లోకేష్."
+- **Language layer** (`rag/verify.py`): input language, requested
+  language, requested script and task (transliteration vs
+  translation vs native) are separate; translation/transliteration
+  never forces document retrieval.
+- **Knowledge routing**: every route is `general`, `document` or
+  `hybrid`; greetings/translation/coding are general, own-document
+  questions are document, world questions are hybrid.
+- **Verification pipeline**: relevance, language, script,
+  instruction, context and grounding checks on every answer, one
+  controlled regeneration on failure, honest uncertainty after
+  that — no loops, no fabricated answers.
+- **Honest Trust Panel**: separated ✓/✗/— metrics with evidence
+  counts and "How is this calculated?"; no invented Truth %;
+  "no documents used" never implies wrong; routing confidence is
+  labelled as routing only.
+- **Eval**: `python -m rag.multilingual_eval` — 18/18 (100%).
+  Root cause + deployment/rollback:
+  [`docs/V14_LANGUAGE_CONTEXT_TRUST.md`](docs/V14_LANGUAGE_CONTEXT_TRUST.md).
 
 ## What's new in v12.1 — model audit, own models first
 
@@ -834,11 +811,24 @@ documind-ai/
 │   └── eval/          # 39 labelled evaluation questions
 ├── docs/ACCURACY.md   # confidence, abstention, fuzzy matching, limits
 ├── tests/             # 130 unit tests (unittest, stdlib only)
-├── assets/banner.svg
+├── assets/banner.png
 ├── streamlit_app.py   # optional demo UI
 ├── Dockerfile
 └── .github/workflows/ci.yml   # Python 3.11 + 3.12: tests, eval, CLI smoke tests
 ```
+
+## v13 — compact images, feedback training, A/B preference
+
+Retrieved/generated images are small 92px thumbnails (click to expand,
+credit/source inside), with a title-relevance filter dropping unrelated
+results. Thumbs up/down ask a reason (helpful/accurate/wrong/too long/
+images irrelevant…) and store feedback server-side
+(`POST /api/feedback`, JSONL at `DOCUMIND_FEEDBACK_PATH`).
+**A/B Train** toggle shows two different generations for one prompt;
+the user's choice is saved as a DPO preference pair
+(`POST /api/preference`). Signed-in users export training data via
+`POST /api/feedback/export` → DPO JSONL {prompt, chosen, rejected} +
+SFT JSONL from liked answers, ready for the next fine-tune.
 
 ## Design decisions and trade-offs
 

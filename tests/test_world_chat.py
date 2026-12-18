@@ -1,4 +1,3 @@
-import os
 """Tests for world corpus, image retrieval, streaming and history."""
 
 import json
@@ -100,7 +99,9 @@ class TestImageRetrieval(unittest.TestCase):
     def test_wants_images_heuristic(self):
         self.assertTrue(wants_images("Show me pictures of Berlin"))
         self.assertTrue(wants_images("What does the Eiffel Tower look like?"))
-        self.assertFalse(wants_images("How many hours can a Werkstudent work?"))
+        # Detailed answers auto-illustrate concrete topics; relevance
+        # filter gates what is shown.
+        self.assertTrue(wants_images("How many hours can a Werkstudent work?"))
 
     def test_commons_parsing_with_attribution(self):
         with mock.patch(
@@ -207,18 +208,3 @@ class TestStreamingAndHistory(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-def setUpModule():
-    # v14.4: unit tests must never call real fallback image
-    # providers; tests for the fallbacks enable them with mocks.
-    global _dm_saved_fallbacks
-    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
-    os.environ["IMAGE_FALLBACKS"] = "off"
-
-
-def tearDownModule():
-    if _dm_saved_fallbacks is None:
-        os.environ.pop("IMAGE_FALLBACKS", None)
-    else:
-        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

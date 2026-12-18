@@ -1785,6 +1785,17 @@ body.light .studio-card textarea{background:#fff}
             </span>
             <span class="check" aria-hidden="true">✓</span>
           </button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false"
+            data-model="gpt-oss"
+            title="gpt-oss-20b — third-party open-weight model, not ChatGPT"
+            aria-label="gpt-oss-20b, third-party open-weight model, not ChatGPT">
+            <span class="mi-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></span>
+            <span>
+              <span class="mi-title">gpt-oss-20b <span class="badge-soon">Third-party</span></span>
+              <span class="mi-sub">Open-weight teacher · not ChatGPT</span>
+            </span>
+            <span class="check" aria-hidden="true">✓</span>
+          </button>
           <button class="menu-item disabled" type="button" role="menuitemradio" aria-checked="false"
             aria-disabled="true" data-model="documind-2b"
             title="Documind-2B — coming soon, not available yet"

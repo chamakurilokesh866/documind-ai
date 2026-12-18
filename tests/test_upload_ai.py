@@ -271,6 +271,8 @@ class TestServerAiKey(unittest.TestCase):
         captured = {}
 
         def fake_urlopen(request, timeout=None):
+            if "chat/completions" not in request.full_url:
+                raise OSError("image lookup offline in test")
             captured["url"] = request.full_url
             captured["auth"] = request.headers.get("Authorization")
             captured["body"] = request.data.decode()
@@ -358,18 +360,3 @@ class TestServerAiKey(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-def setUpModule():
-    # v14.4: unit tests must never call real fallback image
-    # providers; tests for the fallbacks enable them with mocks.
-    global _dm_saved_fallbacks
-    _dm_saved_fallbacks = os.environ.get("IMAGE_FALLBACKS")
-    os.environ["IMAGE_FALLBACKS"] = "off"
-
-
-def tearDownModule():
-    if _dm_saved_fallbacks is None:
-        os.environ.pop("IMAGE_FALLBACKS", None)
-    else:
-        os.environ["IMAGE_FALLBACKS"] = _dm_saved_fallbacks

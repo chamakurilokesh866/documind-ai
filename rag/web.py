@@ -180,6 +180,8 @@ from .model import (
     COMING_SOON_MODELS,
     DEEPSEEK_ID,
     DEEPSEEK_NAME,
+    GPT_OSS_ID,
+    GPT_OSS_NAME,
     MODEL_ID,
     MODEL_NAME,
 )
@@ -360,12 +362,13 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
                 f"{CODEMIND_NAME} ({CODEMIND_ID}), "
                 f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
                 f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}), "
-                f"{DEEPSEEK_NAME} ({DEEPSEEK_ID}).",
+                f"{DEEPSEEK_NAME} ({DEEPSEEK_ID}), "
+                f"{GPT_OSS_NAME} ({GPT_OSS_ID}).",
             "code": "unknown_model",
         })
     model_id = raw.strip().lower()
     if model_id in ("auto", MODEL_ID, CODEMIND_ID, VISIONMIND_ID,
-                    RESEARCHMIND_ID, DEEPSEEK_ID):
+                    RESEARCHMIND_ID, DEEPSEEK_ID, GPT_OSS_ID):
         return model_id, None
     if model_id in COMING_SOON_MODELS:
         name = COMING_SOON_MODELS[model_id]
@@ -384,7 +387,8 @@ def validate_model(payload: dict) -> tuple[str | None, tuple[int, dict] | None]:
             f"{CODEMIND_NAME} ({CODEMIND_ID}), "
             f"{VISIONMIND_NAME} ({VISIONMIND_ID}), "
             f"{RESEARCHMIND_NAME} ({RESEARCHMIND_ID}), "
-                f"{DEEPSEEK_NAME} ({DEEPSEEK_ID})."
+                f"{DEEPSEEK_NAME} ({DEEPSEEK_ID}), "
+                f"{GPT_OSS_NAME} ({GPT_OSS_ID})."
         ),
         "code": "unknown_model",
     })
@@ -1546,7 +1550,9 @@ class RagWebApp:
                  or os.environ.get("DEEPSEEK_AUTO_CODING") == "1")
             and is_complex_reasoning(question, route.intent)
             and deepseek_status()["deepseek_configured"])
-        set_requested_provider("deepseek" if _want_ds else None)
+        set_requested_provider(
+            "gpt-oss" if model_id == GPT_OSS_ID
+            else "deepseek" if _want_ds else None)
         if _want_ds and model_id == "auto":
             active_agent, auto_switched = DEEPSEEK_NAME, True
 
@@ -1619,7 +1625,7 @@ class RagWebApp:
         direct_answer = None
         memory_text = extract_memory(question)
         if model_id not in (CODEMIND_ID, VISIONMIND_ID,
-                            RESEARCHMIND_ID, DEEPSEEK_ID) \
+                            RESEARCHMIND_ID, DEEPSEEK_ID, GPT_OSS_ID) \
                 and route.intent not in ("image_generate", "research",
                                          "correction", "language"):
             if memory_text and user is not None and self.db is not None:
@@ -1649,7 +1655,7 @@ class RagWebApp:
                 saved["memory_used"] = [memory_saved] + saved["memory_used"]
             if direct_answer is None and model_id not in (
                         CODEMIND_ID, VISIONMIND_ID, RESEARCHMIND_ID,
-                        DEEPSEEK_ID) \
+                        DEEPSEEK_ID, GPT_OSS_ID) \
                     and route.intent != "research":
                 lowered = question.lower()
                 if any(phrase in lowered for phrase in _RECALL_PHRASES):
@@ -1668,7 +1674,7 @@ class RagWebApp:
                         )
         if direct_answer is None and not uploads \
                 and model_id not in (CODEMIND_ID, VISIONMIND_ID,
-                                     RESEARCHMIND_ID, DEEPSEEK_ID) \
+                                     RESEARCHMIND_ID, DEEPSEEK_ID, GPT_OSS_ID) \
                 and route.intent not in ("image_generate", "research",
                                          "correction", "language"):
             # v15.1 fast path: maths / date / time / identity / "ok"
@@ -2266,6 +2272,8 @@ class RagWebApp:
             return 400, {"error": "Field 'agents' must be a list."}
         allowed = {MODEL_ID: MODEL_NAME, CODEMIND_ID: CODEMIND_NAME,
                    DEEPSEEK_ID: DEEPSEEK_NAME,
+                   GPT_OSS_ID: GPT_OSS_NAME,
+                   GPT_OSS_ID: GPT_OSS_NAME,
                    VISIONMIND_ID: VISIONMIND_NAME,
                    RESEARCHMIND_ID: RESEARCHMIND_NAME}
         agents = []

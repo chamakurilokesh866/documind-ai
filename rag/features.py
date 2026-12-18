@@ -642,6 +642,203 @@ def trust_panel(truth: dict, *, decision_confidence=None,
     }
 
 
+_PLACEHOLDER_RE = re.compile(
+    r"\[(?:observation|impact|todo|tbd|placeholder|lorem[^\]]*)\]",
+    re.IGNORECASE)
+_TEMPLATE_PHRASES = (
+    "summarise the history and context of",
+    "start with a small, measurable first step",
+    "review progress every month",
+    "share results with all stakeholders",
+    "offers clear value when the recommendations above",
+)
+
+def garbled_ratio(text: str) -> float:
+    """Fraction of chars that look like extraction/font garble."""
+    t = [c for c in (text or "") if not c.isspace()]
+    if not t:
+        return 0.0
+    bad = sum(1 for c in t if c in "?\ufffd" or ord(c) < 32)
+    return bad / len(t)
+
+def is_garbled(text: str, threshold: float = 0.08) -> bool:
+    t = (text or "").strip()
+    if len(t) < 12:
+        return garbled_ratio(t) > 0.34
+    return garbled_ratio(t) > threshold or "???" in t
+
+def clean_report_text(text: str) -> str:
+    """Drop garbled lines/sentences and template placeholders.
+
+    Extracted document text whose font encoding failed arrives as
+    runs of '?' (see creator-aggrement.pdf). Such lines must never
+    reach a report; neither may [observation]/[impact] placeholders
+    or generic template filler.
+    """
+    kept = []
+    for line in (text or "").splitlines():
+        line = _PLACEHOLDER_RE.sub("", line).strip(" \t-|")
+        if not line:
+            kept.append("")
+            continue
+        if any(ph in line.lower() for ph in _TEMPLATE_PHRASES):
+            continue
+        # Sentence-level filter so one garbled sentence cannot
+        # poison an otherwise readable paragraph.
+        parts = re.split(r"(?<=[.!])\s+", line)
+        good = [x for x in parts if x.strip() and not is_garbled(x)]
+        if good:
+            kept.append(" ".join(good))
+    out = "\n".join(kept)
+    out = re.sub(r"\?{2,}", "", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return re.sub(r"\n{3,}", "\n\n", out).strip()
+
+INSUFFICIENT_CONTENT = (
+    "Not enough readable content could be extracted from this "
+    "document to write a reliable report. The extracted text "
+    "appears garbled (a font/encoding problem in the source "
+    "file). Please re-upload a text-based PDF/DOCX or paste the "
+    "text, and DocuMind will generate the full report.")
+
+def build_report_sections(title: str, content: str) -> dict:
+    """Real extractive report sections, or honest insufficiency.
+
+    Title spelling is preserved exactly as supplied.
+    """
+    clean = clean_report_text(content)
+    sentences = [x.strip() for x in
+                 re.split(r"(?<=[.!])\s+", clean.replace("\n", " "))
+                 if len(x.strip()) >= 40]
+    if len(clean) < 200 or len(sentences) < 2:
+        return {"title": title, "sufficient": False,
+                "summary": INSUFFICIENT_CONTENT,
+                "key_points": [], "analysis": [],
+                "recommendations": []}
+    words = Counter(w.lower() for w in re.findall(r"[A-Za-z]{4,}", clean))
+    def score(sent):
+        return sum(words[w.lower()] for w in
+                   re.findall(r"[A-Za-z]{4,}", sent))
+    ranked = sorted(sentences, key=score, reverse=True)
+    key = []
+    for sent in ranked:
+        if sent not in key:
+            key.append(sent[:320])
+        if len(key) >= 6:
+            break
+    analysis = []
+    for aspect, keys in (("Benefits", ("benefit", "advantage", "opportunity", "growth")),
+                         ("Challenges", ("challenge", "risk", "problem", "penalty", "terminate")),
+                         ("Obligations", ("must", "shall", "required", "payment", "fee"))):
+        hit = next((x for x in sentences
+                    if any(k in x.lower() for k in keys)), None)
+        if hit:
+            analysis.append({"aspect": aspect,
+                             "observation": hit[:240],
+                             "impact": "Taken directly from the document text above."})
+    return {"title": title, "sufficient": True,
+            "summary": " ".join(key[:2]),
+            "key_points": key, "analysis": analysis,
+            "recommendations": []}
+
+
+# ------------------------------------------------------------------
+# Creator agreement template (fill-in, not legal advice)
+# ------------------------------------------------------------------
+def build_creator_agreement(fields: dict | None = None) -> str:
+    """Professional creator-agreement template with fill-in fields.
+
+    Clearly a template, not legal advice. Unfilled party/commercial
+    fields stay as explicit [Fill in: ...] blanks for the user.
+    """
+    f = fields or {}
+    def v(key, label):
+        return str(f.get(key) or f"[Fill in: {label}]")
+    creator, brand = v("creator_name","Creator Name"), v("brand_name","Brand / Company Name")
+    deliverables = v("deliverables","e.g. 2 videos + 4 stories per month")
+    fee = v("fee","Fee and currency")
+    term = v("term","Start and end date")
+    clauses = [
+        ("Parties", f"This Creator Agreement is between {brand} (the Brand) and {creator} (the Creator), together the Parties."),
+        ("Scope and deliverables", f"The Creator will create and publish: {deliverables}. Content must follow the Brand brief, brand-safety guidelines and applicable platform policies."),
+        ("Term", f"This agreement runs for: {term}, unless terminated earlier under clause 10."),
+        ("Payment", f"The Brand will pay {fee} within 15 days of invoice approval, by bank transfer. Taxes/TDS apply as per Indian law. Late payment may pause further deliverables."),
+        ("Intellectual property and usage rights", "The Creator retains ownership of original content. The Brand receives a non-exclusive licence to repost and use the content on its own channels for 12 months from publication. Paid advertising/whitelisting use requires separate written agreement and fee."),
+        ("Exclusivity", "During the term the Creator will not promote direct competitors named in writing by the Brand, if an exclusivity fee is agreed. Otherwise no exclusivity applies."),
+        ("Revisions and approval", "The Brand may request up to two reasonable revision rounds per deliverable before publication. The Creator will not publish sponsored content without Brand approval of the final draft."),
+        ("Disclosure and advertising compliance (India)", "Sponsored content must carry clear disclosure such as #ad / Paid partnership, following ASCI influencer guidelines, Consumer Protection Act e-commerce rules and platform branded-content tools. Claims must be truthful and substantiated."),
+        ("Confidentiality", "Both Parties will keep non-public commercial information, fees and unreleased campaign details confidential during and for 12 months after the term."),
+        ("Termination", "Either Party may terminate with 30 days written notice. The Brand will pay for approved work completed before termination. Immediate termination is allowed for material breach or unlawful content."),
+        ("Liability", "Neither Party is liable for indirect or consequential loss. Each Party is responsible for its own acts, content it supplies, and compliance with applicable law."),
+        ("Governing law", "This agreement is governed by the laws of India. Courts at [Fill in: City] have jurisdiction."),
+    ]
+    lines = ["CREATOR AGREEMENT", "",
+             "Template only - not legal advice. Have a qualified lawyer review before signing.", ""]
+    for i,(title,body) in enumerate(clauses,1):
+        lines += [f"{i}. {title}", body, ""]
+    lines += ["Signatures", "",
+              f"For the Brand: {brand}", "Name: ____________________  Signature: ____________________  Date: ____________", "",
+              f"Creator: {creator}", "Name: ____________________  Signature: ____________________  Date: ____________"]
+    return "\n".join(lines)
+
+def export_creator_agreement_pdf(fields: dict | None = None) -> bytes:
+    return export_pdf("Creator Agreement",
+                      build_creator_agreement(fields),
+                      agent="Documind-1B")
+
+
+# ------------------------------------------------------------------
+# Professional document templates (all types, no garble/placeholders)
+# ------------------------------------------------------------------
+_DOC_SECTIONS = {
+ "report": ["Executive summary","Background","Key findings","Analysis","Recommendations","Conclusion"],
+ "proposal": ["Objective","Scope of work","Deliverables","Timeline","Pricing","Terms and next steps"],
+ "invoice": ["Seller","Buyer","Items and amounts","Taxes","Total due","Payment details and due date"],
+ "letter": ["Sender","Recipient","Subject","Body","Closing","Signature"],
+ "resume": ["Name and contact","Professional summary","Skills","Experience","Projects","Education"],
+ "business_plan": ["Executive summary","Problem and solution","Market","Business model","Marketing","Financials and milestones"],
+ "meeting_notes": ["Meeting details","Attendees","Agenda","Decisions","Action items with owners","Next meeting"],
+ "agreement": ["Parties","Scope","Payment","Rights","Confidentiality","Termination","Governing law","Signatures"],
+}
+def build_document(doc_type: str, title: str, content: str = "",
+                   fields: dict | None = None) -> str:
+    """Structured professional document; title spelling preserved.
+
+    Real supplied content is cleaned and placed under sections.
+    Missing specifics become explicit [Fill in: ...] blanks only.
+    Garbled content yields the honest insufficient-content note.
+    """
+    kind = (doc_type or "report").strip().lower().replace(" ", "_")
+    kind = {"cv":"resume","businessplan":"business_plan"}.get(kind, kind)
+    if kind == "agreement" and not content:
+        return build_creator_agreement(fields)
+    sections = _DOC_SECTIONS.get(kind, _DOC_SECTIONS["report"])
+    clean = clean_report_text(content)
+    f = fields or {}
+    lines = [title.strip() or kind.replace("_"," ").title(), "",
+             f"Document type: {kind.replace('_',' ').title()}",
+             "Prepared with DocuMind AI", ""]
+    if content and not clean:
+        lines += [INSUFFICIENT_CONTENT, ""]
+    paras = [x.strip() for x in clean.split("\n") if x.strip()]
+    for i, section in enumerate(sections, 1):
+        lines.append(f"{i}. {section}")
+        value = f.get(section.lower().replace(" ","_"))
+        if value:
+            lines.append(clean_report_text(str(value)))
+        elif paras:
+            lines.append(paras.pop(0))
+        else:
+            lines.append(f"[Fill in: {section}]")
+        lines.append("")
+    if paras:
+        lines += ["Additional details", "\n".join(paras), ""]
+    return "\n".join(lines).strip()
+
+def export_document_pdf(doc_type: str, title: str, content: str = "",
+                        fields: dict | None = None) -> bytes:
+    return export_pdf(title, build_document(doc_type, title, content, fields))
+
 # ------------------------------------------------------------------
 # v9: Export answer as Markdown / PDF / share card
 # ------------------------------------------------------------------
@@ -649,6 +846,7 @@ def export_markdown(question: str, answer: str, *,
                     agent: str = "Documind-1B",
                     trust: dict | None = None,
                     citations: list | None = None) -> str:
+    answer = clean_report_text(answer) or INSUFFICIENT_CONTENT
     lines = [f"# {question.strip()[:200]}", "",
              f"*Answered by {agent} · DocuMind AI*", "",
              (answer or "").strip(), ""]
@@ -683,6 +881,7 @@ def export_pdf(question: str, answer: str, *,
     stated in the document footer.
     """
     import textwrap
+    answer = clean_report_text(answer) or INSUFFICIENT_CONTENT
     raw_lines = [question.strip()[:200], "",
                  f"Answered by {agent} - DocuMind AI", ""]
     for para in (answer or "").splitlines():
@@ -749,7 +948,7 @@ def export_share_card(question: str, answer: str, *,
     """Self-contained HTML share card (inline CSS, escaped text)."""
     import html as _html
     q = _html.escape(str(question or "").strip()[:200])
-    body = _html.escape(str(answer or "").strip()[:1200])
+    body = _html.escape((clean_report_text(str(answer or "")) or INSUFFICIENT_CONTENT)[:1200])
     summary = _html.escape(str((trust or {}).get("summary") or ""))
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"

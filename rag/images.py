@@ -33,6 +33,14 @@ _VISUAL_SUBJECTS = frozenset({
     "wall", "castle", "bridge", "volcano", "waterfall", "glacier",
     "berg", "fluss", "meer", "insel", "planet", "mond",
     "erde", "tier", "herz", "gehirn", "mauer", "schloss", "brücke",
+    # Concrete everyday topics where a labelled retrieved image
+    # helps a detailed explanation (relevance filter still gates).
+    "student", "students", "university", "college", "school",
+    "germany", "berlin", "india", "job", "work", "office",
+    "train", "metro", "food", "cricket", "festival", "temple",
+    "hospital", "doctor", "money", "bank", "phone", "computer",
+    "werkstudent", "campus", "library", "market", "village",
+    "city", "farm", "rain", "monsoon", "solar", "rocket",
 })
 
 

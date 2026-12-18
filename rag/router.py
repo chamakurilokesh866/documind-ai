@@ -95,11 +95,11 @@ SOURCE_LABELS = {
 
 SIMPLE_STYLE_PROMPT = (
     " Simple mode is always on: use plain, easy words anyone can "
-    "understand. Give the short answer first in 1-2 lines, then "
-    "short bullet points, then one everyday example when it helps. "
-    "Avoid jargon; if a technical word is needed, explain it in "
-    "simple words right away. Keep sentences short. Only go deep "
-    "when the user asks for detail."
+    "understand. Detailed by default: direct answer first, then a "
+    "clear explanation, an example, key points, caveats and next "
+    "steps. Never a one-line definition unless the user asked for "
+    "a short answer. Avoid jargon; if a technical word is needed, "
+    "explain it in simple words right away."
 )
 
 PERSONA_SYSTEM_PROMPT = (
@@ -204,8 +204,9 @@ CODEMIND_NAME = "CodeMind-1B"
 VISIONMIND_NAME = "VisionMind-1B"
 RESEARCHMIND_NAME = "ResearchMind-1B"
 DEEPSEEK_NAME = "DeepSeek (third-party)"
+GPT_OSS_NAME = "gpt-oss-20b (third-party)"
 AGENT_MODES = ("auto", "documind-1b", "codemind-1b", "visionmind-1b",
-               "researchmind-1b", "deepseek")
+               "researchmind-1b", "deepseek", "gpt-oss")
 
 CODEMIND_SYSTEM_PROMPT = (
     "You are CodeMind-1B, the coding agent of DocuMind AI, built by "
@@ -289,6 +290,8 @@ def resolve_agent(requested: object, intent: str) -> tuple[str, bool]:
         return RESEARCHMIND_NAME, False
     if mode == "deepseek":
         return DEEPSEEK_NAME, False
+    if mode == "gpt-oss":
+        return GPT_OSS_NAME, False
     if mode == "auto" and intent == "coding":
         return CODEMIND_NAME, True
     if mode == "auto" and intent == "image_generate":
